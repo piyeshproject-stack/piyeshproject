@@ -17,6 +17,17 @@ export async function onRequestPost(context) {
             await ensureBrandSchema(env);
         }
         
+        function isSafePublicOrderLookup(sqlStr, paramsArr) {
+            const clean = String(sqlStr || '').trim().replace(/;+\s*$/, '');
+            if (!clean || clean.includes(';')) return false;
+            if (!clean.toUpperCase().startsWith('SELECT')) return false;
+            if (/\bUNION\b/i.test(clean)) return false;
+            if (/\b(admins|settings|promos|devtools|verified_payments|audit_logs|sqlite_master|sqlite_schema)\b/i.test(clean)) return false;
+            if (!/\bFROM\s+orders\b/i.test(clean) || !/\bWHERE\b/i.test(clean)) return false;
+            if (!Array.isArray(paramsArr) || paramsArr.length < 1) return false;
+            return true;
+        }
+
         // Handle Batch Queries
         if (body.queries && Array.isArray(body.queries)) {
             if (!env.DB) {
@@ -33,9 +44,9 @@ export async function onRequestPost(context) {
                         headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' }
                     });
                 }
-                if (!adminUser && /\badmins\b/i.test(sqlStr)) {
-                    return new Response(JSON.stringify({ success: false, error: "Unauthorized table access." }), {
-                        status: 403,
+                if (!adminUser && !isSafePublicOrderLookup(sqlStr, q.params)) {
+                    return new Response(JSON.stringify({ success: false, error: "Unauthorized query access." }), {
+                        status: 401,
                         headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' }
                     });
                 }
@@ -61,9 +72,9 @@ export async function onRequestPost(context) {
                 headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' }
             });
         }
-        if (!adminUser && /\badmins\b/i.test(sql)) {
-            return new Response(JSON.stringify({ success: false, error: "Unauthorized table access." }), {
-                status: 403,
+        if (!adminUser && !isSafePublicOrderLookup(sql, params)) {
+            return new Response(JSON.stringify({ success: false, error: "Unauthorized query access." }), {
+                status: 401,
                 headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' }
             });
         }

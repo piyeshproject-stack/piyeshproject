@@ -31,6 +31,7 @@ func ClassifyPriority(path string) int {
 	case strings.HasPrefix(p, "/save-order"),
 		strings.HasPrefix(p, "/verify-promo"),
 		strings.HasPrefix(p, "/checkout-data"),
+		strings.HasPrefix(p, "/update-payment-status"),
 		strings.HasPrefix(p, "/verify-payment"),
 		strings.HasPrefix(p, "/admin-login"),
 		strings.HasPrefix(p, "/verify-admin-otp"),

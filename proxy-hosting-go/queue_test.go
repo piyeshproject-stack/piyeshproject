@@ -132,3 +132,41 @@ func TestRAMCacheSingleflight(t *testing.T) {
 		t.Fatalf("expected singleflight to trigger 1 upstream call, got %d", upstreamCalls.Load())
 	}
 }
+
+func TestPaymentStatusAndSecurityGuards(t *testing.T) {
+	// 1. Pure COD -> auto 'COD Verified'
+	ps, os := NormalizePaymentStatus("COD", 0, "", "", "", "", "Pending")
+	if ps != "COD Verified" || os != "Pending" {
+		t.Fatalf("expected COD Verified / Pending, got %s / %s", ps, os)
+	}
+	// 2. Advance / manual trx -> 'Paid Pending' + Pending
+	ps2, os2 := NormalizePaymentStatus("bKash", 150, "TRX999", "017", "", "Paid", "Confirmed")
+	if ps2 != "Paid" {
+		t.Fatalf("expected Paid if verified Paid, got %s", ps2)
+	}
+	ps3, os3 := NormalizePaymentStatus("Hybrid COD", 150, "TRX999", "017", "", "Paid Pending", "Confirmed")
+	if ps3 != "Paid Pending" || os3 != "Pending" {
+		t.Fatalf("expected Paid Pending / Pending, got %s / %s", ps3, os3)
+	}
+
+	// 3. JWT Sign & Verify roundtrip
+	tok, err := SignAdminToken(map[string]any{"sub": "adm_1", "role": "master_admin", "exp": time.Now().Add(time.Hour).UnixMilli()}, "test-secret")
+	if err != nil || VerifyAdminToken(tok, "test-secret") == nil {
+		t.Fatalf("expected valid HMAC admin token")
+	}
+	if VerifyAdminToken(tok, "wrong-secret") != nil {
+		t.Fatalf("expected invalid secret rejection")
+	}
+
+	// 4. D1 query guard blocks non-admin table dumps
+	if IsSafePublicOrderLookup("SELECT * FROM settings", nil) {
+		t.Fatalf("must reject non-admin query on settings")
+	}
+	if IsSafePublicOrderLookup("SELECT * FROM orders", nil) {
+		t.Fatalf("must reject non-admin bulk orders dump without WHERE")
+	}
+	if !IsSafePublicOrderLookup("SELECT o.*, b.name as brand_name FROM orders o LEFT JOIN brands b ON b.id = o.brand_id WHERE (o.id = ? OR o.order_group_id = ?) AND o.customer_phone = ?", []any{"ORD1", "ORD1", "017"}) {
+		t.Fatalf("must allow valid parameterized public order tracking lookup")
+	}
+	_ = os2
+}

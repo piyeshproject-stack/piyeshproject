@@ -11,7 +11,7 @@ export async function onRequestPost(context) {
 
     try {
         await ensureBrandSchema(env);
-        try { await env.DB.prepare("ALTER TABLE orders ADD COLUMN payment_proof TEXT DEFAULT NULL").run(); } catch (e) {}
+        try { await env.DB.prepare("ALTER TABLE orders ADD COLUMN payment_proof TEXT DEFAULT NULL").run(); } catch (e) { }
 
         const rawBody = await request.json();
 
@@ -42,13 +42,24 @@ export async function onRequestPost(context) {
                 ? (typeof payment_proof === 'string' ? payment_proof : JSON.stringify(payment_proof))
                 : null;
 
+            const methodStr = String(payment_method || '');
+            const advNum = Number(advance_payable || 0);
+            const hasManualProof = Boolean(String(payment_trx_id || '').trim() || String(payment_sender || '').trim() || proofStr);
+            const isPureCod = /cod/i.test(methodStr) && !/hybrid/i.test(methodStr) && advNum <= 0 && !hasManualProof;
+            const normalizedPayStatus = isPureCod
+                ? 'COD Verified'
+                : (String(payment_status || '') === 'Paid' ? 'Paid' : 'Paid Pending');
+            const normalizedOrderStatus = (normalizedPayStatus === 'Paid Pending')
+                ? 'Pending'
+                : (status || 'Pending');
+
             const params = [
                 id, customer_name, customer_phone, customer_email || null, division || null, district, upazila, address,
                 typeof items === 'string' ? items : JSON.stringify(items || []),
                 typeof addons === 'string' ? addons : JSON.stringify(addons || []),
                 subtotal, addon_total || 0, delivery_charge, promo_code || null, promo_discount || 0,
-                grand_total, advance_payable || 0, payment_method, payment_status || 'Unpaid', payment_trx_id || null, payment_sender || null, proofStr,
-                status || 'Pending', order_type || 'delivery',
+                grand_total, advNum, payment_method, normalizedPayStatus, payment_trx_id || null, payment_sender || null, proofStr,
+                normalizedOrderStatus, order_type || 'delivery',
                 brand_id || null, order_group_id || null
             ];
 

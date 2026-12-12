@@ -206,12 +206,22 @@ func main() {
 		// RAM Cache + Singleflight on GET /checkout-data (unless bypassed with nocache=1)
 		if r.Method == http.MethodGet && strings.HasPrefix(pathLower, "/checkout-data") && r.URL.Query().Get("nocache") != "1" {
 			cacheKey := r.URL.RequestURI()
+			brandStr := strings.TrimSpace(r.URL.Query().Get("brand"))
+			if brandStr == "" {
+				brandStr = strings.TrimSpace(r.URL.Query().Get("brand_id"))
+			}
 			payload, hit, err := ramCache.GetOrLoad(ctx, cacheKey, func(loadCtx context.Context) (int, string, []byte, error) {
 				var st int
 				var ct string
 				var b []byte
 				var fErr error
 				qErr := sched.Submit(loadCtx, PriorityCritical, func(workCtx context.Context) {
+					if d1Client.Enabled() {
+						st, ct, b, fErr = HandleCheckoutDataNative(workCtx, d1Client, brandStr)
+						if fErr == nil {
+							return
+						}
+					}
 					st, ct, b, fErr = forwardRequest(workCtx, r, nil)
 				})
 				if qErr != nil {
@@ -309,6 +319,58 @@ func main() {
 		var ct string
 		var out []byte
 		qErr := sched.Submit(ctx, prio, func(workCtx context.Context) {
+			if d1Client.Enabled() {
+				switch {
+				case r.Method == http.MethodPost && strings.HasPrefix(pathLower, "/admin-login"):
+					st, ct, out = HandleAdminLoginNative(workCtx, d1Client, bodyBytes)
+					return
+				case strings.HasPrefix(pathLower, "/verify-token"):
+					st, ct, out = HandleVerifyTokenNative(r, bodyBytes)
+					return
+				case r.Method == http.MethodPost && strings.HasPrefix(pathLower, "/clear-cache"):
+					var bMap map[string]any
+					_ = json.Unmarshal(bodyBytes, &bMap)
+					if VerifyAdminHTTPRequest(r, bMap) == nil {
+						st, ct, out = http.StatusUnauthorized, "application/json", []byte(`{"success":false,"error":"Unauthorized"}`)
+						return
+					}
+					ramCache.InvalidateAll()
+					searchCache.InvalidateAll()
+					st, ct, out = http.StatusOK, "application/json; charset=utf-8", []byte(`{"success":true,"source":"go_d1","message":"RAM cache cleared"}`)
+					return
+				case r.Method == http.MethodPost && strings.HasPrefix(pathLower, "/verify-promo"):
+					st, ct, out = HandleVerifyPromoNative(workCtx, d1Client, bodyBytes)
+					return
+				case r.Method == http.MethodPost && strings.HasPrefix(pathLower, "/save-order"):
+					st, ct, out = HandleSaveOrderNative(workCtx, d1Client, bodyBytes)
+					return
+				case r.Method == http.MethodPost && strings.HasPrefix(pathLower, "/update-payment-status"):
+					st, ct, out = HandleUpdatePaymentStatusNative(workCtx, d1Client, r, bodyBytes)
+					return
+				case r.Method == http.MethodGet && strings.HasPrefix(pathLower, "/track-order"):
+					st, ct, out = HandleTrackOrderNative(workCtx, d1Client, r)
+					return
+				case r.Method == http.MethodPost && strings.HasPrefix(pathLower, "/d1-query"):
+					st, ct, out = HandleD1QueryNative(workCtx, d1Client, r, bodyBytes)
+					return
+				case r.Method == http.MethodPost && (strings.HasPrefix(pathLower, "/admin-query") || strings.HasPrefix(pathLower, "/dev-query")):
+					st, ct, out = HandleAdminQueryNative(workCtx, d1Client, r, bodyBytes)
+					return
+				case r.Method == http.MethodGet && strings.HasPrefix(pathLower, "/public-reviews"):
+					st, ct, out = HandlePublicReviewsNative(workCtx, d1Client, r)
+					return
+				case r.Method == http.MethodPost && strings.HasPrefix(pathLower, "/save-review"):
+					st, ct, out = HandleSaveReviewNative(workCtx, d1Client, bodyBytes)
+					return
+				case r.Method == http.MethodGet && strings.HasPrefix(pathLower, "/checkout-data"):
+					brandStr := strings.TrimSpace(r.URL.Query().Get("brand"))
+					var cErr error
+					st, ct, out, cErr = HandleCheckoutDataNative(workCtx, d1Client, brandStr)
+					if cErr == nil {
+						return
+					}
+				}
+			}
 			st, ct, out, _ = forwardRequest(workCtx, r, bodyBytes)
 		})
 		if qErr != nil {

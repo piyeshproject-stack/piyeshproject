@@ -22,19 +22,22 @@ $env:CGO_ENABLED = "0"
 go build -ldflags="-s -w" -o ranonex-proxy .
 ```
 
-## Deploy on AlwaysData
-1. Move your existing PHP script `proxy-hosting/index.php` into a subfolder (e.g., `/www/php-api/index.php`).
-2. Upload the compiled `ranonex-proxy` binary to `/home/<account>/ranonex-proxy` (`chmod +x ranonex-proxy`).
-3. In **AlwaysData Dashboard → Web → Sites → Add / Edit Site**:
+## Deploy Standalone Go Backend on AlwaysData (No PHP Required!)
+When `CF_ACCOUNT_ID`, `CF_D1_DATABASE_ID`, and `CF_API_TOKEN` are set, the Go binary natively handles `/checkout-data`, `/verify-promo`, `/save-order`, `/update-payment-status`, `/search-products`, `/track-order`, `/d1-query`, `/admin-query`, `/admin-login`, `/verify-token`, `/public-reviews`, `/save-review`, and `/clear-cache` directly against Cloudflare D1 (zero PHP process overhead!).
+
+1. Upload the compiled `ranonex-proxy` binary to `/home/<account>/ranonex-proxy` (`chmod +x ranonex-proxy`).
+2. In **AlwaysData Dashboard → Web → Sites → Add / Edit Site**:
    - **Type:** `User program`
    - **Command:** `/home/<account>/ranonex-proxy`
    - **Environment variables:**
      - `ALLOWED_SITE_URL=https://ranonex.shop`
-     - `UPSTREAM_PHP_URL=https://ranonex1.alwaysdata.net/php-api`
-     - `CF_ACCOUNT_ID=...` *(optional, enables native Go D1 `/search-products` without PHP)*
+     - `CF_ACCOUNT_ID=...`
      - `CF_D1_DATABASE_ID=...`
      - `CF_API_TOKEN=...`
+     - `ADMIN_SECRET_TOKEN=...`
+     - `ADMIN_USERNAME=...` / `ADMIN_PASSWORD=...`
      - `MAX_WORKERS=6`
      - `MAX_QUEUE=500`
      - `CHECKOUT_CACHE_TTL_SEC=20`
-4. Verify live status & queue metrics at `/health` or `/queue-stats`.
+     - `UPSTREAM_PHP_URL=...` *(optional fallback only for legacy PHP-only routes like `/add-product`)*
+3. Verify live status & queue metrics at `/health` or `/queue-stats`.
