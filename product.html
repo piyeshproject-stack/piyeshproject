@@ -1185,8 +1185,9 @@ function renderProduct(p) {
 
     var parsedSg3d = p.size_guide;
     if (typeof parsedSg3d === 'string') { try { parsedSg3d = JSON.parse(parsedSg3d); } catch(e) { parsedSg3d = null; } }
-    var model3dUrl = String(p.model_3d_url || (parsedSg3d && parsedSg3d._model3dUrl) || '').trim();
-    var model3dIosUrl = String(p.model_3d_ios_url || (parsedSg3d && parsedSg3d._model3dIosUrl) || '').trim();
+    var allow3d = (typeof window.hasFeature !== 'function') || window.hasFeature('p3d');
+    var model3dUrl = allow3d ? String(p.model_3d_url || (parsedSg3d && parsedSg3d._model3dUrl) || '').trim() : '';
+    var model3dIosUrl = allow3d ? String(p.model_3d_ios_url || (parsedSg3d && parsedSg3d._model3dIosUrl) || '').trim() : '';
     window.model3dMediaIndex = -1;
     if (model3dUrl) {
         window.model3dMediaIndex = allMedia.length;
@@ -1537,16 +1538,20 @@ function setMedia(index) {
             var safeIosSrc = m.iosSrc ? getCorsSafe3dUrl(m.iosSrc) : '';
             var iosAttr = safeIosSrc ? (' ios-src="' + escHtmlP(safeIosSrc) + '"') : '';
             var altTxt = product ? escHtmlP(product.name) + ' 3D Model' : '3D Product Model';
+            var allowAr = (typeof window.hasFeature !== 'function') || window.hasFeature('arvr');
+            var arBtnHtml = allowAr
+                ? ('<button type="button" id="rxUniversalArBtn" class="rx-ar-cta-btn">' +
+                        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><path d="M12 8l4 2.2v4.6L12 17l-4-2.2v-4.6L12 8z"></path></svg>' +
+                        '<span>View in Your Room (AR)</span>' +
+                    '</button>')
+                : '';
             container.innerHTML =
                 '<div style="position:relative;width:100%;height:100%;">' +
                     '<div class="rx-3d-hint">Drag 360° &middot; Pinch to zoom</div>' +
                     '<div class="rx-3d-loader" id="rx3dLoader"><div class="rx-3d-spinner"></div><span>Loading 3D Model...</span></div>' +
                     '<model-viewer id="rxModelViewer" class="rx-model-viewer" src="' + escHtmlP(safeSrc) + '"' + iosAttr + ' alt="' + altTxt + '" loading="eager" reveal="auto" ar ar-modes="webxr scene-viewer quick-look" camera-controls auto-rotate shadow-intensity="1" exposure="1" environment-image="neutral" touch-action="pan-y">' +
                     '</model-viewer>' +
-                    '<button type="button" id="rxUniversalArBtn" class="rx-ar-cta-btn">' +
-                        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><path d="M12 8l4 2.2v4.6L12 17l-4-2.2v-4.6L12 8z"></path></svg>' +
-                        '<span>View in Your Room (AR)</span>' +
-                    '</button>' +
+                    arBtnHtml +
                 '</div>';
             var mv = document.getElementById('rxModelViewer');
             var ldr = document.getElementById('rx3dLoader');
@@ -1624,6 +1629,7 @@ function initGalleryGestures() {
     var isDragging = false;
     var hasFineHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
     galleryMain.addEventListener('mousemove', function(e) {
+        if (typeof window.hasFeature === 'function' && !window.hasFeature('zoom')) return;
         if (!hasFineHover || window.innerWidth <= 768 || isDragging) return;
         if (e.target.closest && e.target.closest('.gallery-btn, #toggle3DBtn, .rx-ar-cta-btn')) return;
         var cur = window.productMedia && window.productMedia[window.currentMediaIndex || 0];
@@ -1774,6 +1780,7 @@ var zoomIsSwipingDown = false;
 var zoomTotalMoveDistance = 0;
 
 function openZoomModal() {
+    if (typeof window.hasFeature === 'function' && !window.hasFeature('zoom')) return;
     var curIdx = window.currentMediaIndex || 0;
     var media = window.productMedia || [];
     if (!media.length) return;

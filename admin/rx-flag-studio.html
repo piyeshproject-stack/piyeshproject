@@ -325,6 +325,23 @@
       background: var(--surface-2);
       color: var(--muted);
     }
+    .new-badge {
+      font-size: 9.5px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      padding: 1.5px 6px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(16, 185, 129, 0.35);
+    }
+    .cat-card.cat-new {
+      border-color: rgba(16, 185, 129, 0.55);
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.15);
+    }
+    .cat-card.cat-new .cat-head {
+      background: rgba(6, 78, 59, 0.35);
+    }
     .feat-desc { font-size: 11.5px; color: var(--muted); }
 
     /* Switch */
@@ -569,11 +586,12 @@
           var items = grouped[catName];
           var onInCat = items.filter(function (f) { return !!state.flags[f.code]; }).length;
           var card = document.createElement('div');
-          card.className = 'cat-card';
+          card.className = 'cat-card' + (catName === 'Recently Added (New)' ? ' cat-new' : '');
 
           var head = document.createElement('div');
           head.className = 'cat-head';
-          head.innerHTML = '<div class="cat-title"><span>' + catName + '</span><span class="cat-count">' + onInCat + '/' + items.length + ' True</span></div>';
+          var newCatPill = catName === 'Recently Added (New)' ? '<span class="new-badge">NEW PACK</span>' : '';
+          head.innerHTML = '<div class="cat-title"><span>' + catName + '</span>' + newCatPill + '<span class="cat-count">' + onInCat + '/' + items.length + ' True</span></div>';
 
           var acts = document.createElement('div');
           acts.style.display = 'flex';
@@ -617,6 +635,7 @@
                 '<div class="feat-top">' +
                   '<span class="code-tag">' + f.code + '</span>' +
                   '<span class="feat-name">' + f.name + '</span>' +
+                  (f.isNew ? '<span class="new-badge">NEW</span>' : '') +
                   '<span class="scope-tag">' + f.scope + '</span>' +
                   '<span class="dot ' + (isLiveOn ? '' : 'dot-off') + '" title="' + (isLiveOn ? 'Live ON in current build' : 'Hidden in current build') + '"></span>' +
                 '</div>' +

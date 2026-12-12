@@ -698,6 +698,7 @@
         renderV3Grid();
 
         clearTimeout(_v3SearchTimer);
+        if (typeof window.hasFeature === 'function' && !window.hasFeature('lsrc')) return;
         if (!q || q.length < 2) return;
 
         _v3SearchTimer = setTimeout(function() {

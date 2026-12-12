@@ -435,7 +435,7 @@
                 // ═ CLOUDFLARE ENV VAR: TEMPLATE VERSION (v1, v2 বা v3) + ?template= override ═
                 var templateOverride = (new URLSearchParams(window.location.search).get('template') || '').trim().toLowerCase();
                 var chosenVersion = (templateOverride || runtimeVersion || (typeof CONFIG !== 'undefined' && CONFIG.TEMPLATE_VERSION) || (window.THEME_LAYOUT && window.THEME_LAYOUT.hero) || 'v1').toString().trim().toLowerCase();
-                var isV3 = (chosenVersion === 'v3' || chosenVersion === '3');
+                var isV3 = (chosenVersion === 'v3' || chosenVersion === '3') && (typeof window.hasFeature !== 'function' || window.hasFeature('tv3'));
                 var isV2 = (chosenVersion === 'v2' || chosenVersion === '2');
 
                 if (isV3 && typeof initV3Theme === 'function') {
@@ -1439,6 +1439,7 @@
             renderHomeSearchFiltered(rawVal);
 
             clearTimeout(_homeSearchTimer);
+            if (typeof window.hasFeature === 'function' && !window.hasFeature('lsrc')) return;
             if (!q || q.length < 2) return;
 
             _homeSearchTimer = setTimeout(function () {

@@ -4,6 +4,7 @@
  */
 (function () {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (typeof window.hasFeature === 'function' && !window.hasFeature('wafl')) return;
     var path = (window.location.pathname || '').toLowerCase();
     if (path.indexOf('/admin') !== -1 || path.indexOf('/checkout') !== -1) return;
 

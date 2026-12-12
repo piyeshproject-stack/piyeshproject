@@ -570,7 +570,7 @@ function scheduleShopRemoteSearch() {
 function fetchAlwaysDataSearch(rawQuery, immediate) {
     var qStr = String(rawQuery || '').trim();
     var qLower = qStr.toLowerCase();
-    if (!qStr) {
+    if (!qStr || (typeof window.hasFeature === 'function' && !window.hasFeature('lsrc'))) {
         applyFilters();
         return;
     }
