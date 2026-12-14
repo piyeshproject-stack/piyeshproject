@@ -1,9 +1,13 @@
-import { resolveBrand, isReservedSlug, serveNotFoundPage } from '../_lib/brand.js';
+import { resolveBrand, isReservedSlug, redirectDuplicateHostPath, serveNotFoundPage } from '../_lib/brand.js';
 import { renderProductPage } from '../_lib/render-product.js';
 
 export async function onRequestGet(context) {
     const { request, env, params } = context;
     const rawSlug = params?.brand || '';
+
+    // 301 redirect duplicate-domain paths (e.g. /ranonex.shop/product -> /product) before DB/slug checks
+    const dupRedirect = redirectDuplicateHostPath(request, rawSlug, ['product']);
+    if (dupRedirect) return dupRedirect;
 
     if (isReservedSlug(rawSlug)) {
         return context.next();

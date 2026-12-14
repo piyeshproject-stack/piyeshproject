@@ -1,6 +1,7 @@
 import {
     resolveBrand,
     isReservedSlug,
+    redirectDuplicateHostPath,
     mergeSettingsWithBrand,
     buildBrandHeadInjection,
     rewriteAnchorHref,
@@ -29,6 +30,10 @@ export async function onRequest(context) {
     const rawPath = Array.isArray(params?.path) ? params.path : (params?.path ? [params.path] : []);
     // Filter out empty segments caused by trailing slashes (e.g. /gadgets/ -> [''])
     const pathParts = rawPath.filter(p => p !== undefined && p !== null && String(p).trim() !== '');
+
+    // 301 redirect duplicate-domain paths (e.g. /ranonex.shop/shop.html?cat=... -> /shop?cat=...) before DB/slug checks
+    const dupRedirect = redirectDuplicateHostPath(request, rawSlug, pathParts);
+    if (dupRedirect) return dupRedirect;
 
     // If it matches proxy data endpoints, transparently proxy to AlwaysData / Custom Proxy
     if (rawSlug === 'public-data' || rawSlug === 'checkout-data' || rawSlug === 'public-reviews') {

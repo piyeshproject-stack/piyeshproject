@@ -652,4 +652,56 @@ export async function serveNotFoundPage(context, validBrand = null) {
     return Response.redirect(new URL(targetShopUrl, request.url).toString(), 302);
 }
 
+/**
+ * Redirects URLs that mistakenly duplicate the site hostname as the first path segment
+ * (e.g. `https://www.ranonex.shop/ranonex.shop/shop.html?cat=...` -> 301 `/shop?cat=...`).
+ * Prevents Googlebot and legacy broken internal links from hitting `[brand]` as a 404.
+ * Normal brand/static routes exit at zero extra DB cost because this runs before `resolveBrand`.
+ */
+export function redirectDuplicateHostPath(request, rawSlug, pathParts = []) {
+    const u = new URL(request.url);
+    const host = u.hostname.toLowerCase();
+    const bareHost = host.replace(/^www\./, '');
+    const slugLower = String(rawSlug || '').toLowerCase();
+
+    if (!slugLower || (slugLower !== host && slugLower !== bareHost && slugLower !== ('www.' + bareHost))) {
+        return null;
+    }
+
+    const cleanRoutes = new Map([
+        ['index.html', '/'],
+        ['shop.html', '/shop'],
+        ['product.html', '/product'],
+        ['cart.html', '/cart'],
+        ['checkout.html', '/checkout'],
+        ['track.html', '/track'],
+        ['policies.html', '/policies'],
+        ['return-policy.html', '/return-policy'],
+        ['team.html', '/team'],
+        ['success.html', '/success'],
+        ['login.html', '/login'],
+        ['register.html', '/register'],
+        ['profile.html', '/profile'],
+        ['forgot-password.html', '/forgot-password']
+    ]);
+
+    const segments = (Array.isArray(pathParts) ? pathParts : [pathParts])
+        .map(s => String(s || '').trim())
+        .filter(Boolean);
+
+    let cleanPath = '/' + segments.join('/');
+    if (segments.length > 0) {
+        const firstLower = segments[0].toLowerCase();
+        if (cleanRoutes.has(firstLower)) {
+            const mapped = cleanRoutes.get(firstLower);
+            const rest = segments.slice(1).join('/');
+            cleanPath = rest ? (mapped === '/' ? '/' + rest : mapped + '/' + rest) : mapped;
+        }
+    }
+
+    u.pathname = cleanPath || '/';
+    return Response.redirect(u.toString(), 301);
+}
+
+
 

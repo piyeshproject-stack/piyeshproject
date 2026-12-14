@@ -11,6 +11,27 @@
 
 ---
 
+## ০. সর্বশেষ লাইভ আর্কিটেকচার ও আপডেট লগ (Dec 2026)
+
+নিচের সেকশনগুলো (১–১১) মূল অডিটের স্ন্যাপশট; সাম্প্রতিক পরিবর্তনগুলো এখানে সংক্ষেপে রাখা হলো যাতে যেকোনো নতুন চ্যাটে আসল লাইভ সেটআপ সাথে সাথে বোঝা যায়:
+
+- **পাবলিক ডেটা ও রিভিউ এজ-ক্যাশিং:**
+  - `functions/api/public-data.js` ও `functions/api/public-reviews.js` এখন `Cache-Control: public, max-age=0, s-maxage=3600, stale-while-revalidate=120` পাঠায় (ব্রাউজার ক্যাশ `0`, Cloudflare এজ ক্যাশ ১ ঘণ্টা; `?nocache=1` দিলে বাইপাস)।
+  - SQL-লেভেল `LIMIT/OFFSET` চাঙ্কিং (প্রথম রিকোয়েস্টে ২০টি, এরপর চাঙ্কে ১০০টি করে) এবং `index.html` / `shop.html`-এ ৭ লেন প্যারালাল লোডিং চালু আছে।
+  - **প্রয়োজনীয় D1 ইনডেক্স (৭টি):** `products(is_active, is_featured DESC, created_at DESC)`, `products(slug)`, `products(sku)`, `product_categories(category_id, product_id)`, `product_categories(product_id)`, `products(brand_id, is_active)`, `orders(created_at DESC)` — নতুন সাইটে D1 Console-এ একবার চালাতে হয়।
+  - **Cloudflare Dashboard সেটআপ:** (১) Rule 1 (`Eligible for cache` → `/api/public-data`, `/api/public-reviews` ও পাবলিক পেজ, `?nocache=1` বাদে; Edge TTL: *Use cache-control header if present, bypass cache if not*), (২) Rule 2 (`Bypass cache` → `/checkout`, `/api/checkout-data`, `/api/save-order`, `/api/verify-promo`, `/admin`), (৩) *Caching → Configuration → Browser Cache TTL* অবশ্যই **`Respect Existing Headers`** রাখতে হবে।
+- **AlwaysData Go / PHP ব্যাকএন্ড প্রক্সি ও সাইলেন্ট ফলব্যাক:**
+  - `proxy-hosting-go/` (Go priority-queue + RAM cache, D1 + Auth) এবং `proxy-hosting/index.php` ব্যবহার হয় লাইভ চেকআউট (`/checkout-data`), কুপন যাচাই (`/verify-promo`), অর্ডার ট্র্যাক, লাইভ সার্চ (`/search-products`), ও অ্যাডমিন কাজের জন্য; `checkout.html`-এ AlwaysData ব্যর্থ হলে নীরবে Cloudflare Functions ফলব্যাক করে (`[Route: CF Backup]` টেলিগ্রাম অ্যালার্টে দেখায়) এবং বাংলাদেশ লোকেশন API (`bdapis.com`) সরাসরি ব্রাউজার থেকে প্যারালালভাবে কল হয়।
+  - ⚠️ **মাল্টি-সাইট সতর্কতা:** [build.js](build.js#L29)-এ `PROXY_API_URL` env var না দিলে ডিফল্টভাবে `https://ranonex1.alwaysdata.net` বসে যায় — নতুন ক্লায়েন্টের Pages সেটিংসে অবশ্যই তার নিজস্ব `PROXY_API_URL` দিতে হবে।
+- **SEO ডুপ্লিকেট-ডোমেইন ৩0১ রিডাইরেক্ট:**
+  - `functions/_lib/brand.js`-এর `redirectDuplicateHostPath()` ও `functions/[brand]/` (`[[path]].js`, `index.js`, `shop.js`, `product.js`) ডোমেইন নাম ডুপ্লিকেট হওয়া URL (যেমন `/ranonex.shop/shop.html?cat=...`) `resolveBrand`-এর আগেই `HTTP 301` দিয়ে আসল ক্লিন রুটে (`/shop?cat=...`) পাঠায় (`404.html`-এও ক্লায়েন্ট ফলব্যাক আছে)।
+- **নতুন ফিচার ও প্যাকেজিং:**
+  - `assets/js/feature-flags.js`, `rx-flag-studio.html`, এবং `admin/rx-flag-studio.html`-এ মোট **৯৪টি ফিচার ফ্ল্যাগ** (এর মধ্যে ১০টি `Recently Added (New)` গ্রুপে: `tv3`, `p3d`, `arvr`, `lsrc`, `wafl`, `pver`, `rpol`, `zoom`, `gobe`, `chnk`)।
+  - ৩ডি ভিউয়ার ও হাইব্রিড AR (`3d/ranonex-vision-blower.html`, `assets/js/ranonex-ar.js`), পাবলিক ডেটা-ভিত্তিক ভাসমান WhatsApp বাটন (`assets/js/whatsapp-float.js`), এবং পেমেন্ট ভেরিফিকেশন ফ্লো (COD-তে `COD Verified`, অ্যাডভান্স/অনলাইনে শুরুতে `Paid Pending`)।
+- **Git Remotes:** `origin` (`rifat16700/freelancingbyrifat`), `shofik` (`shofikclaient-ctrl/site`), `client` (`piyeshproject-stack/piyeshproject`)।
+
+---
+
 ## ১. বর্তমান অবস্থা (এক নজরে)
 
 | বিষয় | মান | সূত্র |

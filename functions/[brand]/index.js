@@ -1,9 +1,13 @@
-import { resolveBrand, isReservedSlug, serveNotFoundPage } from '../_lib/brand.js';
+import { resolveBrand, isReservedSlug, redirectDuplicateHostPath, serveNotFoundPage } from '../_lib/brand.js';
 import { renderHomePage } from '../_lib/render-home.js';
 
 export async function onRequest(context) {
     const { request, env, params } = context;
     const rawSlug = params?.brand || '';
+
+    // 301 redirect duplicate-domain paths (e.g. /ranonex.shop/ -> /) before DB/slug checks
+    const dupRedirect = redirectDuplicateHostPath(request, rawSlug, []);
+    if (dupRedirect) return dupRedirect;
 
     // If it matches proxy data endpoints, transparently proxy to AlwaysData / Custom Proxy
     if (rawSlug === 'public-data' || rawSlug === 'checkout-data' || rawSlug === 'public-reviews') {
