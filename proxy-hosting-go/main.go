@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,11 +12,64 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 )
+
+// loadDotEnv loads KEY=VALUE pairs from .env without overriding already-set OS env vars.
+// AlwaysData "User program" sites invoke the Go binary directly without a shell wrapper, so
+// loading .env next to the binary or in $HOME ensures D1 credentials always initialize.
+func loadDotEnv() {
+	candidates := []string{".env"}
+	if exe, err := os.Executable(); err == nil && exe != "" {
+		candidates = append(candidates, filepath.Join(filepath.Dir(exe), ".env"))
+	}
+	if home := strings.TrimSpace(os.Getenv("HOME")); home != "" {
+		candidates = append(candidates, filepath.Join(home, ".env"))
+	}
+	seen := make(map[string]bool)
+	for _, path := range candidates {
+		abs, err := filepath.Abs(path)
+		if err == nil {
+			path = abs
+		}
+		if seen[path] {
+			continue
+		}
+		seen[path] = true
+
+		f, err := os.Open(path)
+		if err != nil {
+			continue
+		}
+		sc := bufio.NewScanner(f)
+		for sc.Scan() {
+			line := strings.TrimSpace(sc.Text())
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if strings.HasPrefix(line, "export ") {
+				line = strings.TrimSpace(line[7:])
+			}
+			eq := strings.IndexByte(line, '=')
+			if eq <= 0 {
+				continue
+			}
+			key := strings.TrimSpace(line[:eq])
+			val := strings.TrimSpace(line[eq+1:])
+			if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'')) {
+				val = val[1 : len(val)-1]
+			}
+			if key != "" && os.Getenv(key) == "" {
+				_ = os.Setenv(key, val)
+			}
+		}
+		_ = f.Close()
+	}
+}
 
 func envInt(key string, def int) int {
 	v := strings.TrimSpace(os.Getenv(key))
@@ -84,6 +138,8 @@ func originOr(origin, fallback string) string {
 }
 
 func main() {
+	loadDotEnv()
+
 	ip := envStr("IP", "0.0.0.0")
 	port := envStr("PORT", "8100")
 	addr := net.JoinHostPort(ip, port)
@@ -180,7 +236,16 @@ func main() {
 			return
 		}
 
-		// Health & real-time queue stats bypass queue
+		// Health, root status & real-time queue stats bypass queue
+		if r.Method == http.MethodGet && (r.URL.Path == "/" || r.URL.Path == "") {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok":         true,
+				"service":    "ranonex-go-proxy",
+				"d1_enabled": d1Client.Enabled(),
+			})
+			return
+		}
 		if r.URL.Path == "/health" || r.URL.Path == "/queue-stats" {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			_ = json.NewEncoder(w).Encode(map[string]any{
