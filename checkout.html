@@ -575,8 +575,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 return { data: doc };
             });
             p2 = masterPromise.then(function(r) {
-                var zones = (r.success && r.data && r.data.zones) ? r.data.zones : [];
-                return { data: zones.map(function(d) { if(typeof d.gallery_images==='string') try{ d.gallery_images=JSON.parse(d.gallery_images); }catch(e){} return d; }) };
+                var rawZones = (r.success && r.data && r.data.zones) ? r.data.zones : [];
+                // Normalize D1 JSON-string districts ('[]' / '["Dhaka"]') and numeric charge
+                return { data: rawZones.map(normalizeDeliveryZone) };
             });
             p3 = masterPromise.then(function(r) {
                 var addonsList = (r.success && r.data && r.data.addons) ? r.data.addons : [];
@@ -604,10 +605,16 @@ document.addEventListener('DOMContentLoaded', function() {
 
         Promise.all([p1, p2, p3, p4, p5]).then(function(results) {
         settings = results[0].data || {};
-        zones    = results[1].data || [];
+        zones    = (results[1].data || []).map(normalizeDeliveryZone);
         addons   = results[2].data || [];
         allPromos = results[3].data || [];
         addOnceProducts = results[4].data || [];
+
+        // If user/parallel BDAPI already selected a district before zones finished loading, recalculate immediately
+        var _distEl = document.getElementById('distSelect');
+        if (_distEl && _distEl.value) {
+            calcDelivery();
+        }
 
         document.getElementById('navBrand').textContent = settings.store_name || CONFIG.STORE_NAME;
         document.getElementById('pageLoader').style.display = 'none';
@@ -958,6 +965,84 @@ function loadUpazilas() {
     calcDelivery();
 }
 
+// Canonicalize BDAPI vs admin zone spelling differences (e.g. Chittagong <-> Chattogram)
+function normalizeDistrictName(name) {
+    var s = String(name || '').toLowerCase().replace(/\s+district$/i, '').replace(/[^a-z0-9\u0980-\u09ff]/g, '');
+    var aliases = {
+        chittagong: 'chattogram',
+        comilla: 'cumilla',
+        bogra: 'bogura',
+        jessore: 'jashore',
+        barisal: 'barishal',
+        nawabganj: 'chapainawabganj',
+        chapainawabganj: 'chapainawabganj',
+        coxsbazar: 'coxsbazar',
+        jhalakathi: 'jhalokati',
+        moulvibazar: 'maulvibazar',
+        netrakona: 'netrokona'
+    };
+    return aliases[s] || s;
+}
+
+// D1 stores delivery_zones.districts as a JSON string ('[]' or '["Dhaka"]') rather than an array;
+// leaving it unparsed caused "[]".length === 2, breaking fallback zones and triggering hardcoded 120.
+function normalizeDeliveryZone(z) {
+    var d = Object.assign({}, z || {});
+    if (typeof d.gallery_images === 'string') {
+        try { d.gallery_images = JSON.parse(d.gallery_images); } catch (e) {}
+    }
+    var rawDist = d.districts;
+    var parsedDist = [];
+    if (Array.isArray(rawDist)) {
+        parsedDist = rawDist;
+    } else if (typeof rawDist === 'string') {
+        var trimmed = rawDist.trim();
+        if (trimmed && trimmed !== 'null') {
+            try {
+                var j = JSON.parse(trimmed);
+                if (Array.isArray(j)) parsedDist = j;
+                else if (typeof j === 'string' && j.trim()) parsedDist = j.split(',');
+            } catch (e) {
+                parsedDist = trimmed.split(',');
+            }
+        }
+    }
+    d.districts = parsedDist.map(function(x) { return String(x || '').trim(); }).filter(Boolean);
+    var parsedCharge = parseFloat(d.charge);
+    d.charge = isNaN(parsedCharge) ? 0 : parsedCharge;
+    return d;
+}
+
+function resolveDeliveryCharge(zonesList, district, storeSettings) {
+    var list = Array.isArray(zonesList) ? zonesList.map(normalizeDeliveryZone) : [];
+    var normTarget = normalizeDistrictName(district);
+    var fallbackZone = null;
+
+    for (var i = 0; i < list.length; i++) {
+        var z = list[i];
+        var matched = z.districts.some(function(zd) {
+            return normalizeDistrictName(zd) === normTarget;
+        });
+        if (matched) return z.charge;
+
+        var nameLow = String(z.name || '').toLowerCase();
+        var isCatchAllName = nameLow.indexOf('outside') !== -1 ||
+            nameLow.indexOf('all') !== -1 ||
+            nameLow.indexOf('other') !== -1 ||
+            nameLow.indexOf('সারাদেশ') !== -1 ||
+            nameLow.indexOf('সারা দেশ') !== -1 ||
+            nameLow.indexOf('বাইরে') !== -1;
+        if (z.districts.length === 0 || isCatchAllName) {
+            fallbackZone = z;
+        }
+    }
+
+    if (fallbackZone) return fallbackZone.charge;
+    if (list.length > 0) return list[list.length - 1].charge;
+    var settingDef = storeSettings ? parseFloat(storeSettings.default_delivery_charge) : NaN;
+    return isNaN(settingDef) ? 0 : settingDef;
+}
+
 function calcDelivery() {
     if (isPickup) {
         deliveryCharge = 0;
@@ -967,23 +1052,13 @@ function calcDelivery() {
     var district = document.getElementById('distSelect').value;
     if (!district) return;
 
-    deliveryCharge = 120; // default
-    for (var i = 0; i < zones.length; i++) {
-        var z = zones[i];
-        if (z.districts && z.districts.includes(district)) {
-            deliveryCharge = z.charge;
-            break;
-        }
-        if (!z.districts || z.districts.length === 0) {
-            deliveryCharge = z.charge; // fallback zone
-        }
-    }
+    deliveryCharge = resolveDeliveryCharge(zones, district, settings);
 
     document.getElementById('deliveryInfo').style.display = 'block';
     document.getElementById('deliveryChargeLabel').textContent = '৳' + deliveryCharge;
 
     if (activePromoObj && Array.isArray(activePromoObj.applicable_districts) && activePromoObj.applicable_districts.length) {
-        var distOk = activePromoObj.applicable_districts.some(function(d){ return String(d).toLowerCase() === district.toLowerCase(); });
+        var distOk = activePromoObj.applicable_districts.some(function(d){ return normalizeDistrictName(d) === normalizeDistrictName(district); });
         if (!distOk) {
             var allowedDists = activePromoObj.applicable_districts.join(', ');
             activePromoObj = null;
