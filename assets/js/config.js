@@ -6,6 +6,12 @@ var CONFIG = {
     // ── Template / Site Version (Cloudflare Env Var: v1 বা v2) ──
     TEMPLATE_VERSION: 'v1',
 
+    // ── Default Storefront Language (Cloudflare Env Var: en বা bn) ──
+    DEFAULT_LANG: 'en',
+
+    // ── Checkout Step Count (Cloudflare Env Var: 2 বা 3) ──
+    CHECKOUT_STEPS: 3,
+
     // ── Store Brand Colors (Cloudflare Env Var: BRAND_COLORS) ──
     BRAND_COLORS: '',
 

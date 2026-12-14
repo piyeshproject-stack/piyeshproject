@@ -235,6 +235,12 @@ export async function onRequestGet(context) {
         const rawVersion = (env.template || env.TEMPLATE || env.TEMPLATE_VERSION || env.VERSION || env.SITE_VERSION || env.THEME_VERSION || '').toString().trim().toLowerCase();
         const templateVersion = (rawVersion === 'v3' || rawVersion === '3') ? 'v3' : ((rawVersion === 'v2' || rawVersion === '2') ? 'v2' : ((rawVersion === 'v1' || rawVersion === '1') ? 'v1' : null));
 
+        // Env-driven storefront toggles (ride along in the 1h edge-cached public-data payload with 0 DB overhead)
+        const rawLangEnv = (env.LANGUAGE || env.language || env.DEFAULT_LANG || env.SITE_LANG || 'en').toString().trim().toLowerCase();
+        const defaultLang = (rawLangEnv === 'bn' || rawLangEnv === 'bangla' || rawLangEnv === 'bengali' || rawLangEnv === 'বাংলা') ? 'bn' : 'en';
+        const rawStepsEnv = (env.CHECKOUT_STEPS || env.CHECKOUT_STEP_MODE || '3').toString().trim();
+        const checkoutSteps = (rawStepsEnv === '2') ? 2 : 3;
+
         let brandColors = env.BRAND_COLORS || env.THEME_COLORS || env.THEME_CSS || null;
         if (activeBrand && activeBrand.theme_colors_obj && Object.keys(activeBrand.theme_colors_obj).length > 0) {
             brandColors = activeBrand.theme_colors;
@@ -287,7 +293,11 @@ export async function onRequestGet(context) {
             promos: publicPromos,
             tawk_widget_url: env.TAWK_WIDGET_URL || null,
             template_version: templateVersion,
-            brand_colors: brandColors
+            brand_colors: brandColors,
+            site_config: {
+                checkout_steps: checkoutSteps,
+                default_lang: defaultLang
+            }
         };
 
         return new Response(JSON.stringify({ success: true, data }), {

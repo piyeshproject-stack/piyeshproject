@@ -362,6 +362,10 @@
                 const pubDataPromise = fetchPublicData();
                 pubDataPromise.then(function (d) {
                     window.__pubDataMeta = d || null;
+                    if (d && d.site_config) {
+                        try { localStorage.setItem('rx_site_config', JSON.stringify(d.site_config)); } catch (e) {}
+                        if (window.RX_I18N && window.RX_I18N.syncFromSiteConfig) window.RX_I18N.syncFromSiteConfig(d.site_config);
+                    }
                     if (d && d.tawk_widget_url && window.initTawkTo) window.initTawkTo(d.tawk_widget_url);
                 });
                 p1 = pubDataPromise.then(d => ({ data: d ? d.settings : null }));

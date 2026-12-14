@@ -19,6 +19,10 @@ const templateVersion = (rawVersion === 'v3' || rawVersion === '3') ? 'v3' : ((r
 const rawLang = (process.env.LANGUAGE || process.env.language || process.env.DEFAULT_LANG || process.env.SITE_LANG || 'en').toString().trim().toLowerCase();
 const defaultLang = (rawLang === 'bn' || rawLang === 'bangla' || rawLang === 'bengali' || rawLang === 'বাংলা') ? 'bn' : 'en';
 
+// ── Checkout Step Mode from Cloudflare Env Var (CHECKOUT_STEPS: 2 বা 3) ──
+const rawCheckoutSteps = (process.env.CHECKOUT_STEPS || process.env.CHECKOUT_STEP_MODE || '3').toString().trim();
+const checkoutSteps = (rawCheckoutSteps === '2') ? 2 : 3;
+
 // ── Brand Colors from Cloudflare Env Var (BRAND_COLORS বা THEME_COLORS) ──
 const rawBrandColors = (process.env.BRAND_COLORS || process.env.THEME_COLORS || process.env.THEME_CSS || '').toString().trim();
 
@@ -41,6 +45,9 @@ var CONFIG = {
 
     // ── Default Storefront Language (Cloudflare Env Var: en বা bn) ──
     DEFAULT_LANG: '${defaultLang}',
+
+    // ── Checkout Step Count (Cloudflare Env Var: 2 বা 3) ──
+    CHECKOUT_STEPS: ${checkoutSteps},
 
     // ── Store Brand Colors (Cloudflare Env Var: BRAND_COLORS) ──
     BRAND_COLORS: '${s(rawBrandColors)}',
