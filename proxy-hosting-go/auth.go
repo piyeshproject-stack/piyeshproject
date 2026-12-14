@@ -160,16 +160,44 @@ func HandleAdminLoginNative(ctx context.Context, d1 *D1Client, bodyBytes []byte)
 		authed = true
 		role = "master_admin"
 	} else if d1 != nil && d1.Enabled() && user != "" && pass != "" {
-		rows, qErr := d1.Query(ctx, "SELECT id, username, role, password_hash FROM admins WHERE lower(username) = ? LIMIT 1", []any{strings.ToLower(user)})
+		// D1 admins schema uses (id, email, password_hash, created_at) — never a `username` column.
+		rows, qErr := d1.Query(ctx, "SELECT id, email, password_hash FROM admins WHERE lower(email) = ? LIMIT 1", []any{strings.ToLower(user)})
 		if qErr == nil && len(rows) > 0 {
 			storedHash := strVal(rows[0]["password_hash"])
 			if storedHash != "" && subtle.ConstantTimeCompare([]byte(pass), []byte(storedHash)) == 1 {
 				authed = true
-				if rStr := strVal(rows[0]["role"]); rStr != "" {
-					role = rStr
-				}
+				role = "master_admin"
 				if idStr := strVal(rows[0]["id"]); idStr != "" {
 					sub = idStr
+				}
+			}
+		}
+
+		// First-Time Master Admin Bootstrap: if admins table is empty or only holds the default
+		// seeded placeholder (admin@example.com / admin_1), promote the first login (>=4 chars) to Master Admin.
+		if !authed && len(pass) >= 4 {
+			allRows, bErr := d1.Query(ctx, "SELECT id, email FROM admins LIMIT 5", nil)
+			if bErr == nil {
+				needsBootstrap := len(allRows) == 0
+				if !needsBootstrap {
+					needsBootstrap = true
+					for _, row := range allRows {
+						rowEmail := strings.ToLower(strings.TrimSpace(strVal(row["email"])))
+						rowID := strings.TrimSpace(strVal(row["id"]))
+						if rowEmail != "admin@example.com" && rowID != "admin_1" {
+							needsBootstrap = false
+							break
+						}
+					}
+				}
+				if needsBootstrap {
+					_, _ = d1.Query(ctx, "DELETE FROM admins WHERE lower(email) = 'admin@example.com' OR id = 'admin_1'", nil)
+					_, insErr := d1.Query(ctx, "INSERT OR REPLACE INTO admins (id, email, password_hash) VALUES ('master_admin', ?, ?)", []any{strings.ToLower(user), pass})
+					if insErr == nil {
+						authed = true
+						role = "master_admin"
+						sub = "master_admin"
+					}
 				}
 			}
 		}
@@ -180,10 +208,12 @@ func HandleAdminLoginNative(ctx context.Context, d1 *D1Client, bodyBytes []byte)
 	}
 
 	claims := map[string]any{
-		"sub":      sub,
-		"username": user,
-		"role":     role,
-		"exp":      time.Now().Add(24 * time.Hour).UnixMilli(),
+		"sub":         sub,
+		"username":    user,
+		"email":       user,
+		"role":        role,
+		"permissions": []string{"*"},
+		"exp":         time.Now().Add(24 * time.Hour).UnixMilli(),
 	}
 	tok, err := SignAdminToken(claims, getAdminSecret())
 	if err != nil {
