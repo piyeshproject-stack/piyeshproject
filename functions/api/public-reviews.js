@@ -15,8 +15,8 @@ export async function onRequestGet(context) {
         return new Response(JSON.stringify({ success: true, data: results.results || [] }), {
             headers: {
                 "Content-Type": "application/json",
-                "Access-Control-Allow-Origin": "*"
-                // Caching is 100% controlled by Cloudflare Dashboard Cache Rules per domain (no hardcoded Cache-Control)
+                "Access-Control-Allow-Origin": "*",
+                "Cache-Control": "public, max-age=0, s-maxage=3600, stale-while-revalidate=120"
             }
         });
     } catch(e) {
