@@ -300,7 +300,9 @@ export async function onRequestGet(context) {
             site_config: {
                 checkout_steps: checkoutSteps,
                 default_lang: defaultLang,
-                features: envFeatures
+                features: envFeatures,
+                // Ride along cached D1 whatsapp_number so floating WhatsApp button needs 0 extra API calls
+                whatsapp_number: mergedSettings.whatsapp_number || rawSettings.whatsapp_number || ''
             }
         };
 

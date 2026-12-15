@@ -1,12 +1,16 @@
 /**
  * RANONEX Floating WhatsApp Support Button
- * Reads owner's WhatsApp number directly from cached public data / settings (0 extra API calls).
+ * Reads owner's WhatsApp number directly from D1-backed 1h edge-cached /api/public-data
+ * settings / site_config (0 extra DB queries and 0 extra API calls).
  */
 (function () {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
-    if (typeof window.hasFeature === 'function' && !window.hasFeature('wafl')) return;
     var path = (window.location.pathname || '').toLowerCase();
     if (path.indexOf('/admin') !== -1 || path.indexOf('/checkout') !== -1) return;
+
+    function isWaFloatEnabled() {
+        return typeof window.hasFeature !== 'function' || window.hasFeature('wafl');
+    }
 
     function normalizeWaPhone(raw) {
         var digits = String(raw || '').replace(/[^\d]/g, '');
@@ -18,8 +22,14 @@
         return digits.length >= 8 ? digits : '';
     }
 
+    function rememberWaNumber(digits) {
+        if (!digits) return;
+        try { localStorage.setItem('__rx_wa_num', digits); } catch (e) {}
+    }
+
     function findCachedWhatsAppNumber() {
         try {
+            // 1. Check live in-memory settings objects populated by public-data call
             var candidates = [
                 window.siteSettings && window.siteSettings.whatsapp_number,
                 window.settings && window.settings.whatsapp_number,
@@ -30,10 +40,25 @@
             for (var i = 0; i < candidates.length; i++) {
                 var n = normalizeWaPhone(candidates[i]);
                 if (n) {
-                    try { localStorage.setItem('__rx_wa_num', n); } catch (e) {}
+                    rememberWaNumber(n);
                     return n;
                 }
             }
+
+            // 2. Check rx_site_config populated from public-data site_config (works across cart/track/policies too)
+            try {
+                var scRaw = localStorage.getItem('rx_site_config');
+                if (scRaw) {
+                    var sc = JSON.parse(scRaw);
+                    var nSc = normalizeWaPhone(sc && sc.whatsapp_number);
+                    if (nSc) {
+                        rememberWaNumber(nSc);
+                        return nSc;
+                    }
+                }
+            } catch (e) {}
+
+            // 3. Check 5m cached master JSON payload
             var slug = (window.BRAND && window.BRAND.slug) ? window.BRAND.slug : 'main';
             var mKey = '__fbr_master_json_5m_' + slug;
             var raw = '';
@@ -44,11 +69,13 @@
                 if (s && s.whatsapp_number) {
                     var n2 = normalizeWaPhone(s.whatsapp_number);
                     if (n2) {
-                        try { localStorage.setItem('__rx_wa_num', n2); } catch (e) {}
+                        rememberWaNumber(n2);
                         return n2;
                     }
                 }
             }
+
+            // 4. Fallback to last remembered WhatsApp number in localStorage
             var saved = localStorage.getItem('__rx_wa_num');
             if (saved) return normalizeWaPhone(saved);
         } catch (e) {}
@@ -56,7 +83,8 @@
     }
 
     function mountWhatsAppButton(waDigits) {
-        if (!waDigits) return;
+        if (!waDigits || !isWaFloatEnabled()) return;
+        if (!document.body) return;
         var existing = document.getElementById('rxWaFloatBtn');
         var href = 'https://wa.me/' + waDigits;
         if (existing) {
@@ -98,18 +126,35 @@
         document.body.appendChild(a);
     }
 
+    // Public hook called immediately when /api/public-data delivers D1 settings
+    window.RX_MOUNT_WHATSAPP = function (rawNum) {
+        if (!isWaFloatEnabled()) {
+            var existing = document.getElementById('rxWaFloatBtn');
+            if (existing) existing.remove();
+            return;
+        }
+        var digits = normalizeWaPhone(rawNum) || findCachedWhatsAppNumber();
+        if (digits) {
+            rememberWaNumber(digits);
+            mountWhatsAppButton(digits);
+        }
+    };
+
+    window.addEventListener('rx:settings-ready', function (ev) {
+        var detailNum = ev && ev.detail && ev.detail.whatsapp_number;
+        window.RX_MOUNT_WHATSAPP(detailNum);
+    });
+
     function init() {
         var num = findCachedWhatsAppNumber();
         if (num) mountWhatsAppButton(num);
 
-        // If first load had empty cache, check lightly after settings arrive (no network calls)
+        // Light fallback sweep while initial public-data settles (0 network calls)
         var tries = 0;
         var timer = setInterval(function () {
             tries++;
             var latest = findCachedWhatsAppNumber();
-            if (latest) {
-                mountWhatsAppButton(latest);
-            }
+            if (latest) mountWhatsAppButton(latest);
             if (tries >= 10) clearInterval(timer);
         }, 600);
     }

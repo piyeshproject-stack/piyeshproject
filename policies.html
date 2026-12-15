@@ -485,6 +485,9 @@ document.addEventListener('DOMContentLoaded', function() {
         if (s.logo_url) {
             var nl = document.getElementById('navLogo'); if(nl) nl.innerHTML = '<img src="' + s.logo_url + '" style="height:36px;width:auto;">';
         }
+        window.siteSettings = s;
+        if (window.RX_MOUNT_WHATSAPP) window.RX_MOUNT_WHATSAPP(s.whatsapp_number);
+        try { window.dispatchEvent(new CustomEvent('rx:settings-ready', { detail: s })); } catch (e) {}
     });
 });
 </script>
@@ -496,6 +499,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if(typeof lucide !== 'undefined') lucide.createIcons();
     });
 </script>
+<script src="/assets/js/whatsapp-float.js"></script>
 </body>
 </html>
 

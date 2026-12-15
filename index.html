@@ -642,6 +642,10 @@
             if (s.whatsapp_number) {
                 document.getElementById('footerWa').href = 'https://wa.me/' + s.whatsapp_number;
             }
+            // Expose D1-cached settings for floating WhatsApp support button (0 extra API calls)
+            window.siteSettings = s;
+            if (window.RX_MOUNT_WHATSAPP) window.RX_MOUNT_WHATSAPP(s.whatsapp_number);
+            try { window.dispatchEvent(new CustomEvent('rx:settings-ready', { detail: s })); } catch (e) {}
             var storeBtn = document.getElementById('footerStoreLocBtn');
             if (storeBtn) {
                 if (s.store_map_link) {
@@ -1594,6 +1598,7 @@
     <script src="/assets/js/context-menu.js"></script>
 
     <script src="/assets/js/tracking.js"></script>
+    <script src="/assets/js/whatsapp-float.js"></script>
 </body>
 
 </html>

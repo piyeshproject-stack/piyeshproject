@@ -816,6 +816,9 @@ document.addEventListener('DOMContentLoaded', function() {
             var fwa = document.getElementById('footerWa');
             if(fwa) fwa.href = 'https://wa.me/' + settings.whatsapp_number;
         }
+        window.siteSettings = settings;
+        if (window.RX_MOUNT_WHATSAPP) window.RX_MOUNT_WHATSAPP(settings.whatsapp_number);
+        try { window.dispatchEvent(new CustomEvent('rx:settings-ready', { detail: settings })); } catch (e) {}
 
         // Tracking: ViewContent
         if (typeof window.fireTrackingEvent === 'function') {
@@ -2694,6 +2697,7 @@ document.addEventListener('scroll', function() {
     </div>
 </div>
 
+<script src="/assets/js/whatsapp-float.js"></script>
 </body>
 </html>
 

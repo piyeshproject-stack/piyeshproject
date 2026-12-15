@@ -757,6 +757,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 var fwa = document.getElementById('footerWa');
                 if(fwa) fwa.href = 'https://wa.me/' + s.whatsapp_number;
             }
+            window.siteSettings = s;
+            if (window.RX_MOUNT_WHATSAPP) window.RX_MOUNT_WHATSAPP(s.whatsapp_number);
+            try { window.dispatchEvent(new CustomEvent('rx:settings-ready', { detail: s })); } catch (e) {}
             var storeBtn = document.getElementById('footerStoreLocBtn');
             var footerStoreLoc = document.getElementById('footerStoreLoc');
             var footerStoreLink = document.getElementById('footerStoreLink');
@@ -1236,6 +1239,7 @@ function resetFilters() {
 </nav>
 
 <script src="/assets/js/tracking.js"></script>
+<script src="/assets/js/whatsapp-float.js"></script>
 </body>
 </html>
 

@@ -244,6 +244,9 @@
             if (s) {
                 STORE_NAME = s.store_name || STORE_NAME;
                 WA_NUM = s.whatsapp_number || '';
+                window.siteSettings = s;
+                if (window.RX_MOUNT_WHATSAPP) window.RX_MOUNT_WHATSAPP(s.whatsapp_number);
+                try { window.dispatchEvent(new CustomEvent('rx:settings-ready', { detail: s })); } catch (e) {}
                 document.getElementById('navBrand').textContent = STORE_NAME;
                 if (s.logo_url) {
                     document.getElementById('navLogo').innerHTML = '<img src="' + s.logo_url + '" style="height:36px;max-width:120px;object-fit:contain;border-radius:6px;">';
@@ -257,5 +260,6 @@
     window.addEventListener('rx:langchange', renderPolicy);
 })();
 </script>
+<script src="/assets/js/whatsapp-float.js"></script>
 </body>
 </html>
