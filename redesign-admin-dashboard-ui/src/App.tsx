@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
+import { Lock } from "lucide-react";
 import { StoreProvider, useStore } from "./store";
-import { useRoute } from "./router";
+import { go, useRoute } from "./router";
 import { Layout } from "./components/Layout";
 import { Login } from "./pages/Login";
 import { Dashboard } from "./pages/Dashboard";
@@ -18,7 +19,7 @@ import { Theme, Tracking } from "./pages/Branding";
 import { Staff } from "./pages/Staff";
 import { Developer } from "./pages/Developer";
 import { getAdminToken, proxyFetch } from "./lib/api";
-import { hasFeature } from "./lib/features";
+import { hasFeature, syncRuntimeFeatures } from "./lib/features";
 import { ALL_NAV } from "./nav";
 
 const ROUTES: Record<string, () => ReactElement> = {
@@ -44,8 +45,19 @@ const ROUTES: Record<string, () => ReactElement> = {
 
 function Shell() {
   const { path } = useRoute();
-  const { authUser, setAuthUser } = useStore();
+  const { authUser, setAuthUser, lang } = useStore();
   const [checking, setChecking] = useState(() => Boolean(getAdminToken()));
+  const [, setFeatureTick] = useState(0);
+
+  // Sync live package flags from Cloudflare Functions so locked modules stay accurate
+  // even when FEATURE_FLAGS changes in Cloudflare without rebuilding admin/index.html.
+  useEffect(() => {
+    let mounted = true;
+    syncRuntimeFeatures().then((changed) => {
+      if (mounted && changed) setFeatureTick((v) => v + 1);
+    });
+    return () => { mounted = false; };
+  }, []);
 
   useEffect(() => {
     const tok = getAdminToken();
@@ -111,19 +123,49 @@ function Shell() {
     return <Login onDone={(u) => setAuthUser(u)} />;
   }
 
-  const resolvedPath = ROUTES[path] ? path : "/dashboard";
-  const matchedNav = ALL_NAV.find((n) => n.path === resolvedPath);
+  // Check nav route before falling back so locked external tools (e.g. /tool-salary)
+  // show the in-app package-locked screen instead of redirecting to /dashboard.
+  const directNav = ALL_NAV.find((n) => n.path === path);
+  const resolvedPath = ROUTES[path] ? path : (directNav ? path : "/dashboard");
+  const matchedNav = directNav || ALL_NAV.find((n) => n.path === resolvedPath);
   const blocked = matchedNav?.feature ? !hasFeature(matchedNav.feature) : false;
   const page = ROUTES[resolvedPath];
   return (
     <Layout path={resolvedPath} onLogout={handleLogout}>
       {blocked ? (
-        <div className="mx-auto mt-12 max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
-          <div className="text-base font-semibold text-slate-900">Feature not enabled</div>
-          <p className="mt-1 text-sm text-slate-500">This module is disabled in your current Cloudflare <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">FEATURE_FLAGS</code> plan configuration.</p>
+        <div className="mx-auto mt-10 max-w-lg rounded-2xl border border-amber-200/80 bg-white p-8 text-center shadow-sm dark:border-amber-500/30 dark:bg-slate-900">
+          <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400">
+            <Lock size={26} />
+          </div>
+          <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+            <span>{matchedNav ? (lang === "bn" ? matchedNav.bn : matchedNav.en) : resolvedPath}</span>
+            {matchedNav?.feature && (
+              <code className="rounded bg-white px-1.5 py-0.5 text-[11px] font-bold text-amber-700 dark:bg-slate-950 dark:text-amber-300">
+                {matchedNav.feature}
+              </code>
+            )}
+          </div>
+          <h2 className="mt-4 text-lg font-bold text-slate-900 dark:text-white">
+            This feature is not available on this package
+          </h2>
+          <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+            Please upgrade your package to unlock this feature.
+          </p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            এই ফিচারটি আপনার বর্তমান প্যাকেজে উপলব্ধ নয়। চালু করতে প্যাকেজ আপগ্রেড করুন।
+          </p>
+          {resolvedPath !== "/dashboard" && hasFeature("kpi") && (
+            <button
+              type="button"
+              onClick={() => go("/dashboard")}
+              className="mt-6 inline-flex items-center justify-center rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500"
+            >
+              {lang === "bn" ? "ড্যাশবোর্ডে ফিরে যান" : "Back to Dashboard"}
+            </button>
+          )}
         </div>
       ) : (
-        page()
+        page ? page() : null
       )}
     </Layout>
   );

@@ -6,7 +6,7 @@ import type {
 } from "./types";
 import { isValid } from "./lib/format";
 import { d1AdminBatch, d1AdminQuery, d1BatchQuery, getAdminToken, proxyFetch, recordApiDebug } from "./lib/api";
-import { hasFeature } from "./lib/features";
+import { hasFeature, syncRuntimeFeatures } from "./lib/features";
 import { MODULES } from "./data/demo";
 
 export interface Coll<T> {
@@ -354,44 +354,72 @@ function useStoreValue() {
         }
       };
 
+      // Refresh runtime package flags first so locked modules execute zero D1 queries.
+      await syncRuntimeFeatures().catch(() => false);
+
       let ordRows: any[] = [], prodRows: any[] = [], catRows: any[] = [], pcRows: any[] = [];
       let banRows: any[] = [], secRows: any[] = [], zoneRows: any[] = [], promoRows: any[] = [];
       let addonRows: any[] = [], revRows: any[] = [], setRows: any[] = [], brandRows: any[] = [], devRows: any[] = [];
 
-      try {
-        const batch = await d1BatchQuery([
-          { sql: "SELECT * FROM orders ORDER BY created_at DESC" },
-          { sql: "SELECT * FROM products ORDER BY created_at DESC" },
-          { sql: "SELECT * FROM categories ORDER BY sort_order ASC" },
-          { sql: "SELECT * FROM product_categories" },
-          { sql: "SELECT * FROM banners ORDER BY sort_order ASC" },
-          { sql: "SELECT * FROM home_sections ORDER BY sort_order ASC" },
-          { sql: "SELECT * FROM delivery_zones" },
-          { sql: "SELECT * FROM promos ORDER BY created_at DESC" },
-          { sql: "SELECT * FROM addons" },
-          { sql: "SELECT * FROM reviews ORDER BY created_at DESC" },
-          { sql: "SELECT * FROM settings WHERE id = 1" },
-          { sql: "SELECT * FROM brands ORDER BY sort_order ASC" },
-        ]);
-        [ordRows, prodRows, catRows, pcRows, banRows, secRows, zoneRows, promoRows, addonRows, revRows, setRows, brandRows] = batch;
-      } catch {
-        [ordRows, prodRows, catRows, pcRows, banRows, secRows, zoneRows, promoRows, addonRows, revRows, setRows, brandRows] = await Promise.all([
-          safeQ("SELECT * FROM orders ORDER BY created_at DESC"),
-          safeQ("SELECT * FROM products ORDER BY created_at DESC"),
-          safeQ("SELECT * FROM categories ORDER BY sort_order ASC"),
-          safeQ("SELECT * FROM product_categories"),
-          safeQ("SELECT * FROM banners ORDER BY sort_order ASC"),
-          safeQ("SELECT * FROM home_sections ORDER BY sort_order ASC"),
-          safeQ("SELECT * FROM delivery_zones"),
-          safeQ("SELECT * FROM promos ORDER BY created_at DESC"),
-          safeQ("SELECT * FROM addons"),
-          safeQ("SELECT * FROM reviews ORDER BY created_at DESC"),
-          safeQ("SELECT * FROM settings WHERE id = 1"),
-          safeQ("SELECT * FROM brands ORDER BY sort_order ASC"),
-        ]);
+      // Only query D1 tables for features enabled in the active package to avoid
+      // leaking or loading locked module data.
+      const queries: Array<{ key: string; sql: string }> = [
+        { key: "settings", sql: "SELECT * FROM settings WHERE id = 1" },
+      ];
+      if (hasFeature("ord") || hasFeature("kpi") || hasFeature("crm") || hasFeature("ins")) {
+        queries.push({ key: "orders", sql: "SELECT * FROM orders ORDER BY created_at DESC" });
+      }
+      if (hasFeature("prd") || hasFeature("kpi") || hasFeature("ins")) {
+        queries.push({ key: "products", sql: "SELECT * FROM products ORDER BY created_at DESC" });
+      }
+      if (hasFeature("cat") || hasFeature("prd")) {
+        queries.push({ key: "categories", sql: "SELECT * FROM categories ORDER BY sort_order ASC" });
+        queries.push({ key: "product_categories", sql: "SELECT * FROM product_categories" });
+      }
+      if (hasFeature("bnr")) {
+        queries.push({ key: "banners", sql: "SELECT * FROM banners ORDER BY sort_order ASC" });
+      }
+      if (hasFeature("hsec")) {
+        queries.push({ key: "home_sections", sql: "SELECT * FROM home_sections ORDER BY sort_order ASC" });
+      }
+      if (hasFeature("dz")) {
+        queries.push({ key: "delivery_zones", sql: "SELECT * FROM delivery_zones" });
+      }
+      if (hasFeature("prm")) {
+        queries.push({ key: "promos", sql: "SELECT * FROM promos ORDER BY created_at DESC" });
+      }
+      if (hasFeature("adn")) {
+        queries.push({ key: "addons", sql: "SELECT * FROM addons" });
+      }
+      if (hasFeature("rev")) {
+        queries.push({ key: "reviews", sql: "SELECT * FROM reviews ORDER BY created_at DESC" });
+      }
+      if (hasFeature("mbr")) {
+        queries.push({ key: "brands", sql: "SELECT * FROM brands ORDER BY sort_order ASC" });
       }
 
-      if (!isStaff) {
+      const byKey: Record<string, any[]> = {};
+      try {
+        const batch = await d1BatchQuery(queries.map((q) => ({ sql: q.sql })));
+        queries.forEach((q, idx) => { byKey[q.key] = batch[idx] || []; });
+      } catch {
+        const results = await Promise.all(queries.map((q) => safeQ(q.sql)));
+        queries.forEach((q, idx) => { byKey[q.key] = results[idx] || []; });
+      }
+      ordRows = byKey.orders || [];
+      prodRows = byKey.products || [];
+      catRows = byKey.categories || [];
+      pcRows = byKey.product_categories || [];
+      banRows = byKey.banners || [];
+      secRows = byKey.home_sections || [];
+      zoneRows = byKey.delivery_zones || [];
+      promoRows = byKey.promos || [];
+      addonRows = byKey.addons || [];
+      revRows = byKey.reviews || [];
+      setRows = byKey.settings || [];
+      brandRows = byKey.brands || [];
+
+      if (!isStaff && (hasFeature("dev") || hasFeature("thm") || hasFeature("pxl"))) {
         devRows = await safeQ("SELECT * FROM devtools");
       }
 
@@ -686,12 +714,20 @@ function useStoreValue() {
             typeof a === "string" ? a : String(a?.name || "")
           ).filter(Boolean);
 
-          const rawPay = String(o.payment_status || "Unpaid");
-          const payStatus: PayStatus =
-            rawPay === "Paid" ? "Paid" : rawPay === "Advance Paid" ? "Advance Paid" : "Unpaid";
+          const grandNum = Number(o.grand_total ?? o.final_total ?? 0);
+          const advNum = Number(o.advance_payable ?? 0);
+          const methodStr = String(o.payment_method || "COD");
           const rawSt = String(o.status || "Pending");
           const validStatuses: Status[] = ["Pending", "Confirmed", "Processing", "Shipped", "Delivered", "Cancelled"];
           const status: Status = (validStatuses.includes(rawSt as Status) ? rawSt : "Pending") as Status;
+          const rawPay = String(o.payment_status || "Unpaid");
+          const isPartialAdvance = advNum > 0 && advNum < grandNum;
+          const payStatus: PayStatus =
+            rawPay.toLowerCase().includes("advance")
+              ? "Advance Paid"
+              : rawPay === "Paid"
+                ? (isPartialAdvance && status !== "Delivered" && /cod|hybrid/i.test(methodStr) ? "Advance Paid" : "Paid")
+                : "Unpaid";
           const ph = String(o.customer_phone || "").trim();
 
           return {
@@ -713,9 +749,9 @@ function useStoreValue() {
             deliveryDiscount: Number(o.delivery_discount ?? 0),
             addons,
             addonTotal: Number(o.addon_total ?? 0),
-            grand: Number(o.grand_total ?? o.final_total ?? 0),
-            advance: Number(o.advance_payable ?? 0),
-            method: String(o.payment_method || "COD"),
+            grand: grandNum,
+            advance: advNum,
+            method: methodStr,
             trxId: o.payment_trx_id || o.transaction_id || undefined,
             sender: o.payment_sender || undefined,
             paymentProof: safeJson<OrderPaymentProof | undefined>(o.payment_proof, undefined),
@@ -850,7 +886,7 @@ function useStoreValue() {
       );
 
       // 12. Master Admin Only: Staff, Active Sessions, Master Status, Audit Logs
-      if (!isStaff) {
+      if (!isStaff && hasFeature("stf")) {
         const [stRes, sessRes, statRes, logRes] = await Promise.all([
           proxyFetch("/staff", { action: "list" }).catch(() => null),
           proxyFetch("/master-security", { action: "list_sessions" }).catch(() => null),
@@ -1158,6 +1194,7 @@ function useStoreValue() {
           const upData: Record<string, any> = {};
           if (patch.status !== undefined) upData.status = cur.status;
           if (patch.payStatus !== undefined) upData.payment_status = cur.payStatus;
+          if (patch.advance !== undefined) upData.advance_payable = cur.advance;
           if (patch.trxId !== undefined) upData.payment_trx_id = cur.trxId;
           if (Object.keys(upData).length > 0) {
             const allowRepeat = hasFeature("rep");

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { AlertTriangle, Bell, CheckCircle2, ExternalLink, Info, LogOut, Menu, Moon, RefreshCw, Search, Sun, X } from "lucide-react";
+import { AlertTriangle, Bell, CheckCircle2, ChevronDown, ExternalLink, Info, Lock, LogOut, Menu, Moon, RefreshCw, Search, ServerCog, Sun, X } from "lucide-react";
 import { NAV, ALL_NAV, LogoIcon } from "../nav";
 import { hasFeature } from "../lib/features";
 import { useStore } from "../store";
@@ -35,19 +35,20 @@ export function Layout({ path, children, onLogout }: { path: string; children: R
   const badge = (b?: string) => (b === "orders" ? pendingOrders : b === "reviews" ? pendingReviews : 0);
   const current = ALL_NAV.find((n) => path.startsWith(n.path));
   const alerts = [
-    stale > 0 && { icon: <AlertTriangle size={16} />, tone: "text-rose-600 bg-rose-50", title: `${stale} orders pending for 24h+`, to: "/orders?status=Pending" },
-    pendingReviews > 0 && { icon: <Info size={16} />, tone: "text-amber-600 bg-amber-50", title: `${pendingReviews} reviews need approval`, to: "/reviews" },
-    settings.maintenance && { icon: <AlertTriangle size={16} />, tone: "text-rose-600 bg-rose-50", title: "Maintenance mode is ON — store is hidden", to: "/developer" },
+    stale > 0 && hasFeature("ord") && { icon: <AlertTriangle size={16} />, tone: "text-rose-600 bg-rose-50", title: `${stale} orders pending for 24h+`, to: "/orders?status=Pending" },
+    pendingReviews > 0 && hasFeature("rev") && { icon: <Info size={16} />, tone: "text-amber-600 bg-amber-50", title: `${pendingReviews} reviews need approval`, to: "/reviews" },
+    settings.maintenance && hasFeature("dev") && { icon: <AlertTriangle size={16} />, tone: "text-rose-600 bg-rose-50", title: "Maintenance mode is ON — store is hidden", to: "/developer" },
   ].filter(Boolean) as { icon: ReactNode; tone: string; title: string; to: string }[];
 
   const isDark = themeMode === "dark";
   const isStaff = authUser?.role === "staff";
 
+  // Keep package-locked features visible in navigation so admins can see what exists
+  // and receive the package-upgrade prompt on click instead of modules silently vanishing.
   const visibleNav = useMemo(() => {
     return NAV.map((g) => ({
       ...g,
       items: g.items.filter((n) => {
-        if (n.feature && !hasFeature(n.feature)) return false;
         if (isStaff && (n.path === "/staff" || n.path === "/developer" || n.module === "staff")) return false;
         if (isStaff && n.module && !hasPerm(n.module, "view")) return false;
         return true;
@@ -59,6 +60,14 @@ export function Layout({ path, children, onLogout }: { path: string; children: R
   const bottomItems = ["/dashboard", "/orders", "/products", "/customers"]
     .map((pth) => visibleNav.flatMap((g) => g.items).find((n) => n.path === pth && !n.externalHref))
     .filter(Boolean) as typeof ALL_NAV;
+
+  const activeGroupEn = visibleNav.find((g) => g.items.some((n) => !n.externalHref && path.startsWith(n.path)))?.en || "Overview";
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ Overview: true, [activeGroupEn]: true });
+  useEffect(() => {
+    setOpenGroups((prev) => (prev[activeGroupEn] ? prev : { ...prev, [activeGroupEn]: true }));
+  }, [activeGroupEn]);
+  const toggleGroup = (en: string) => setOpenGroups((prev) => ({ ...prev, [en]: !prev[en] }));
+  const hasAndroidApp = typeof window !== "undefined" && Boolean((window as any).AndroidAdminApp?.openServerSettings);
 
   const sidebar = (
     <div className={cn(
@@ -79,39 +88,90 @@ export function Layout({ path, children, onLogout }: { path: string; children: R
           <X size={18} />
         </button>
       </div>
-      <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-6 pt-1">
-        {visibleNav.map((g) => (
-          <div key={g.en}>
-            <div className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[.14em] text-slate-400">{lang === "bn" ? g.bn : g.en}</div>
-            {g.items.map((n) => {
-              const active = !n.externalHref && path.startsWith(n.path);
-              const b = badge(n.badge);
-              return (
-                <button
-                  key={n.path}
-                  onClick={() => {
-                    if (n.externalHref) window.location.href = n.externalHref;
-                    else go(n.path);
-                  }}
-                  className={cn(
-                    "group/nav mb-0.5 flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm transition touch-manipulation sm:min-h-0",
-                    active
-                      ? (isDark ? "bg-white/10 font-semibold text-white shadow-sm" : "bg-indigo-50 font-semibold text-indigo-700 shadow-sm ring-1 ring-inset ring-indigo-200/60")
-                      : (isDark ? "hover:bg-white/5 hover:text-white" : "hover:bg-slate-100 hover:text-slate-900")
+      <nav className="flex-1 space-y-1.5 overflow-y-auto px-3 pb-6 pt-1">
+        {visibleNav.map((g) => {
+          const isOpen = Boolean(openGroups[g.en]);
+          const groupBadge = g.items.reduce((sum, n) => sum + badge(n.badge), 0);
+          return (
+            <div key={g.en} className="rounded-xl">
+              <button
+                type="button"
+                onClick={() => toggleGroup(g.en)}
+                className={cn(
+                  "flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[11px] font-bold uppercase tracking-[.12em] transition touch-manipulation",
+                  isDark ? "text-slate-400 hover:bg-white/5 hover:text-slate-200" : "text-slate-500 hover:bg-slate-100/80 hover:text-slate-800"
+                )}
+              >
+                <span className="truncate">{lang === "bn" ? g.bn : g.en}</span>
+                <span className="flex items-center gap-1.5">
+                  {!isOpen && groupBadge > 0 && (
+                    <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">{groupBadge}</span>
                   )}
-                >
-                  <n.icon size={18} className={cn(active ? (isDark ? "text-indigo-400" : "text-indigo-600") : "text-slate-400 group-hover/nav:text-slate-600")} />
-                  <span className="flex-1 truncate">{lang === "bn" ? n.bn : n.en}</span>
-                  {n.externalHref && <ExternalLink size={12} className="text-slate-400 opacity-60" />}
-                  {n.badge === "new" && <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-500">New</span>}
-                  {b > 0 && <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">{b}</span>}
-                </button>
-              );
-            })}
-          </div>
-        ))}
+                  <ChevronDown size={14} className={cn("transition-transform duration-200", isOpen && "rotate-180")} />
+                </span>
+              </button>
+              {isOpen && (
+                <div className="mt-1 space-y-0.5 pl-1">
+                  {g.items.map((n) => {
+                    const locked = Boolean(n.feature && !hasFeature(n.feature));
+                    const active = path.startsWith(n.path) && (!n.externalHref || locked);
+                    const b = locked ? 0 : badge(n.badge);
+                    return (
+                      <button
+                        key={n.path}
+                        onClick={() => {
+                          if (!locked && n.externalHref) window.location.href = n.externalHref;
+                          else go(n.path);
+                        }}
+                        title={locked ? "This feature is not available on this package" : undefined}
+                        className={cn(
+                          "group/nav flex min-h-[42px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm transition touch-manipulation sm:min-h-0",
+                          locked && "opacity-65",
+                          active
+                            ? (isDark ? "bg-white/10 font-semibold text-white shadow-sm" : "bg-indigo-50 font-semibold text-indigo-700 shadow-sm ring-1 ring-inset ring-indigo-200/60")
+                            : (isDark ? "hover:bg-white/5 hover:text-white" : "hover:bg-slate-100 hover:text-slate-900")
+                        )}
+                      >
+                        <n.icon size={17} className={cn(active ? (isDark ? "text-indigo-400" : "text-indigo-600") : "text-slate-400 group-hover/nav:text-slate-600")} />
+                        <span className="flex-1 truncate">{lang === "bn" ? n.bn : n.en}</span>
+                        {locked ? (
+                          <span className={cn("inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold", isDark ? "bg-amber-500/15 text-amber-300" : "bg-amber-100 text-amber-700")}>
+                            <Lock size={10} />
+                            <span>Locked</span>
+                          </span>
+                        ) : (
+                          <>
+                            {n.externalHref && <ExternalLink size={12} className="text-slate-400 opacity-60" />}
+                            {n.badge === "new" && <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-500">New</span>}
+                            {b > 0 && <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">{b}</span>}
+                          </>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </nav>
       <div className={cn("space-y-2 border-t p-3", isDark ? "border-white/5" : "border-slate-200/70")}>
+        {hasAndroidApp && (
+          <button
+            type="button"
+            onClick={() => {
+              setMobile(false);
+              (window as any).AndroidAdminApp?.openServerSettings?.();
+            }}
+            className={cn(
+              "flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition touch-manipulation",
+              isDark ? "border-white/10 bg-white/5 text-slate-200 hover:bg-white/10" : "border-slate-200/80 bg-slate-50 text-slate-700 hover:bg-slate-100"
+            )}
+          >
+            <ServerCog size={15} className="text-indigo-500" />
+            <span className="flex-1 text-left">{t("Change Website / App Settings", "ওয়েবসাইট / অ্যাপ সেটিংস")}</span>
+          </button>
+        )}
         {hasFeature("lang") && (
           <div className={cn("flex items-center justify-between rounded-xl px-2.5 py-2 sm:hidden", isDark ? "bg-white/5" : "bg-slate-50 border border-slate-200/60")}>
             <span className="text-xs font-medium text-slate-500">{t("Language", "ভাষা")}</span>
@@ -206,18 +266,20 @@ export function Layout({ path, children, onLogout }: { path: string; children: R
             <a href={storeUrl} target="_blank" rel="noreferrer" className="hidden items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 md:flex"><ExternalLink size={15} /> {t("View store", "স্টোর দেখুন")}</a>
           </div>
         </header>
-        <main className="mx-auto max-w-[1400px] overflow-x-hidden px-3 pb-24 pt-4 sm:px-6 sm:pt-6 lg:pb-8 lg:pt-8">{children}</main>
+        <main className="mx-auto max-w-[1400px] overflow-x-clip px-3 pb-24 pt-4 sm:px-6 sm:pt-6 lg:pb-8 lg:pt-8">{children}</main>
       </div>
       {/* Mobile bottom navigation — thumb-friendly shortcuts (hidden on desktop) */}
       <nav aria-label="Mobile navigation" className={cn("pb-safe fixed inset-x-0 bottom-0 z-40 border-t shadow-[0_-4px_20px_rgba(15,23,42,.08)] lg:hidden", isDark ? "border-slate-800 bg-slate-950/95 text-slate-300 backdrop-blur-xl" : "border-slate-200/80 bg-white/95 text-slate-600 backdrop-blur-xl")}>
         <div className="flex">
           {bottomItems.map((n) => {
+            const locked = Boolean(n.feature && !hasFeature(n.feature));
             const active = path.startsWith(n.path);
-            const b = badge(n.badge);
+            const b = locked ? 0 : badge(n.badge);
             return (
-              <button key={n.path} onClick={() => go(n.path)} aria-current={active ? "page" : undefined} className={cn("relative flex min-h-[56px] flex-1 flex-col items-center justify-center gap-1 px-1 py-1.5 text-[10px] font-medium touch-manipulation", active ? (isDark ? "text-white" : "text-indigo-600") : "text-slate-500")}>
+              <button key={n.path} onClick={() => go(n.path)} aria-current={active ? "page" : undefined} className={cn("relative flex min-h-[56px] flex-1 flex-col items-center justify-center gap-1 px-1 py-1.5 text-[10px] font-medium touch-manipulation", locked && "opacity-65", active ? (isDark ? "text-white" : "text-indigo-600") : "text-slate-500")}>
                 <n.icon size={20} />
                 <span className="max-w-full truncate">{lang === "bn" ? n.bn : n.en}</span>
+                {locked && <Lock size={10} className="absolute right-[calc(50%-18px)] top-1.5 text-amber-500" />}
                 {b > 0 && <span className="absolute right-[calc(50%-22px)] top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">{b}</span>}
                 {active && <span className="absolute inset-x-4 top-0 h-0.5 rounded-full bg-indigo-600" />}
               </button>
