@@ -90,7 +90,20 @@ var CONFIG = {
 };
 
 window.hasFeature = function(code) {
-    if (!CONFIG || !CONFIG.FEATURES || !code) return true;
+    if (!code) return true;
+    // Prefer runtime feature flags served by Cloudflare Functions (/api/public-data) over static build defaults
+    if (!window.__rxLiveFeatures) {
+        try {
+            var cachedCfg = JSON.parse(localStorage.getItem('rx_site_config') || 'null');
+            if (cachedCfg && cachedCfg.features && typeof cachedCfg.features === 'object') {
+                window.__rxLiveFeatures = cachedCfg.features;
+            }
+        } catch (e) {}
+    }
+    if (window.__rxLiveFeatures && Object.prototype.hasOwnProperty.call(window.__rxLiveFeatures, code)) {
+        return window.__rxLiveFeatures[code] !== false;
+    }
+    if (!CONFIG || !CONFIG.FEATURES) return true;
     return CONFIG.FEATURES[code] !== false;
 };
 
@@ -297,7 +310,8 @@ directories.forEach(dir => {
                 .replace(/assets\/css\/style\.css(\?v=\d+)?/g, `assets/css/style.css?v=${timestamp}`)
                 .replace(/assets\/css\/template-v3\.css(\?v=\d+)?/g, `assets/css/template-v3.css?v=${timestamp}`)
                 .replace(/assets\/js\/template-v3\.js(\?v=\d+)?/g, `assets/js/template-v3.js?v=${timestamp}`)
-                .replace(/assets\/js\/i18n\.js(\?v=\d+)?/g, `assets/js/i18n.js?v=${timestamp}`);
+                .replace(/assets\/js\/i18n\.js(\?v=\d+)?/g, `assets/js/i18n.js?v=${timestamp}`)
+                .replace(/assets\/js\/feature-flags\.js(\?v=\d+)?/g, `assets/js/feature-flags.js?v=${timestamp}`);
             if (content !== updatedContent) {
                 fs.writeFileSync(filePath, updatedContent, 'utf8');
                 console.log(`✅ Cache busted config.js in ${file}`);

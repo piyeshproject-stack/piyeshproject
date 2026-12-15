@@ -49,11 +49,24 @@ var CONFIG = {
     // ── Feature Flags (Cloudflare Env Var: FEATURE_FLAGS) ─────
     FEATURE_FLAGS_RAW: '',
     FLAG_STUDIO_PIN:   '2026',
-    FEATURES:          {"tv3":true,"p3d":true,"arvr":true,"lsrc":true,"wafl":true,"pver":true,"rpol":true,"zoom":true,"gobe":true,"chnk":true,"prd":true,"var":true,"fls":true,"cat":true,"mbr":true,"low":true,"pblk":true,"pimp":true,"pvid":true,"pcsv":true,"bnr":true,"bhot":true,"hsec":true,"relp":true,"cshr":true,"tv2":true,"thm":true,"mnt":true,"pkp":true,"acc":true,"pol":true,"team":true,"cart":true,"dir":true,"dz":true,"adn":true,"ado":true,"fun":true,"wa":true,"msg":true,"cod":true,"adv":true,"mfs":true,"cpm":true,"ogw":true,"bnm":true,"cry":true,"web3":true,"prm":true,"ptg":true,"rep":true,"rev":true,"aic":true,"aiv":true,"aio":true,"aig":true,"dair":true,"ord":true,"oblk":true,"ocsv":true,"cour":true,"fpay":true,"spl":true,"inv":true,"trk":true,"frd":true,"kpi":true,"ins":true,"icsv":true,"crm":true,"pxl":true,"seo":true,"ogc":true,"iseo":true,"cmdk":true,"lang":true,"dark":true,"tawk":true,"offl":true,"ctxm":true,"tg":true,"t2f":true,"stf":true,"alog":true,"dev":true,"sql":true,"bkp":true,"cprg":true,"ccss":true,"r2m":true,"hprx":true,"tsal":true,"tid":true,"wrk":true}
+    FEATURES:          {"tv3":true,"p3d":true,"arvr":true,"lsrc":true,"wafl":true,"pver":true,"rpol":true,"zoom":true,"gobe":true,"chnk":true,"ck2s":true,"ibn":true,"dred":true,"ecch":true,"prd":true,"var":true,"fls":true,"cat":true,"mbr":true,"low":true,"pblk":true,"pimp":true,"pvid":true,"pcsv":true,"bnr":true,"bhot":true,"hsec":true,"relp":true,"cshr":true,"tv2":true,"thm":true,"mnt":true,"pkp":true,"acc":true,"pol":true,"team":true,"cart":true,"dir":true,"dz":true,"adn":true,"ado":true,"fun":true,"wa":true,"msg":true,"cod":true,"adv":true,"mfs":true,"cpm":true,"ogw":true,"bnm":true,"cry":true,"web3":true,"prm":true,"ptg":true,"rep":true,"rev":true,"aic":true,"aiv":true,"aio":true,"aig":true,"dair":true,"ord":true,"oblk":true,"ocsv":true,"cour":true,"fpay":true,"spl":true,"inv":true,"trk":true,"frd":true,"kpi":true,"ins":true,"icsv":true,"crm":true,"pxl":true,"seo":true,"ogc":true,"iseo":true,"cmdk":true,"lang":true,"dark":true,"tawk":true,"offl":true,"ctxm":true,"tg":true,"t2f":true,"stf":true,"alog":true,"dev":true,"sql":true,"bkp":true,"cprg":true,"ccss":true,"r2m":true,"hprx":true,"tsal":true,"tid":true,"wrk":true}
 };
 
 window.hasFeature = function(code) {
-    if (!CONFIG || !CONFIG.FEATURES || !code) return true;
+    if (!code) return true;
+    // Prefer runtime feature flags served by Cloudflare Functions (/api/public-data) over static build defaults
+    if (!window.__rxLiveFeatures) {
+        try {
+            var cachedCfg = JSON.parse(localStorage.getItem('rx_site_config') || 'null');
+            if (cachedCfg && cachedCfg.features && typeof cachedCfg.features === 'object') {
+                window.__rxLiveFeatures = cachedCfg.features;
+            }
+        } catch (e) {}
+    }
+    if (window.__rxLiveFeatures && Object.prototype.hasOwnProperty.call(window.__rxLiveFeatures, code)) {
+        return window.__rxLiveFeatures[code] !== false;
+    }
+    if (!CONFIG || !CONFIG.FEATURES) return true;
     return CONFIG.FEATURES[code] !== false;
 };
 

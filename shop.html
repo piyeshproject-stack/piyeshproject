@@ -693,6 +693,7 @@ document.addEventListener('DOMContentLoaded', function() {
         pubDataPromise.then(function(d) {
             window.__pubDataMeta = d || null;
             if (d && d.site_config) {
+                if (d.site_config.features) window.__rxLiveFeatures = d.site_config.features;
                 try { localStorage.setItem('rx_site_config', JSON.stringify(d.site_config)); } catch(e) {}
                 if (window.RX_I18N && window.RX_I18N.syncFromSiteConfig) window.RX_I18N.syncFromSiteConfig(d.site_config);
             }

@@ -1084,8 +1084,11 @@ function calcDelivery() {
     updateSummaryTotals();
 }
 
-// ── Stepper (supports 2-step or 3-step mode via CHECKOUT_STEPS env/site_config) ──
+// ── Stepper (supports 2-step or 3-step mode via CHECKOUT_STEPS env/site_config + ck2s flag) ──
 function getCheckoutSteps() {
+    if (typeof window.hasFeature === 'function' && !window.hasFeature('ck2s')) {
+        return 3;
+    }
     try {
         var cached = JSON.parse(localStorage.getItem('rx_site_config') || 'null');
         if (cached && (cached.checkout_steps === 2 || cached.checkout_steps === 3)) {

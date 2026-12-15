@@ -6,7 +6,7 @@ export async function onRequestGet(context) {
     const rawSlug = params?.brand || '';
 
     // 301 redirect duplicate-domain paths (e.g. /ranonex.shop/product -> /product) before DB/slug checks
-    const dupRedirect = redirectDuplicateHostPath(request, rawSlug, ['product']);
+    const dupRedirect = redirectDuplicateHostPath(request, rawSlug, ['product'], env);
     if (dupRedirect) return dupRedirect;
 
     if (isReservedSlug(rawSlug)) {

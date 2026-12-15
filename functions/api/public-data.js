@@ -6,6 +6,7 @@ import {
     filterCatalogForBrandContext,
     isCategoryVisibleOnBrand
 } from '../_lib/brand.js';
+import { resolveEnvFeatures } from '../_lib/feature-flags.js';
 
 // ── ক্যাশ নীতি (এক জায়গায়, সব রেসপন্সে একই) ──────────────────────────────────
 //
@@ -39,7 +40,9 @@ export async function onRequestGet(context) {
         const brandParam = (url.searchParams.get("brand") || url.searchParams.get("brand_id") || "").trim();
         const chunkParam = url.searchParams.get("chunk");
         const singlePid = url.searchParams.get("product_id");
-        const loadAll = url.searchParams.get("all") === "1";
+        const { flags: envFeatures } = resolveEnvFeatures(env);
+        // Disable SQL chunking if `chnk` flag is explicitly off in env.FEATURE_FLAGS
+        const loadAll = url.searchParams.get("all") === "1" || envFeatures.chnk === false;
 
         // ── চাঙ্কিং সেটিংস ───────────────────────────────────────────────────
         // ১ম রিকোয়েস্টে মাত্র ২০টি → প্রথম impression ব্লাজিং ফাস্ট (১ RTT)
@@ -52,8 +55,8 @@ export async function onRequestGet(context) {
         // ১,২০০ কল/দিন — বাজেটের ১.২%।
         const INITIAL_PRODUCT_COUNT = 20;
         const CHUNK_SIZE = 100;
-        // ?nocache=1 → ক্যাশ বাইপাস (টেস্টিং: লাইভ ডেটা দেখতে)
-        const noCache = url.searchParams.get("nocache") === "1";
+        // ?nocache=1 বা `ecch` ফিচার অফ থাকলে ক্যাশ বাইপাস
+        const noCache = url.searchParams.get("nocache") === "1" || envFeatures.ecch === false;
 
         let activeBrand = null;
         if (brandParam) {
@@ -239,7 +242,7 @@ export async function onRequestGet(context) {
         const rawLangEnv = (env.LANGUAGE || env.language || env.DEFAULT_LANG || env.SITE_LANG || 'en').toString().trim().toLowerCase();
         const defaultLang = (rawLangEnv === 'bn' || rawLangEnv === 'bangla' || rawLangEnv === 'bengali' || rawLangEnv === 'বাংলা') ? 'bn' : 'en';
         const rawStepsEnv = (env.CHECKOUT_STEPS || env.CHECKOUT_STEP_MODE || '3').toString().trim();
-        const checkoutSteps = (rawStepsEnv === '2') ? 2 : 3;
+        const checkoutSteps = (rawStepsEnv === '2' && envFeatures.ck2s !== false) ? 2 : 3;
 
         let brandColors = env.BRAND_COLORS || env.THEME_COLORS || env.THEME_CSS || null;
         if (activeBrand && activeBrand.theme_colors_obj && Object.keys(activeBrand.theme_colors_obj).length > 0) {
@@ -296,7 +299,8 @@ export async function onRequestGet(context) {
             brand_colors: brandColors,
             site_config: {
                 checkout_steps: checkoutSteps,
-                default_lang: defaultLang
+                default_lang: defaultLang,
+                features: envFeatures
             }
         };
 

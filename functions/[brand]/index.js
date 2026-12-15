@@ -6,7 +6,7 @@ export async function onRequest(context) {
     const rawSlug = params?.brand || '';
 
     // 301 redirect duplicate-domain paths (e.g. /ranonex.shop/ -> /) before DB/slug checks
-    const dupRedirect = redirectDuplicateHostPath(request, rawSlug, []);
+    const dupRedirect = redirectDuplicateHostPath(request, rawSlug, [], env);
     if (dupRedirect) return dupRedirect;
 
     // If it matches proxy data endpoints, transparently proxy to AlwaysData / Custom Proxy

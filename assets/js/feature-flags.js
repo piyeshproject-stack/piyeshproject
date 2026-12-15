@@ -8,7 +8,7 @@
   'use strict';
 
   var FEATURE_CATALOG = [
-    // 0. Recently Added (New) — Highlighted for custom package control (10)
+    // 0. Recently Added (New) — Highlighted for custom package control (14)
     { code: 'tv3', name: 'Template v3 Premium Storefront', category: 'Recently Added (New)', isNew: true, desc: 'Daraz/Amazon-grade v3 storefront with Mega Sale, category rail & skeleton loading.', scope: 'Both' },
     { code: 'p3d', name: 'Interactive 3D Product Viewer', category: 'Recently Added (New)', isNew: true, desc: '360° interactive .glb/.html 3D viewer on product gallery + Admin 3D uploader.', scope: 'Both' },
     { code: 'arvr', name: 'Hybrid World-Lock Room AR', category: 'Recently Added (New)', isNew: true, desc: 'Camera AR (Gyro + Visual Optical Flow) working even on non-ARCore budget phones.', scope: 'Storefront' },
@@ -19,6 +19,10 @@
     { code: 'zoom', name: 'Pro Image Lightbox & Pinch Zoom', category: 'Recently Added (New)', isNew: true, desc: 'PC hover/wheel zoom + smooth mobile pinch zoom with boundary clamping.', scope: 'Storefront' },
     { code: 'gobe', name: 'Go Priority-Queue Standalone Backend', category: 'Recently Added (New)', isNew: true, desc: 'AlwaysData Go D1 backend with RAM singleflight cache & Critical/High/Low priority queue.', scope: 'Both' },
     { code: 'chnk', name: '7-Lane Parallel SQL Chunk Loader', category: 'Recently Added (New)', isNew: true, desc: 'True SQL LIMIT/OFFSET chunking with 7 parallel fetch lanes for fast 5k+ catalogs.', scope: 'Both' },
+    { code: 'ck2s', name: '2-Step Express Checkout Mode', category: 'Recently Added (New)', isNew: true, desc: 'Combines Customer Info & Delivery into Step 1 and Payment into Step 2 (CHECKOUT_STEPS=2).', scope: 'Both' },
+    { code: 'ibn', name: 'Full Colloquial Bangla Storefront UI', category: 'Recently Added (New)', isNew: true, desc: 'Natural colloquial Bangla (চলিত ভাষা) UI translation across all storefront pages without altering DB product text.', scope: 'Storefront' },
+    { code: 'dred', name: 'Duplicate-Domain 301 SEO Redirect', category: 'Recently Added (New)', isNew: true, desc: 'Edge HTTP 301 redirect stripping duplicate /<domain>/ path prefixes for Google Search Console.', scope: 'Storefront' },
+    { code: 'ecch', name: 'Edge-Only 1h CDN Cache (0 Browser Cache)', category: 'Recently Added (New)', isNew: true, desc: 'max-age=0, s-maxage=3600 edge caching on /api/public-data & /api/public-reviews.', scope: 'Both' },
 
     // 1. Core Catalog (10)
     { code: 'prd', name: 'Products Management', category: 'Core Catalog', desc: 'Create, edit, search, and manage storefront products.', scope: 'Both' },
@@ -131,9 +135,9 @@
   var CODE_SET = {};
   ALL_CODES.forEach(function (c) { CODE_SET[c] = true; });
 
-  var PKG_8K = ['prd', 'var', 'cat', 'bnr', 'hsec', 'relp', 'pol', 'rpol', 'cart', 'dir', 'dz', 'wa', 'cod', 'pver', 'mfs', 'prm', 'ord', 'inv', 'kpi', 'seo', 'tg', 'lang', 'chnk'];
-  var PKG_12K = PKG_8K.concat(['fls', 'pvid', 'pcsv', 'thm', 'acc', 'team', 'adn', 'ado', 'fun', 'adv', 'cpm', 'ptg', 'rep', 'rev', 'trk', 'cour', 'ocsv', 'pxl', 'ogc', 'dark', 'cmdk', 'tawk', 'offl', 'wafl', 'zoom', 'lsrc']);
-  var PKG_16K = PKG_12K.concat(['low', 'pblk', 'pimp', 'tv2', 'tv3', 'mnt', 'pkp', 'bhot', 'msg', 'ogw', 'aic', 'aig', 'dair', 'oblk', 'fpay', 'frd', 'ins', 'crm', 'icsv', 'iseo', 'ctxm', 't2f', 'stf', 'alog', 'bkp', 'cprg', 'r2m', 'gobe']);
+  var PKG_8K = ['prd', 'var', 'cat', 'bnr', 'hsec', 'relp', 'pol', 'rpol', 'cart', 'dir', 'dz', 'wa', 'cod', 'pver', 'mfs', 'prm', 'ord', 'inv', 'kpi', 'seo', 'tg', 'lang', 'chnk', 'dred', 'ecch'];
+  var PKG_12K = PKG_8K.concat(['fls', 'pvid', 'pcsv', 'thm', 'acc', 'team', 'adn', 'ado', 'fun', 'adv', 'cpm', 'ptg', 'rep', 'rev', 'trk', 'cour', 'ocsv', 'pxl', 'ogc', 'dark', 'cmdk', 'tawk', 'offl', 'wafl', 'zoom', 'lsrc', 'ibn']);
+  var PKG_16K = PKG_12K.concat(['low', 'pblk', 'pimp', 'tv2', 'tv3', 'mnt', 'pkp', 'bhot', 'msg', 'ogw', 'aic', 'aig', 'dair', 'oblk', 'fpay', 'frd', 'ins', 'crm', 'icsv', 'iseo', 'ctxm', 't2f', 'stf', 'alog', 'bkp', 'cprg', 'r2m', 'gobe', 'ck2s']);
   var PKG_20K = ALL_CODES.slice();
 
   var PACKAGES = {

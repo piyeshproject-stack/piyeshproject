@@ -40,7 +40,7 @@
     <script src="/assets/js/layout-config.js"></script>
     <script src="/assets/js/template-v2.js"></script>
     <script src="/assets/js/i18n.js?v=1796704203501"></script>
-    <script src="/assets/js/template-v3.js?v=1796704203501"></script>
+    <script src="/assets/js/template-v3.js?v=1796704203502"></script>
     <script src="/assets/js/seo-helper.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
     <script src="/assets/js/supabase-init.js" defer></script>
@@ -363,6 +363,7 @@
                 pubDataPromise.then(function (d) {
                     window.__pubDataMeta = d || null;
                     if (d && d.site_config) {
+                        if (d.site_config.features) window.__rxLiveFeatures = d.site_config.features;
                         try { localStorage.setItem('rx_site_config', JSON.stringify(d.site_config)); } catch (e) {}
                         if (window.RX_I18N && window.RX_I18N.syncFromSiteConfig) window.RX_I18N.syncFromSiteConfig(d.site_config);
                     }
@@ -446,12 +447,20 @@
                     initV3Theme(banners, cats, homeSects, publicPromos);
                 } else if (isV2) {
                     document.documentElement.classList.remove('rx-v3-mode');
+                    var rescuedFooterV2 = document.getElementById('mainFooter');
+                    if (rescuedFooterV2 && rescuedFooterV2.parentNode !== document.body) {
+                        document.body.appendChild(rescuedFooterV2);
+                    }
                     var oldV3 = document.getElementById('v3-theme-wrapper');
                     if (oldV3) oldV3.remove();
                     initV2Theme(banners, cats, homeSects);
                 } else {
                     // Ensure V1 layout elements are clean and visible
                     document.documentElement.classList.remove('rx-v3-mode');
+                    var rescuedFooterV1 = document.getElementById('mainFooter');
+                    if (rescuedFooterV1 && rescuedFooterV1.parentNode !== document.body) {
+                        document.body.appendChild(rescuedFooterV1);
+                    }
                     var oldV3b = document.getElementById('v3-theme-wrapper');
                     if (oldV3b) oldV3b.remove();
                     var oldV2 = document.getElementById('v2-theme-wrapper');
@@ -462,7 +471,7 @@
                     if (mainEl) mainEl.style.display = '';
                     var footerEl = document.getElementById('mainFooter');
                     if (footerEl) {
-                        footerEl.style.display = '';
+                        footerEl.style.display = 'block';
                         document.body.appendChild(footerEl);
                     }
                     var mobileNav = document.querySelector('.mobile-bottom-nav');

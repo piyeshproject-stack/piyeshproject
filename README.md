@@ -27,8 +27,9 @@
   - ⚠️ **মাল্টি-সাইট সতর্কতা:** [build.js](build.js#L29)-এ `PROXY_API_URL` env var না দিলে ডিফল্টভাবে `https://ranonex1.alwaysdata.net` বসে যায় — নতুন ক্লায়েন্টের Pages সেটিংসে অবশ্যই তার নিজস্ব `PROXY_API_URL` দিতে হবে।
 - **SEO ডুপ্লিকেট-ডোমেইন ৩0১ রিডাইরেক্ট:**
   - `functions/_lib/brand.js`-এর `redirectDuplicateHostPath()` ও `functions/[brand]/` (`[[path]].js`, `index.js`, `shop.js`, `product.js`) ডোমেইন নাম ডুপ্লিকেট হওয়া URL (যেমন `/ranonex.shop/shop.html?cat=...`) `resolveBrand`-এর আগেই `HTTP 301` দিয়ে আসল ক্লিন রুটে (`/shop?cat=...`) পাঠায় (`404.html`-এও ক্লায়েন্ট ফলব্যাক আছে)।
-- **নতুন ফিচার ও প্যাকেজিং:**
-  - `assets/js/feature-flags.js`, `rx-flag-studio.html`, এবং `admin/rx-flag-studio.html`-এ মোট **৯৪টি ফিচার ফ্ল্যাগ** (এর মধ্যে ১০টি `Recently Added (New)` গ্রুপে: `tv3`, `p3d`, `arvr`, `lsrc`, `wafl`, `pver`, `rpol`, `zoom`, `gobe`, `chnk`)।
+- **নতুন ফিচার ও প্যাকেজিং (ফাংশন-চালিত রানটাইম ফ্ল্যাগ):**
+  - `assets/js/feature-flags.js`, `functions/_lib/feature-flags.js`, `rx-flag-studio.html`, এবং `admin/rx-flag-studio.html`-এ মোট **৯৮টি ফিচার ফ্ল্যাগ** (এর মধ্যে ১৪টি `Recently Added (New)` গ্রুপে: `tv3`, `p3d`, `arvr`, `lsrc`, `wafl`, `pver`, `rpol`, `zoom`, `gobe`, `chnk`, `ck2s`, `ibn`, `dred`, `ecch`)।
+  - `functions/api/public-data.js`-এর `site_config.features` থেকে Cloudflare Functions সরাসরি `env.FEATURE_FLAGS` মূল্যায়ন করে সার্ভ ও এনফোর্স করে (`ck2s`, `chnk`, `ecch`, `rev`, `dred` ফাংশনে এবং `window.hasFeature()` ফ্রন্টএন্ডে প্রথম অগ্রাধিকারে চেক করে)।
   - ৩ডি ভিউয়ার ও হাইব্রিড AR (`3d/ranonex-vision-blower.html`, `assets/js/ranonex-ar.js`), পাবলিক ডেটা-ভিত্তিক ভাসমান WhatsApp বাটন (`assets/js/whatsapp-float.js`), এবং পেমেন্ট ভেরিফিকেশন ফ্লো (COD-তে `COD Verified`, অ্যাডভান্স/অনলাইনে শুরুতে `Paid Pending`)।
 - **Git Remotes:** `origin` (`rifat16700/freelancingbyrifat`), `shofik` (`shofikclaient-ctrl/site`), `client` (`piyeshproject-stack/piyeshproject`)।
 

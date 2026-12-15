@@ -330,6 +330,12 @@
         var flashLbl = document.querySelector('#onlyFlash + svg + span, #onlyFlash ~ span');
         if (flashLbl) flashLbl.textContent = t('flash_deals_only');
 
+        // Gate extended multi-page colloquial Bangla storefront UI via `ibn` feature flag
+        if (typeof window.hasFeature === 'function' && !window.hasFeature('ibn')) {
+            if (typeof lucide !== 'undefined') lucide.createIcons();
+            return;
+        }
+
         // Product page UI labels (never touches #pName, #pDesc, or reviews/categories)
         applyTable([
             ['.product-info-col .navbar-search input', 'search_placeholder', 'ph'],

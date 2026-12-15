@@ -8,6 +8,8 @@
 // - Rewriting internal anchor links & injecting window.__BRAND__ + theme CSS
 // ============================================================
 
+import { hasEnvFeature } from './feature-flags.js';
+
 export const RESERVED_SLUGS = new Set([
     'api', 'admin', 'assets', 'functions', 'migrations', 'scripts', 'supabase', 'worker', 'wp', '3d',
     'stup-site', 'setup-site', 'stup-site.html', 'setup-site.html', 'proxy-hosting',
@@ -658,7 +660,11 @@ export async function serveNotFoundPage(context, validBrand = null) {
  * Prevents Googlebot and legacy broken internal links from hitting `[brand]` as a 404.
  * Normal brand/static routes exit at zero extra DB cost because this runs before `resolveBrand`.
  */
-export function redirectDuplicateHostPath(request, rawSlug, pathParts = []) {
+export function redirectDuplicateHostPath(request, rawSlug, pathParts = [], env = null) {
+    // Allow disabling 301 duplicate-host redirect via `dred` feature flag in env
+    if (env && !hasEnvFeature(env, 'dred')) {
+        return null;
+    }
     const u = new URL(request.url);
     const host = u.hostname.toLowerCase();
     const bareHost = host.replace(/^www\./, '');
