@@ -29,6 +29,25 @@ const rawBrandColors = (process.env.BRAND_COLORS || process.env.THEME_COLORS || 
 // ── Site Canonical URL from Cloudflare Env Var (SITE_URL বা CANONICAL_URL) ──
 const rawSiteUrl = (process.env.SITE_URL || process.env.CANONICAL_URL || '').toString().trim();
 
+// ── Static <head> Verification & Custom Meta Tags (Google Merchant / Search Console) ──
+// Supports either a raw token ("abc...") or a full <meta name="google-site-verification" content="..." /> tag.
+// Injected statically before </head> during build so crawlers read it without waiting for JS.
+function extractVerificationToken(raw) {
+    const val = (raw || '').toString().trim();
+    if (!val) return '';
+    const m = val.match(/content\s*=\s*["']([^"']+)["']/i);
+    if (m && m[1]) return m[1].trim();
+    if (/^<meta/i.test(val)) return '';
+    return val;
+}
+const rawGoogleVerification = (process.env.GOOGLE_SITE_VERIFICATION || process.env.GSC_VERIFICATION || process.env.GOOGLE_MERCHANT_VERIFICATION || '').toString().trim();
+const googleSiteVerificationToken = extractVerificationToken(rawGoogleVerification);
+const googleMetaTag = googleSiteVerificationToken
+    ? `<meta name="google-site-verification" content="${googleSiteVerificationToken.replace(/"/g, '&quot;')}" />`
+    : '';
+const customHeadTags = (process.env.CUSTOM_HEAD_TAGS || process.env.HEAD_META_TAGS || '').toString().trim();
+const envHeadTagsBlock = [googleMetaTag, customHeadTags].filter(Boolean).join('\n    ');
+
 // ── External Proxy Hosting URL from Cloudflare Env Var (PROXY_API_URL বা HF_API_BASE) ──
 let rawProxyUrl = (process.env.PROXY_API_URL || process.env.PROXY_URL || process.env.HF_API_BASE || 'https://ranonex1.alwaysdata.net').toString().trim().replace(/\/+$/, '');
 if (rawProxyUrl && !rawProxyUrl.startsWith('http://') && !rawProxyUrl.startsWith('https://')) {
@@ -54,6 +73,9 @@ var CONFIG = {
 
     // ── Canonical / Base Site URL (Cloudflare Env Var: SITE_URL) ──
     SITE_URL: '${s(rawSiteUrl)}',
+
+    // ── Google Site / Merchant Verification (Cloudflare Env Var: GOOGLE_SITE_VERIFICATION) ──
+    GOOGLE_SITE_VERIFICATION: '${s(googleSiteVerificationToken)}',
 
     // ── DB Provider ──────────────────────────────────────────
     DB_PROVIDER: '${s(process.env.DB_PROVIDER) || 'cf_db'}',
@@ -298,23 +320,36 @@ if (fs.existsSync(redirectsPath)) {
 const timestamp = Date.now();
 const directories = [__dirname, path.join(__dirname, 'admin')];
 
-directories.forEach(dir => {
+const HEAD_TAG_PAGES = new Set(['index.html', 'shop.html', 'product.html']);
+const ENV_HEAD_MARKER_RE = /\s*<!--\s*ENV_HEAD_TAGS_START\s*-->[\s\S]*?<!--\s*ENV_HEAD_TAGS_END\s*-->\s*/g;
+
+directories.forEach((dir, dirIdx) => {
     if (!fs.existsSync(dir)) return;
     const files = fs.readdirSync(dir);
     files.forEach(file => {
         if (file.endsWith('.html')) {
             const filePath = path.join(dir, file);
             let content = fs.readFileSync(filePath, 'utf8');
-            const updatedContent = content
+            let updatedContent = content
                 .replace(/assets\/js\/config\.js(\?v=\d+)?/g, `assets/js/config.js?v=${timestamp}`)
                 .replace(/assets\/css\/style\.css(\?v=\d+)?/g, `assets/css/style.css?v=${timestamp}`)
                 .replace(/assets\/css\/template-v3\.css(\?v=\d+)?/g, `assets/css/template-v3.css?v=${timestamp}`)
                 .replace(/assets\/js\/template-v3\.js(\?v=\d+)?/g, `assets/js/template-v3.js?v=${timestamp}`)
                 .replace(/assets\/js\/i18n\.js(\?v=\d+)?/g, `assets/js/i18n.js?v=${timestamp}`)
                 .replace(/assets\/js\/feature-flags\.js(\?v=\d+)?/g, `assets/js/feature-flags.js?v=${timestamp}`);
+
+            // Inject static <head> verification / custom meta tags into root storefront entry pages
+            if (dirIdx === 0 && HEAD_TAG_PAGES.has(file)) {
+                updatedContent = updatedContent.replace(ENV_HEAD_MARKER_RE, '\n');
+                if (envHeadTagsBlock) {
+                    const block = `\n    <!-- ENV_HEAD_TAGS_START -->\n    ${envHeadTagsBlock}\n    <!-- ENV_HEAD_TAGS_END -->\n`;
+                    updatedContent = updatedContent.replace(/<\/head>/i, `${block}</head>`);
+                }
+            }
+
             if (content !== updatedContent) {
                 fs.writeFileSync(filePath, updatedContent, 'utf8');
-                console.log(`✅ Cache busted config.js in ${file}`);
+                console.log(`✅ Cache busted / updated ${file}`);
             }
         }
     });
