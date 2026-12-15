@@ -1,0 +1,770 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Theme Code Studio — Store Color Customizer</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --ui-bg: #f6f7fa;
+      --ui-card: #ffffff;
+      --ui-subtle: #f1f4f8;
+      --ui-border: rgba(15, 23, 42, 0.1);
+      --ui-text: #111827;
+      --ui-muted: #4b5563;
+      --ui-accent: #8b1a1a;
+      --ui-ok: #059669;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'DM Sans', 'Hind Siliguri', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--ui-bg);
+      color: var(--ui-text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input, textarea { font: inherit; }
+    button { cursor: pointer; }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--ui-border);
+    }
+    .topbar-inner {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 12px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand-h { display: flex; align-items: center; gap: 10px; }
+    .brand-dot {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--ui-accent);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 16px;
+    }
+    .brand-h h1 { margin: 0; font-size: 17px; }
+    .brand-h small { display: block; font-size: 12px; color: var(--ui-muted); }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 9px 15px;
+      border-radius: 10px;
+      border: 1px solid var(--ui-border);
+      background: var(--ui-card);
+      color: var(--ui-text);
+      font-size: 13.5px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: transform .14s ease, filter .16s ease, background .16s ease;
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn:hover { background: var(--ui-subtle); }
+    .btn-primary {
+      background: var(--ui-accent);
+      border-color: var(--ui-accent);
+      color: #fff;
+    }
+    .btn-primary:hover { filter: brightness(1.08); background: var(--ui-accent); }
+    .btn-wa {
+      background: #128c7e;
+      border-color: #128c7e;
+      color: #fff;
+    }
+    .btn-wa:hover { filter: brightness(1.07); background: #128c7e; }
+
+    .wrap {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 22px 18px 48px;
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 22px;
+      align-items: start;
+    }
+    @media (min-width: 980px) {
+      .wrap { grid-template-columns: 1.08fr 0.92fr; }
+    }
+
+    .card {
+      background: var(--ui-card);
+      border: 1px solid var(--ui-border);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 8px 24px -12px rgba(15, 23, 42, 0.08);
+    }
+    .card + .card { margin-top: 16px; }
+    .card-title { font-size: 15px; font-weight: 700; margin: 0 0 4px; }
+    .card-sub { font-size: 12.5px; color: var(--ui-muted); margin: 0 0 14px; }
+
+    /* Presets */
+    .presets {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+      gap: 8px;
+    }
+    .preset-btn {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 9px 11px;
+      border-radius: 11px;
+      border: 1px solid var(--ui-border);
+      background: var(--ui-subtle);
+      text-align: left;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .preset-btn.active {
+      border-color: var(--ui-accent);
+      background: #fff;
+      box-shadow: 0 0 0 2px rgba(139, 26, 26, 0.14);
+    }
+    .sw-pair {
+      display: inline-flex;
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      overflow: hidden;
+      border: 1px solid rgba(0, 0, 0, 0.12);
+      flex-shrink: 0;
+    }
+    .sw-pair i { flex: 1; display: block; }
+
+    /* Palette Extractor */
+    .extract-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .swatches { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+    .swatch-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--ui-border);
+      background: var(--ui-subtle);
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .swatch-dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.15); }
+
+    /* Color Pickers */
+    .color-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+    @media (min-width: 560px) {
+      .color-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .c-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 11px;
+      border-radius: 12px;
+      border: 1px solid var(--ui-border);
+      background: var(--ui-subtle);
+    }
+    .c-meta strong { display: block; font-size: 12.5px; }
+    .c-meta small { display: block; font-size: 11px; color: var(--ui-muted); }
+    .c-inputs { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .c-inputs input[type="color"] {
+      width: 34px;
+      height: 30px;
+      padding: 0;
+      border: 1px solid rgba(0, 0, 0, 0.14);
+      border-radius: 8px;
+      background: transparent;
+      cursor: pointer;
+    }
+    .c-inputs input[type="text"] {
+      width: 78px;
+      padding: 5px 7px;
+      border-radius: 8px;
+      border: 1px solid var(--ui-border);
+      background: #fff;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      text-transform: lowercase;
+    }
+    details summary {
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ui-text);
+      margin-top: 14px;
+      user-select: none;
+    }
+
+    /* Live Mini-Storefront Preview */
+    .preview-sticky { position: sticky; top: 82px; }
+    .pv-shell {
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid var(--ui-border);
+      transition: background-color .15s ease;
+    }
+    .pv-nav {
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .pv-logo { font-weight: 700; font-size: 15px; }
+    .pv-pill { padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; color: #fff; }
+    .pv-hero { padding: 18px 16px; }
+    .pv-banner { border-radius: 12px; padding: 18px; color: #fff; }
+    .pv-banner h3 { margin: 0 0 4px; font-size: 17px; }
+    .pv-banner p { margin: 0 0 12px; font-size: 12.5px; opacity: 0.92; }
+    .pv-cards {
+      padding: 0 16px 18px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .pv-prod {
+      border-radius: 12px;
+      padding: 10px;
+    }
+    .pv-img {
+      height: 82px;
+      border-radius: 9px;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+    .pv-prod-title { font-size: 13px; font-weight: 700; margin-bottom: 2px; }
+    .pv-prod-sub { font-size: 11px; margin-bottom: 8px; }
+    .pv-prod-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .pv-buy {
+      border: 0;
+      padding: 5px 10px;
+      border-radius: 7px;
+      color: #fff;
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+    .pv-footer {
+      padding: 12px 16px;
+      color: rgba(255, 255, 255, 0.85);
+      font-size: 11.5px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    /* Code Output Box */
+    .code-box {
+      width: 100%;
+      min-height: 92px;
+      padding: 11px 12px;
+      border-radius: 11px;
+      border: 1px solid var(--ui-border);
+      background: #0f172a;
+      color: #e2e8f0;
+      font-size: 12px;
+      line-height: 1.5;
+      word-break: break-all;
+      resize: vertical;
+    }
+    .import-box {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--ui-border);
+      background: #fff;
+      font-size: 12px;
+    }
+    .toast {
+      margin-top: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ui-ok);
+      min-height: 18px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-h">
+        <div class="brand-dot">T</div>
+        <div>
+          <h1>Theme Code Studio</h1>
+          <small>লাইভ কালার কাস্টমাইজ করে BRAND_COLORS কোড কপি বা WhatsApp-এ পাঠান</small>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" id="resetBtn" class="btn">Reset Default</button>
+        <button type="button" id="copyCodeBtn" class="btn btn-primary">Copy Theme Code</button>
+        <a id="sendWaBtn" class="btn btn-wa" href="#" target="_blank" rel="noreferrer">Send via WhatsApp</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- Left Column: Controls -->
+    <div>
+      <section class="card">
+        <h2 class="card-title">১. রেডিমেড থিম প্রিসেট (Presets)</h2>
+        <p class="card-sub">এক ক্লিকে রেডি থিম বেছে নিন, তারপর নিচে ইচ্ছামতো এডিট করুন।</p>
+        <div class="presets" id="presetsGrid"></div>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">২. লোগো থেকে অটো কালার (Extract from Logo)</h2>
+        <p class="card-sub">আপনার স্টোরের লোগো বা পছন্দের ছবি আপলোড করলে তা থেকে মূল রঙগুলো বের করে নেবে।</p>
+        <div class="extract-row">
+          <input type="file" id="logoFileInput" accept="image/*" />
+        </div>
+        <div class="swatches" id="swatchRow"></div>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">৩. কাস্টম কালার পিকার (All 13 Store Colors)</h2>
+        <p class="card-sub">প্রতিটি অংশের রঙ বা হেক্স কোড বদলালেই ডানদিকের প্রিভিউ ও নিচের কোড আপডেট হবে।</p>
+        <div class="color-grid" id="mainColorGrid"></div>
+
+        <details>
+          <summary>অ্যাডভান্সড কালারসমূহ (Footer, Borders, Subtle Surfaces — ৬টি)</summary>
+          <div class="color-grid" id="extraColorGrid" style="margin-top:12px;"></div>
+        </details>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">৪. আগে কোনো থিম কোড থাকলে লোড করুন (Import JSON)</h2>
+        <p class="card-sub">আগের `BRAND_COLORS` JSON কোড পেস্ট করে Apply চাপলে সেই কালারগুলো লোড হয়ে যাবে।</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <input type="text" id="importInput" class="import-box" style="flex:1;min-width:200px;" placeholder='{"primary":"#8b1a1a","primary_light":"#b03535",...}' />
+          <button type="button" id="importBtn" class="btn">Load Code</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Right Column: Live Preview & Code Output -->
+    <div class="preview-sticky">
+      <section class="card">
+        <h2 class="card-title">লাইভ স্টোরফ্রন্ট প্রিভিউ (Live Storefront Preview)</h2>
+        <p class="card-sub">আপনার ওয়েবসাইটে বাটন, কার্ড, টেক্সট ও ফুটার দেখতে কেমন লাগবে তার রিয়েল-টাইম নমুনা:</p>
+
+        <div id="pvShell" class="pv-shell">
+          <div id="pvNav" class="pv-nav">
+            <span id="pvLogo" class="pv-logo">Your Store</span>
+            <span id="pvNavPill" class="pv-pill">Cart (2)</span>
+          </div>
+
+          <div id="pvHero" class="pv-hero">
+            <div id="pvBanner" class="pv-banner">
+              <h3>New Collection Live</h3>
+              <p>Fresh arrivals with fast 64-district delivery.</p>
+              <button type="button" id="pvHeroBtn" class="pv-buy" style="background:#fff;color:#111;">Shop Now →</button>
+            </div>
+          </div>
+
+          <div class="pv-cards">
+            <div class="pv-prod" id="pvProd1">
+              <div class="pv-img" id="pvImg1">Product Photo</div>
+              <div class="pv-prod-title" id="pvTitle1">Premium Panjabi</div>
+              <div class="pv-prod-sub" id="pvSub1">Pure Cotton • In Stock</div>
+              <div class="pv-prod-foot">
+                <strong id="pvPrice1" style="font-size:13px;">৳1,450</strong>
+                <button type="button" class="pv-buy" id="pvBuy1">Order Now</button>
+              </div>
+            </div>
+            <div class="pv-prod" id="pvProd2">
+              <div class="pv-img" id="pvImg2">Product Photo</div>
+              <div class="pv-prod-title" id="pvTitle2">Classic Edition</div>
+              <div class="pv-prod-sub" id="pvSub2">Limited Offer • Flash</div>
+              <div class="pv-prod-foot">
+                <strong id="pvPrice2" style="font-size:13px;">৳1,290</strong>
+                <button type="button" class="pv-buy" id="pvBuy2">Add to Cart</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="pvFooter" class="pv-footer">
+            <span>© Your Brand</span>
+            <span>Support • Track Order</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">জেনারেটেড থিম কোড (`BRAND_COLORS`)</h2>
+        <p class="card-sub">এই কোডটি কপি করে দিন অথবা WhatsApp বাটনে ক্লিক করে সরাসরি পাঠিয়ে দিন — সাথে সাথেই আপনার সাইটে সেট করে দেওয়া হবে।</p>
+        <textarea id="codeOutput" class="code-box" readonly aria-label="Generated BRAND_COLORS JSON"></textarea>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">
+          <button type="button" id="copyCodeBtn2" class="btn btn-primary" style="flex:1;">Copy Theme Code</button>
+          <a id="sendWaBtn2" class="btn btn-wa" href="#" target="_blank" rel="noreferrer" style="flex:1;">Send Code on WhatsApp</a>
+        </div>
+        <div id="studioToast" class="toast" role="status" aria-live="polite"></div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // Exact 13 BrandColors keys consumed by build.js, config.js, and functions/api/public-data.js
+      var DEFAULT_COLORS = {
+        primary: '#8b1a1a',
+        primary_light: '#b03535',
+        primary_dark: '#680000',
+        bg: '#fff8f0',
+        bg_light: '#fffdf9',
+        bg_card: '#ffffff',
+        bg_subtle: '#f9f1e7',
+        footer_bg: '#1a1a1a',
+        border: '#e8ddd0',
+        border_light: '#f0e8dc',
+        text_dark: '#1a1a1a',
+        text_body: '#333333',
+        text_muted: '#777777'
+      };
+
+      var PRESETS = [
+        { name: 'Maroon (Default)', c: DEFAULT_COLORS },
+        {
+          name: 'Royal Green',
+          c: {
+            primary: '#0f766e', primary_light: '#14b8a6', primary_dark: '#115e59',
+            bg: '#f0fdfa', bg_light: '#ffffff', bg_card: '#ffffff', bg_subtle: '#ccfbf1',
+            footer_bg: '#042f2e', border: '#99f6e4', border_light: '#ccfbf1',
+            text_dark: '#0f172a', text_body: '#334155', text_muted: '#64748b'
+          }
+        },
+        {
+          name: 'Indigo Pro',
+          c: {
+            primary: '#4f46e5', primary_light: '#6366f1', primary_dark: '#3730a3',
+            bg: '#f8fafc', bg_light: '#ffffff', bg_card: '#ffffff', bg_subtle: '#eef2ff',
+            footer_bg: '#0f172a', border: '#e2e8f0', border_light: '#f1f5f9',
+            text_dark: '#0f172a', text_body: '#334155', text_muted: '#64748b'
+          }
+        },
+        {
+          name: 'Obsidian Gold',
+          c: {
+            primary: '#a16207', primary_light: '#ca8a04', primary_dark: '#713f12',
+            bg: '#fafaf9', bg_light: '#ffffff', bg_card: '#ffffff', bg_subtle: '#fef3c7',
+            footer_bg: '#1c1917', border: '#e7e5e4', border_light: '#f5f5f4',
+            text_dark: '#0c0a09', text_body: '#44403c', text_muted: '#78716c'
+          }
+        },
+        {
+          name: 'Sunset Orange',
+          c: {
+            primary: '#ea580c', primary_light: '#f97316', primary_dark: '#c2410c',
+            bg: '#fffbeb', bg_light: '#ffffff', bg_card: '#ffffff', bg_subtle: '#ffedd5',
+            footer_bg: '#431407', border: '#fed7aa', border_light: '#ffedd5',
+            text_dark: '#431407', text_body: '#7c2d12', text_muted: '#9a6b4f'
+          }
+        },
+        {
+          name: 'Midnight Dark',
+          c: {
+            primary: '#6366f1', primary_light: '#818cf8', primary_dark: '#4338ca',
+            bg: '#0f172a', bg_light: '#1e293b', bg_card: '#1e293b', bg_subtle: '#334155',
+            footer_bg: '#020617', border: '#334155', border_light: '#1e293b',
+            text_dark: '#f8fafc', text_body: '#cbd5e1', text_muted: '#94a3b8'
+          }
+        }
+      ];
+
+      var MAIN_FIELDS = [
+        { k: 'primary', label: 'Main Brand Color', hint: 'বাটন, হেডার ও অ্যাকসেন্ট' },
+        { k: 'primary_light', label: 'Accent / Light Brand', hint: 'গ্রেডিয়েন্ট ও ব্যাজ' },
+        { k: 'primary_dark', label: 'Dark Brand Shade', hint: 'হোভার ও ডার্ক অংশ' },
+        { k: 'bg', label: 'Page Background', hint: 'মূল ব্যাকগ্রাউন্ড' },
+        { k: 'bg_card', label: 'Card Background', hint: 'প্রোডাক্ট কার্ড' },
+        { k: 'text_dark', label: 'Heading & Price Text', hint: 'শিরোনাম ও দাম' },
+        { k: 'text_muted', label: 'Soft / Muted Text', hint: 'সাবটাইটেল ও ক্যাপশন' }
+      ];
+
+      var EXTRA_FIELDS = [
+        { k: 'bg_light', label: 'Light Surface', hint: 'হালকা সারফেস' },
+        { k: 'bg_subtle', label: 'Subtle Section BG', hint: 'প্রোডাক্ট ছবির পেছন' },
+        { k: 'footer_bg', label: 'Footer Background', hint: 'নিচের ফুটার অংশ' },
+        { k: 'border', label: 'Primary Border', hint: 'কার্ড ও ইনপুট বর্ডার' },
+        { k: 'border_light', label: 'Soft Border', hint: 'ডিভাইডার লাইন' },
+        { k: 'text_body', label: 'Body Text', hint: 'বিবরণ লেখা' }
+      ];
+
+      var OWNER_WA = '8801874600203';
+      var current = Object.assign({}, DEFAULT_COLORS);
+      var activePreset = PRESETS[0].name;
+
+      function $(id) { return document.getElementById(id); }
+
+      function showToast(msg) {
+        var el = $('studioToast');
+        if (!el) return;
+        el.textContent = msg;
+        clearTimeout(window.__tTimer);
+        window.__tTimer = setTimeout(function () { el.textContent = ''; }, 3500);
+      }
+
+      function normalizeHex(val, fallback) {
+        var s = String(val || '').trim();
+        if (/^#[0-9a-f]{6}$/i.test(s)) return s.toLowerCase();
+        if (/^#[0-9a-f]{3}$/i.test(s)) {
+          return ('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toLowerCase();
+        }
+        return fallback;
+      }
+
+      function renderPresets() {
+        var wrap = $('presetsGrid');
+        wrap.innerHTML = PRESETS.map(function (p) {
+          var cls = 'preset-btn' + (activePreset === p.name ? ' active' : '');
+          return (
+            '<button type="button" class="' + cls + '" data-preset="' + p.name + '">' +
+              '<span class="sw-pair"><i style="background:' + p.c.primary + '"></i><i style="background:' + p.c.bg_subtle + '"></i></span>' +
+              '<span>' + p.name + '</span>' +
+            '</button>'
+          );
+        }).join('');
+        wrap.querySelectorAll('[data-preset]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var name = btn.getAttribute('data-preset');
+            var found = PRESETS.find(function (p) { return p.name === name; });
+            if (!found) return;
+            current = Object.assign({}, found.c);
+            activePreset = found.name;
+            renderAll();
+          });
+        });
+      }
+
+      function renderColorGrid(hostId, fields) {
+        var host = $(hostId);
+        host.innerHTML = fields.map(function (f) {
+          var hex = normalizeHex(current[f.k], DEFAULT_COLORS[f.k]);
+          return (
+            '<div class="c-row">' +
+              '<div class="c-meta">' +
+                '<strong>' + f.label + '</strong>' +
+                '<small>' + f.hint + '</small>' +
+              '</div>' +
+              '<div class="c-inputs">' +
+                '<input type="color" value="' + hex + '" data-pick="' + f.k + '" aria-label="' + f.label + ' color picker" />' +
+                '<input type="text" value="' + hex + '" data-hex="' + f.k + '" aria-label="' + f.label + ' hex value" />' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+
+        host.querySelectorAll('[data-pick]').forEach(function (inp) {
+          inp.addEventListener('input', function () {
+            var k = inp.getAttribute('data-pick');
+            current[k] = inp.value;
+            activePreset = '';
+            var hexEl = host.querySelector('[data-hex="' + k + '"]');
+            if (hexEl) hexEl.value = inp.value;
+            renderPresets();
+            updatePreviewAndCode();
+          });
+        });
+
+        host.querySelectorAll('[data-hex]').forEach(function (inp) {
+          inp.addEventListener('input', function () {
+            var k = inp.getAttribute('data-hex');
+            if (/^#[0-9a-f]{6}$/i.test(inp.value.trim())) {
+              current[k] = inp.value.trim().toLowerCase();
+              activePreset = '';
+              var pickEl = host.querySelector('[data-pick="' + k + '"]');
+              if (pickEl) pickEl.value = current[k];
+              renderPresets();
+              updatePreviewAndCode();
+            }
+          });
+        });
+      }
+
+      function updatePreviewAndCode() {
+        var c = current;
+        var shell = $('pvShell');
+        shell.style.backgroundColor = c.bg;
+        shell.style.borderColor = c.border;
+
+        var nav = $('pvNav');
+        nav.style.backgroundColor = c.bg_card;
+        nav.style.borderBottom = '1px solid ' + c.border_light;
+        $('pvLogo').style.color = c.primary;
+        $('pvNavPill').style.backgroundColor = c.primary;
+
+        $('pvBanner').style.background = 'linear-gradient(135deg, ' + c.primary + ', ' + c.primary_light + ')';
+        $('pvHeroBtn').style.color = c.primary_dark;
+
+        [1, 2].forEach(function (idx) {
+          var card = $('pvProd' + idx);
+          card.style.backgroundColor = c.bg_card;
+          card.style.border = '1px solid ' + c.border;
+          var img = $('pvImg' + idx);
+          img.style.backgroundColor = c.bg_subtle;
+          img.style.color = c.text_muted;
+          $('pvTitle' + idx).style.color = c.text_dark;
+          $('pvSub' + idx).style.color = c.text_muted;
+          $('pvPrice' + idx).style.color = c.primary;
+          $('pvBuy' + idx).style.backgroundColor = idx === 1 ? c.primary : c.primary_dark;
+        });
+
+        $('pvFooter').style.backgroundColor = c.footer_bg;
+
+        var jsonStr = JSON.stringify(c);
+        $('codeOutput').value = jsonStr;
+
+        var waMsg = 'Assalamu Alaikum! Here is my customized store BRAND_COLORS theme code:\n\n' + jsonStr;
+        var waHref = 'https://wa.me/' + OWNER_WA + '?text=' + encodeURIComponent(waMsg);
+        $('sendWaBtn').href = waHref;
+        $('sendWaBtn2').href = waHref;
+      }
+
+      function copyThemeCode() {
+        var code = $('codeOutput').value;
+        if (!code) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(code).then(function () {
+            showToast('Theme code copied! Paste & send it to apply on your store.');
+          }).catch(fallbackCopy);
+        } else {
+          fallbackCopy();
+        }
+        function fallbackCopy() {
+          $('codeOutput').select();
+          document.execCommand('copy');
+          showToast('Theme code copied!');
+        }
+      }
+
+      // Extract dominant non-white/non-black hues from an uploaded logo image via <canvas>
+      function extractSwatches(file) {
+        var img = new Image();
+        var reader = new FileReader();
+        reader.onload = function (ev) {
+          img.onload = function () {
+            var canvas = document.createElement('canvas');
+            var ctx = canvas.getContext('2d');
+            var w = 64, h = 64;
+            canvas.width = w;
+            canvas.height = h;
+            ctx.drawImage(img, 0, 0, w, h);
+            var data = ctx.getImageData(0, 0, w, h).data;
+            var buckets = {};
+            for (var i = 0; i < data.length; i += 4) {
+              var a = data[i + 3];
+              if (a < 140) continue;
+              var r = Math.round(data[i] / 24) * 24;
+              var g = Math.round(data[i + 1] / 24) * 24;
+              var b = Math.round(data[i + 2] / 24) * 24;
+              if (r > 235 && g > 235 && b > 235) continue;
+              if (r < 20 && g < 20 && b < 20) continue;
+              var key = [Math.min(255, r), Math.min(255, g), Math.min(255, b)].join(',');
+              buckets[key] = (buckets[key] || 0) + 1;
+            }
+            var top = Object.keys(buckets)
+              .sort(function (a, b) { return buckets[b] - buckets[a]; })
+              .slice(0, 5)
+              .map(function (rgb) {
+                var p = rgb.split(',').map(Number);
+                return '#' + p.map(function (n) { return n.toString(16).padStart(2, '0'); }).join('');
+              });
+
+            var row = $('swatchRow');
+            if (!top.length) {
+              row.innerHTML = '<small style="color:var(--ui-muted);">লোগো থেকে আলাদা কোনো ব্র্যান্ড কালার পাওয়া যায়নি।</small>';
+              return;
+            }
+            row.innerHTML = top.map(function (hex) {
+              return (
+                '<button type="button" class="swatch-chip" data-apply-hex="' + hex + '">' +
+                  '<span class="swatch-dot" style="background:' + hex + '"></span>' +
+                  '<span>Apply ' + hex + '</span>' +
+                '</button>'
+              );
+            }).join('');
+
+            row.querySelectorAll('[data-apply-hex]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                var hex = btn.getAttribute('data-apply-hex');
+                current.primary = hex;
+                current.primary_light = hex;
+                current.primary_dark = hex;
+                activePreset = '';
+                renderAll();
+                showToast('Applied ' + hex + ' as primary color!');
+              });
+            });
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      }
+
+      function renderAll() {
+        renderPresets();
+        renderColorGrid('mainColorGrid', MAIN_FIELDS);
+        renderColorGrid('extraColorGrid', EXTRA_FIELDS);
+        updatePreviewAndCode();
+      }
+
+      $('copyCodeBtn').addEventListener('click', copyThemeCode);
+      $('copyCodeBtn2').addEventListener('click', copyThemeCode);
+      $('resetBtn').addEventListener('click', function () {
+        current = Object.assign({}, DEFAULT_COLORS);
+        activePreset = PRESETS[0].name;
+        renderAll();
+        showToast('Reset to default Maroon theme.');
+      });
+      $('logoFileInput').addEventListener('change', function (e) {
+        if (e.target.files && e.target.files[0]) extractSwatches(e.target.files[0]);
+      });
+      $('importBtn').addEventListener('click', function () {
+        var raw = $('importInput').value.trim();
+        if (!raw) return;
+        try {
+          var parsed = JSON.parse(raw);
+          if (!parsed || typeof parsed !== 'object') throw new Error('Invalid JSON');
+          Object.keys(DEFAULT_COLORS).forEach(function (k) {
+            if (parsed[k]) current[k] = normalizeHex(parsed[k], DEFAULT_COLORS[k]);
+          });
+          activePreset = '';
+          renderAll();
+          showToast('Theme code loaded successfully!');
+        } catch (err) {
+          showToast('সঠিক JSON থিম কোড পেস্ট করুন।');
+        }
+      });
+
+      renderAll();
+    }());
+  </script>
+</body>
+</html>
