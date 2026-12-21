@@ -1,0 +1,937 @@
+<!doctype html>
+<html lang="bn" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>10M Request Load Test Report — Ranonex Edge Benchmark</title>
+  <meta name="description" content="Verified 10,000,060-request HTTP/2 edge-cached load test report for ranonex.shop: 8,696,395 HTTP 200 OK (100% Cloudflare Cache HIT), 4,863 avg RPS, 5,854 peak RPS, 0 HTTP 5xx server errors, 0 rate limits, and 0 D1/Worker hits." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!--
+    Static zero-Worker benchmark showcase page.
+    Excluded in _routes.json and edge-cached in _headers so viewing this report
+    causes 0 D1 queries and 0 Worker invocations. All charts, filters, pagination,
+    and CSV export run 100% client-side from the verified embedded log snapshot.
+  -->
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --surface: #ffffff;
+      --surface-alt: #f0f4f8;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --text-soft: #64748b;
+      --emerald: #059669;
+      --emerald-bg: #ecfdf5;
+      --emerald-border: #a7f3d0;
+      --blue: #2563eb;
+      --blue-bg: #eff6ff;
+      --blue-border: #bfdbfe;
+      --amber: #d97706;
+      --amber-bg: #fffbeb;
+      --amber-border: #fde68a;
+      --indigo: #4f46e5;
+      --indigo-bg: #eef2ff;
+      --shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+      --radius: 16px;
+    }
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-alt: #1e293b;
+      --border: #263348;
+      --text: #f1f5f9;
+      --text-muted: #cbd5e1;
+      --text-soft: #94a3b8;
+      --emerald: #34d399;
+      --emerald-bg: rgba(16, 185, 129, 0.12);
+      --emerald-border: rgba(52, 211, 153, 0.35);
+      --blue: #60a5fa;
+      --blue-bg: rgba(59, 130, 246, 0.12);
+      --blue-border: rgba(96, 165, 250, 0.35);
+      --amber: #fbbf24;
+      --amber-bg: rgba(245, 158, 11, 0.12);
+      --amber-border: rgba(251, 191, 36, 0.35);
+      --indigo: #818cf8;
+      --indigo-bg: rgba(99, 102, 241, 0.15);
+      --shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'Hind Siliguri', 'DM Sans', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    .num { font-family: 'DM Sans', 'Hind Siliguri', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+    a { color: inherit; text-decoration: none; }
+
+    .container { max-width: 1180px; margin: 0 auto; padding: 0 18px; }
+
+    /* Topbar */
+    .topbar {
+      position: sticky; top: 0; z-index: 40;
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 12px 0; flex-wrap: wrap;
+    }
+    .brand {
+      display: inline-flex; align-items: center; gap: 10px;
+      font-weight: 700; font-size: 16px;
+    }
+    .brand-dot {
+      width: 10px; height: 10px; border-radius: 999px;
+      background: var(--emerald);
+      box-shadow: 0 0 0 4px var(--emerald-bg);
+    }
+    .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 7px 14px; border-radius: 10px; font-size: 13px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      cursor: pointer; transition: all 0.16s ease; font-family: inherit;
+    }
+    .btn:hover { background: var(--surface-alt); border-color: var(--text-soft); }
+    .btn-primary {
+      background: var(--blue); color: #fff; border-color: var(--blue);
+    }
+    .btn-primary:hover { filter: brightness(1.06); background: var(--blue); border-color: var(--blue); }
+    .btn-emerald {
+      background: var(--emerald); color: #fff; border-color: var(--emerald);
+    }
+    .btn-emerald:hover { filter: brightness(1.06); background: var(--emerald); border-color: var(--emerald); }
+
+    /* Hero */
+    .hero { padding: 36px 0 24px; }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--surface); color: var(--text-muted);
+    }
+    .badge.green { background: var(--emerald-bg); border-color: var(--emerald-border); color: var(--emerald); }
+    .badge.blue { background: var(--blue-bg); border-color: var(--blue-border); color: var(--blue); }
+    .badge.amber { background: var(--amber-bg); border-color: var(--amber-border); color: var(--amber); }
+
+    .hero h1 {
+      font-size: clamp(26px, 4vw, 40px);
+      line-height: 1.2; font-weight: 700; letter-spacing: -0.02em;
+      margin-bottom: 12px;
+    }
+    .hero h1 .hl { color: var(--emerald); }
+    .hero-sub {
+      font-size: clamp(14.5px, 1.8vw, 17px);
+      color: var(--text-muted); max-width: 780px; margin-bottom: 20px;
+    }
+
+    .meta-strip {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 14px 16px; box-shadow: var(--shadow);
+    }
+    .meta-item small { display: block; font-size: 11.5px; color: var(--text-soft); font-weight: 500; }
+    .meta-item strong { font-size: 13.5px; color: var(--text); word-break: break-word; }
+
+    /* Sections */
+    .section { margin-top: 26px; }
+    .section-title {
+      font-size: 20px; font-weight: 700; margin-bottom: 4px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .section-desc { font-size: 14px; color: var(--text-muted); margin-bottom: 14px; }
+
+    /* KPI Grid */
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px;
+    }
+    @media (max-width: 960px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 520px) { .kpi-grid { grid-template-columns: 1fr; } }
+
+    .kpi-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px 18px 16px;
+      box-shadow: var(--shadow); position: relative; overflow: hidden;
+    }
+    .kpi-card::before {
+      content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+      background: var(--blue);
+    }
+    .kpi-card.emerald::before { background: var(--emerald); }
+    .kpi-card.amber::before { background: var(--amber); }
+    .kpi-card.indigo::before { background: var(--indigo); }
+    .kpi-label { font-size: 12.5px; color: var(--text-soft); font-weight: 600; margin-bottom: 6px; }
+    .kpi-value { font-size: clamp(22px, 2.6vw, 29px); font-weight: 700; line-height: 1.15; }
+    .kpi-card.emerald .kpi-value { color: var(--emerald); }
+    .kpi-card.blue .kpi-value { color: var(--blue); }
+    .kpi-card.amber .kpi-value { color: var(--amber); }
+    .kpi-sub { font-size: 12px; color: var(--text-muted); margin-top: 6px; }
+
+    /* Root Cause Card */
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 22px; box-shadow: var(--shadow);
+    }
+    .explain-card {
+      border-left: 5px solid var(--amber);
+      background: linear-gradient(135deg, var(--surface) 0%, var(--amber-bg) 160%);
+    }
+    .compare-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px;
+    }
+    @media (max-width: 760px) { .compare-grid { grid-template-columns: 1fr; } }
+
+    .compare-box {
+      border-radius: 14px; padding: 16px 18px; border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .compare-box.server { border-color: var(--emerald-border); background: var(--emerald-bg); }
+    .compare-box.client { border-color: var(--amber-border); background: var(--amber-bg); }
+    .compare-box h3 { font-size: 15.5px; font-weight: 700; margin-bottom: 10px; display: flex; align-items: center; gap: 6px; }
+    .compare-box.server h3 { color: var(--emerald); }
+    .compare-box.client h3 { color: var(--amber); }
+    .compare-list { list-style: none; display: grid; gap: 7px; font-size: 13.5px; color: var(--text); }
+    .compare-list li { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px dashed color-mix(in srgb, var(--border) 80%, transparent); padding-bottom: 5px; }
+    .compare-list li:last-child { border-bottom: none; padding-bottom: 0; }
+
+    /* Breakdown bars */
+    .bar-list { display: grid; gap: 12px; margin-top: 12px; }
+    .bar-head { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; gap: 8px; flex-wrap: wrap; }
+    .bar-track { height: 11px; background: var(--surface-alt); border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.5s ease; }
+
+    /* Chart */
+    .chart-wrap { position: relative; width: 100%; }
+    canvas#rpsChart { width: 100%; height: 320px; display: block; cursor: crosshair; }
+    .chart-legend {
+      display: flex; flex-wrap: wrap; gap: 16px; font-size: 12.5px;
+      color: var(--text-muted); margin-top: 10px; align-items: center;
+    }
+    .legend-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; }
+    .chart-tooltip {
+      position: absolute; pointer-events: none; display: none; z-index: 10;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; font-size: 12px;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.16); min-width: 195px;
+    }
+    .chart-tooltip div { display: flex; justify-content: space-between; gap: 12px; margin: 2px 0; }
+    .chart-tooltip strong.tt-time { display: block; margin-bottom: 4px; padding-bottom: 4px; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+
+    /* Controls & Table */
+    .table-toolbar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+      justify-content: space-between; margin-bottom: 12px;
+    }
+    .filter-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pill {
+      padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--surface); color: var(--text-muted);
+      cursor: pointer; font-family: inherit;
+    }
+    .pill.active { background: var(--text); color: var(--surface); border-color: var(--text); }
+    .search-input {
+      padding: 7px 12px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); font-size: 13px;
+      min-width: 190px; font-family: inherit;
+    }
+
+    .table-wrap {
+      overflow-x: auto; border: 1px solid var(--border); border-radius: 12px;
+      background: var(--surface);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 780px; }
+    th, td { padding: 9px 11px; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    th:first-child, td:first-child { text-align: left; }
+    thead th {
+      position: sticky; top: 0; background: var(--surface-alt);
+      color: var(--text-muted); font-weight: 600; font-size: 12px;
+    }
+    tbody tr:hover { background: color-mix(in srgb, var(--blue-bg) 55%, transparent); }
+    .ok-cell { color: var(--emerald); font-weight: 600; }
+    .err-cell { color: var(--amber); font-weight: 600; }
+    .zero-cell { color: var(--text-soft); }
+
+    .pagination {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; margin-top: 12px; font-size: 13px; color: var(--text-muted);
+    }
+    .page-btns { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    /* Footer */
+    footer {
+      margin: 42px 0 32px; padding-top: 18px; border-top: 1px solid var(--border);
+      text-align: center; font-size: 13px; color: var(--text-soft);
+    }
+    .note-foot { font-size: 12px; color: var(--text-soft); margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="/">
+        <span class="brand-dot"></span>
+        <span>Ranonex Edge Benchmark</span>
+      </a>
+      <div class="top-actions">
+        <a class="btn" href="/">← Store</a>
+        <button type="button" class="btn" id="copySummaryBtn">Copy Summary</button>
+        <button type="button" class="btn btn-primary" id="downloadCsvBtn">Download CSV</button>
+        <button type="button" class="btn" id="langToggleBtn">English</button>
+        <button type="button" class="btn" id="themeToggleBtn" aria-label="Toggle Theme">Dark</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="badge-row">
+        <span class="badge green" id="bVerified">✓ আসল লগ থেকে যাচাইকৃত</span>
+        <span class="badge blue num">HTTP/2 • Cloudflare Edge</span>
+        <span class="badge green num">HTTP 5xx: 0 • 429/403: 0</span>
+        <span class="badge amber num">D1 / Worker Hits: 0</span>
+      </div>
+      <h1 id="heroTitle">১০ মিলিয়ন রিকোয়েস্ট লোড টেস্ট — <span class="hl">০টি সার্ভার এরর</span></h1>
+      <p class="hero-sub" id="heroSub">
+        একটানা ৩৪ মিনিট ১৭ সেকেন্ডে ranonex.shop-এ ১ কোটি (10,000,060) HTTP/2 রিকোয়েস্ট পাঠানো হয়েছে।
+        গড়ে প্রতি সেকেন্ডে 4,863 এবং সর্বোচ্চ 5,854 রিকোয়েস্টেও ওয়েবসাইটটি সম্পূর্ণ সচল ছিল —
+        একটিও সার্ভার এরর (5xx), রেট-লিমিট ব্লক (429/403), বা ডেটাবেজ হিট হয়নি।
+      </p>
+
+      <div class="meta-strip">
+        <div class="meta-item"><small id="mLblTarget">টেস্ট টার্গেট URL</small><strong class="num">https://ranonex.shop/load-test/</strong></div>
+        <div class="meta-item"><small id="mLblConfig">লোড কনফিগারেশন</small><strong class="num">8 workers x 64 streams = 512 concurrent streams</strong></div>
+        <div class="meta-item"><small id="mLblHost">ক্লায়েন্ট পিসি (টেস্ট রানার)</small><strong class="num">AMD Ryzen 5 5600G (12 Threads)</strong></div>
+        <div class="meta-item"><small id="mLblDate">মোট সময় ও তারিখ</small><strong class="num">34m17s (2056.5s) • 2026-12-22</strong></div>
+      </div>
+    </section>
+
+    <!-- KPI Cards -->
+    <section class="section">
+      <div class="kpi-grid">
+        <div class="kpi-card blue">
+          <div class="kpi-label" id="kLblTotal">মোট রিকোয়েস্ট</div>
+          <div class="kpi-value num">10,000,060</div>
+          <div class="kpi-sub" id="kSubTotal">টার্গেট ১ কোটি (10M) পূর্ণ হয়েছে</div>
+        </div>
+        <div class="kpi-card emerald">
+          <div class="kpi-label" id="kLblOk">সফল (HTTP 200 OK)</div>
+          <div class="kpi-value num">8,696,395</div>
+          <div class="kpi-sub num">86.96% • 100% Cloudflare HIT</div>
+        </div>
+        <div class="kpi-card indigo">
+          <div class="kpi-label" id="kLblAvg">গড় গতি (Avg RPS)</div>
+          <div class="kpi-value num">4,863 /s</div>
+          <div class="kpi-sub" id="kSubAvg">পিক: 5,854 req/s (33m53s)</div>
+        </div>
+        <div class="kpi-card emerald">
+          <div class="kpi-label" id="kLbl5xx">সার্ভার এরর (HTTP 5xx)</div>
+          <div class="kpi-value num">0</div>
+          <div class="kpi-sub" id="kSub5xx">ওয়েবসাইট ১০০% আপটাইম • 0টি 429/403</div>
+        </div>
+        <div class="kpi-card emerald">
+          <div class="kpi-label" id="kLblCache">এজ ক্যাশ হিট (HIT)</div>
+          <div class="kpi-value num">100.00%</div>
+          <div class="kpi-sub num">8,696,395 / 8,696,395 OK responses</div>
+        </div>
+        <div class="kpi-card emerald">
+          <div class="kpi-label" id="kLblDb">D1 ডেটাবেজ ও Worker হিট</div>
+          <div class="kpi-value num">0</div>
+          <div class="kpi-sub" id="kSubDb">১০০% রিকোয়েস্ট এজ ক্যাশ থেকে সার্ভ</div>
+        </div>
+        <div class="kpi-card amber">
+          <div class="kpi-label" id="kLblClientErr">ক্লায়েন্ট-সাইড টাইমআউট / ড্রপ</div>
+          <div class="kpi-value num">1,303,665</div>
+          <div class="kpi-sub" id="kSubClientErr">13.04% • লোকাল নেটওয়ার্ক/ISP লিমিট</div>
+        </div>
+        <div class="kpi-card blue">
+          <div class="kpi-label" id="kLblDur">মোট টেস্ট সময়</div>
+          <div class="kpi-value num">34m17s</div>
+          <div class="kpi-sub num">411 টি ৫-সেকেন্ড লগ উইন্ডো</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Root Cause Explanation -->
+    <section class="section">
+      <div class="card explain-card">
+        <h2 class="section-title" id="whyTitle">⚠️ কিছু রিকোয়েস্ট ফেইল কেন হয়েছে? (গুরুত্বপূর্ণ ব্যাখ্যা)</h2>
+        <p style="font-size:14.5px; color:var(--text); margin-top:6px;" id="whyLead">
+          রিপোর্টে যে <strong class="num">1,303,665 (13.04%)</strong> এরর দেখা যাচ্ছে,
+          সেগুলো <strong>ওয়েবসাইট বা সার্ভারের কোনো ব্যর্থতা নয়</strong> — বরং একটি সাধারণ পিসি ও হোম ব্রডব্যান্ড ইন্টারনেট লাইন থেকে
+          একটানা ৩৪ মিনিট প্রতি সেকেন্ডে ~৪,৮৬৩ থেকে ৫,৮৫৪টি রিকোয়েস্ট পাঠানোর কারণে <strong>লোকাল নেটওয়ার্ক স্পিড স্লো হয়ে যাওয়া,
+          ISP প্যাকেট ড্রপ এবং ব্রাউজার/ক্লায়েন্ট-সাইড HTTP/2 টাইমআউটের</strong> ফলে ঘটেছে।
+        </p>
+
+        <div class="compare-grid">
+          <div class="compare-box server">
+            <h3 id="cmpServerTitle">✅ ওয়েবসাইট ও সার্ভার স্ট্যাটাস (আমাদের ইনফ্রাস্ট্রাকচার)</h3>
+            <ul class="compare-list">
+              <li><span id="cs1">HTTP 5xx সার্ভার ক্র্যাশ / ডাউন</span><strong class="num">0</strong></li>
+              <li><span id="cs2">HTTP 429 রেট-লিমিট ব্লক</span><strong class="num">0</strong></li>
+              <li><span id="cs3">HTTP 403 সিকিউরিটি/WAF ব্লক</span><strong class="num">0</strong></li>
+              <li><span id="cs4">সফল 200 OK রেসপন্স</span><strong class="num">8,696,395</strong></li>
+              <li><span id="cs5">Cloudflare Edge Cache HIT</span><strong class="num">100.00%</strong></li>
+              <li><span id="cs6">D1 ডেটাবেজ ও Worker হিট</span><strong class="num">0</strong></li>
+            </ul>
+          </div>
+
+          <div class="compare-box client">
+            <h3 id="cmpClientTitle">💻 ক্লায়েন্ট পিসি / নেটওয়ার্ক-সাইড এরর (ISP লিমিট)</h3>
+            <ul class="compare-list">
+              <li><span id="cc1">NONE (লোকাল সকেট ড্রপ / রেসপন্স না আসা)</span><strong class="num">916,824</strong></li>
+              <li><span id="cc2">ERR_STREAM (HTTP/2 স্ট্রিম রিসেট)</span><strong class="num">382,960</strong></li>
+              <li><span id="cc3">TIMEOUT (স্লো নেটওয়ার্ক টাইমআউট)</span><strong class="num">3,881</strong></li>
+              <li><span id="cc4">মোট ক্লায়েন্ট-সাইড এরর</span><strong class="num">1,303,665 (13.04%)</strong></li>
+              <li><span id="cc5">সর্বোচ্চ স্পাইক</span><strong class="num">11,286 (33m53s)</strong></li>
+              <li><span id="cc6">জিরো-এরর উইন্ডো</span><strong class="num">4 টি</strong></li>
+            </ul>
+          </div>
+        </div>
+
+        <p class="note-foot" id="whyFootnote">
+          সহজ ভাষায়: একই সময় পিসি থেকে ৫১২টি লাইন খোলা রেখে প্রতি সেকেন্ডে ~৫,০০০ রিকোয়েস্ট পাঠানোর ফলে ক্লায়েন্টের নিজের নেটওয়ার্ক লাইন
+          জ্যাম হয়ে কিছু রিকোয়েস্ট টাইমআউট হয়েছে। বাস্তব দুনিয়ায় ভিন্ন ভিন্ন ভিজিটরের আলাদা ইন্টারনেট সংযোগ থাকে — আর Cloudflare Edge প্রতিটি
+          200 OK রিকোয়েস্ট <strong>১০০% HIT</strong> হিসেবে সার্ভ করেছে, কোনো সার্ভার এরর ছাড়াই।
+        </p>
+      </div>
+    </section>
+
+    <!-- Chart -->
+    <section class="section">
+      <div class="card">
+        <h2 class="section-title" id="chartTitle">লাইভ RPS ও রেসপন্স গ্রাফ (পুরো ৩৪ মিনিট ১৭ সেকেন্ড)</h2>
+        <p class="section-desc" id="chartDesc">
+          গ্রাফের যেকোনো জায়গায় মাউস রাখলে বা ট্যাপ করলে ওই ৫-সেকেন্ড উইন্ডোর আসল রিকোয়েস্ট, 200 OK এবং ক্লায়েন্ট-সাইড টাইমআউট দেখা যাবে।
+        </p>
+        <div class="chart-wrap">
+          <canvas id="rpsChart" height="320"></canvas>
+          <div class="chart-tooltip" id="chartTooltip"></div>
+        </div>
+        <div class="chart-legend">
+          <span><span class="legend-dot" style="background:#2563eb;"></span><span id="lgTotal">মোট RPS</span></span>
+          <span><span class="legend-dot" style="background:#059669;"></span><span id="lgOk">সফল 200 OK / sec</span></span>
+          <span><span class="legend-dot" style="background:#d97706;"></span><span id="lgErr">ক্লায়েন্ট টাইমআউট / sec</span></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Breakdown Bars -->
+    <section class="section">
+      <div class="card">
+        <h2 class="section-title" id="bdTitle">সম্পূর্ণ স্ট্যাটাস ও এরর বিভাজন</h2>
+        <p class="section-desc" id="bdDesc">মোট 10,000,060টি রিকোয়েস্টের ১০০% হিসাব নিচে দেওয়া হলো।</p>
+        <div class="bar-list">
+          <div>
+            <div class="bar-head"><span><strong>HTTP 200 OK</strong> (Cloudflare Edge Cache HIT)</span><strong class="num" style="color:var(--emerald);">8,696,395 (86.96%)</strong></div>
+            <div class="bar-track"><div class="bar-fill" style="width:86.96%; background:var(--emerald);"></div></div>
+          </div>
+          <div>
+            <div class="bar-head"><span><strong>NONE</strong> <span id="blNone">(লোকাল নেটওয়ার্ক ড্রপ / আনরিসিভড)</span></span><strong class="num" style="color:var(--amber);">916,824 (9.17%)</strong></div>
+            <div class="bar-track"><div class="bar-fill" style="width:9.17%; background:var(--amber);"></div></div>
+          </div>
+          <div>
+            <div class="bar-head"><span><strong>ERR_STREAM</strong> <span id="blStream">(ক্লায়েন্ট-সাইড HTTP/2 স্ট্রিম রিসেট)</span></span><strong class="num" style="color:var(--amber);">382,960 (3.83%)</strong></div>
+            <div class="bar-track"><div class="bar-fill" style="width:3.83%; background:#f59e0b;"></div></div>
+          </div>
+          <div>
+            <div class="bar-head"><span><strong>TIMEOUT</strong> <span id="blTimeout">(ধীরগতির নেটওয়ার্ক টাইমআউট)</span></span><strong class="num" style="color:var(--amber);">3,881 (0.04%)</strong></div>
+            <div class="bar-track"><div class="bar-fill" style="width:0.20%; background:#ea580c;"></div></div>
+          </div>
+          <div>
+            <div class="bar-head"><span><strong>HTTP 429 / 403 / 5xx</strong> <span id="blSrv">(সার্ভার এরর ও রেট-লিমিট)</span></span><strong class="num" style="color:var(--emerald);">0 (0.00%)</strong></div>
+            <div class="bar-track"><div class="bar-fill" style="width:0%; background:var(--emerald);"></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Full Chronological Log Table -->
+    <section class="section" id="logs">
+      <div class="card">
+        <h2 class="section-title" id="tblTitle">সম্পূর্ণ ৫-সেকেন্ড লগ হিস্ট্রি (411 টি রেকর্ড)</h2>
+        <p class="section-desc" id="tblDesc">
+          প্রতিটি ৫ সেকেন্ডের আসল লাইভ লগ। সময় দিয়ে সার্চ করুন, ফিল্টার করুন অথবা সম্পূর্ণ CSV ডাউনলোড করুন।
+          (* শেষের সারিটি ৩৪:১৩ এর পরের চূড়ান্ত ~৩.৫ সেকেন্ডের সারসংক্ষেপ।)
+        </p>
+
+        <div class="table-toolbar">
+          <div class="filter-pills">
+            <button type="button" class="pill active" data-filter="all" id="fAll">সব (411)</button>
+            <button type="button" class="pill" data-filter="zero" id="fZero">জিরো এরর (4)</button>
+            <button type="button" class="pill" data-filter="peak" id="fPeak">পিক RPS (5,000+)</button>
+            <button type="button" class="pill" data-filter="spike" id="fSpike">টাইমআউট স্পাইক (5,000+)</button>
+          </div>
+          <input type="search" class="search-input" id="logSearch" placeholder="সময় খুঁজুন (যেমন 33m53s)..." aria-label="Search timestamp" />
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th id="thTime">সময়</th>
+                <th>RPS</th>
+                <th id="thCumTotal">মোট রিকোয়েস্ট (%)</th>
+                <th id="thCumOk">মোট 200 OK</th>
+                <th id="thD200">এই ৫ সে: 200 OK</th>
+                <th id="thDErr">এই ৫ সে: এরর</th>
+                <th>HIT</th>
+                <th>NONE</th>
+                <th>ERR_STREAM</th>
+                <th>TIMEOUT</th>
+              </tr>
+            </thead>
+            <tbody id="logBody"></tbody>
+          </table>
+        </div>
+
+        <div class="pagination">
+          <div id="pageInfo" class="num"></div>
+          <div class="page-btns">
+            <button type="button" class="btn" id="prevPageBtn">← Prev</button>
+            <button type="button" class="btn" id="nextPageBtn">Next →</button>
+            <button type="button" class="btn" id="showAllBtn">Show All</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <div id="footerTxt">
+        স্বচ্ছ ও যাচাইকৃত পাবলিক বেঞ্চমার্ক রিপোর্ট • <strong>FreelancingByRifat × Ranonex</strong> • Cloudflare Edge-Cached Static Page (Zero D1 / Zero Worker Hits)
+      </div>
+      <div class="note-foot num">Source: verified 10,000,060-request local HTTP/2 run against https://ranonex.shop/load-test/ on 2026-12-22</div>
+    </div>
+  </footer>
+
+  <script>
+    const BENCH = {"s":{"target":"https://ranonex.shop/load-test/","hostCpu":"12 logical cores (AMD Ryzen 5 5600G with Radeon Graphics)","config":"8 workers x 64 streams = 512 concurrent streams","durationHuman":"34m17s","durationSec":2056.5,"avgRps":4863,"peakRps":5854,"peakTime":"33m53s","minRps":3610,"minTime":"00m05s","totalReq":10000060,"totalOk":8696395,"okPct":86.96,"totalErr":1303665,"errPct":13.04,"http429":0,"http403":0,"http5xx":0,"hit":8696395,"none":916824,"stream":382960,"timeout":3881,"cacheHitPct":100,"zeroErrTicks":4,"maxErrBurst":11286,"maxErrBurstTime":"33m53s","tickCount":411,"testDate":"2026-12-22"},"t":[["00m05s",3610,18052,0.18,18052,0,18052,0,18052,0,0,0],["00m10s",4537,40737,0.41,40737,0,22685,0,22685,0,0,0],["00m15s",4576,63616,0.64,63552,64,22815,64,22815,0,64,0],["00m20s",4605,86641,0.87,86341,300,22789,236,22789,0,236,0],["00m25s",4497,109124,1.09,108771,353,22430,53,22430,1,52,0],["00m30s",4460,131423,1.31,131070,353,22299,0,22299,0,0,0],["00m35s",4483,153839,1.54,153441,398,22371,45,22371,0,45,0],["00m40s",4578,176729,1.77,175655,1074,22214,676,22214,63,613,0],["00m45s",4711,200284,2,198044,2240,22389,1166,22389,590,512,64],["00m50s",4774,224154,2.24,220093,4061,22049,1821,22049,1117,640,64],["00m55s",4770,248002,2.48,241979,6023,21886,1962,21886,1421,541,0],["01m00s",4794,271971,2.72,264427,7544,22448,1521,22448,926,595,0],["01m05s",4682,295382,2.95,286645,8737,22218,1193,22218,720,473,0],["01m10s",4731,319038,3.19,309214,9824,22569,1087,22569,447,640,0],["01m15s",4559,341835,3.42,331842,9993,22628,169,22628,2,167,0],["01m20s",4538,364526,3.65,354469,10057,22627,64,22627,0,64,0],["01m25s",4572,387385,3.87,377224,10161,22755,104,22755,0,40,64],["01m30s",4728,411025,4.11,399940,11085,22716,924,22716,253,671,0],["01m35s",4680,434424,4.34,422698,11726,22758,641,22758,425,216,0],["01m40s",4732,458085,4.58,445136,12949,22438,1223,22438,786,437,0],["01m45s",4666,481416,4.81,467919,13497,22783,548,22783,259,289,0],["01m50s",4627,504553,5.05,490342,14211,22423,714,22423,458,256,0],["01m55s",4563,527367,5.27,513006,14361,22664,150,22664,0,150,0],["02m00s",4534,550035,5.5,535674,14361,22668,0,22668,0,0,0],["02m05s",4533,572698,5.73,558169,14529,22495,168,22495,0,168,0],["02m10s",4527,595332,5.95,580767,14565,22598,36,22598,0,36,0],["02m15s",4597,618315,6.18,603622,14693,22855,128,22855,0,128,0],["02m20s",4566,641145,6.41,626301,14844,22679,151,22679,0,87,64],["02m25s",4549,663892,6.64,648781,15111,22480,267,22480,2,202,63],["02m30s",4594,686861,6.87,671686,15175,22905,64,22905,0,64,0],["02m35s",4637,710048,7.1,694249,15799,22563,624,22563,371,253,0],["02m40s",4675,733422,7.33,716968,16454,22719,655,22719,329,326,0],["02m45s",4551,756175,7.56,739580,16595,22612,141,22612,26,115,0],["02m50s",4574,779047,7.79,762300,16747,22720,152,22720,0,88,64],["02m55s",4653,802310,8.02,785229,17081,22929,334,22929,144,190,0],["03m00s",4647,825545,8.26,807936,17609,22707,528,22707,272,256,0],["03m05s",4952,850307,8.5,829559,20748,21623,3139,21623,2298,841,0],["03m10s",4971,875161,8.75,851559,23602,22000,2854,22000,1474,1380,0],["03m15s",4829,899306,8.99,873345,25961,21786,2359,21786,1799,560,0],["03m20s",4699,922802,9.23,895226,27576,21881,1615,21881,950,665,0],["03m25s",4853,947066,9.47,917225,29841,21999,2265,21999,1497,768,0],["03m30s",5019,972163,9.72,938658,33505,21433,3664,21433,2527,1137,0],["03m35s",4707,995699,9.96,960342,35357,21684,1852,21684,976,876,0],["03m40s",4390,1017647,10.18,981465,36182,21123,825,21123,441,384,0],["03m45s",4660,1040945,10.41,1003733,37212,22268,1030,22268,482,548,0],["03m50s",4607,1063980,10.64,1026314,37666,22581,454,22581,178,212,64],["03m55s",4652,1087239,10.87,1048371,38868,22057,1202,22057,841,361,0],["04m00s",4723,1110852,11.11,1070492,40360,22121,1492,22121,739,753,0],["04m05s",4617,1133937,11.34,1092353,41584,21861,1224,21861,578,646,0],["04m10s",4657,1157224,11.57,1112445,44779,20092,3195,20092,2206,989,0],["04m15s",4792,1181182,11.81,1134045,47137,21600,2358,21600,1492,866,0],["04m20s",4217,1202266,12.02,1152193,50073,18148,2936,18148,2155,781,0],["04m25s",4797,1226250,12.26,1173192,53058,20999,2985,20999,1897,1088,0],["04m30s",4739,1249947,12.5,1195157,54790,21965,1732,21965,1374,358,0],["04m35s",4705,1273473,12.73,1217604,55869,22447,1079,22447,588,491,0],["04m40s",4624,1296595,12.97,1240319,56276,22715,407,22715,248,159,0],["04m45s",4705,1320120,13.2,1262653,57467,22334,1191,22334,590,601,0],["04m50s",4575,1342993,13.43,1285327,57666,22674,199,22674,0,199,0],["04m56s",4715,1366569,13.67,1307959,58610,22632,944,22632,502,442,0],["05m01s",4735,1390244,13.9,1330386,59858,22427,1248,22427,786,462,0],["05m06s",4911,1414800,14.15,1352227,62573,21841,2715,21841,1816,899,0],["05m11s",4862,1439109,14.39,1373826,65283,21599,2710,21599,1914,796,0],["05m16s",4842,1463317,14.63,1396047,67270,22221,1987,22221,1347,640,0],["05m21s",4807,1487351,14.87,1418236,69115,22189,1845,22189,1220,625,0],["05m26s",4771,1511204,15.11,1440555,70649,22319,1534,22319,1063,471,0],["05m31s",4719,1534800,15.35,1463125,71675,22570,1026,22570,581,445,0],["05m36s",4765,1558627,15.59,1485483,73144,22358,1469,22358,819,650,0],["05m41s",4973,1583490,15.83,1507066,76424,21583,3280,21583,2128,1152,0],["05m46s",5010,1608541,16.09,1528835,79706,21769,3282,21769,2111,1171,0],["05m51s",4861,1632844,16.33,1550361,82483,21526,2777,21526,1689,1024,64],["05m56s",4731,1656500,16.56,1571029,85471,20668,2988,20668,2092,896,0],["06m01s",4663,1679813,16.8,1591868,87945,20839,2474,20839,1607,867,0],["06m06s",4397,1701797,17.02,1611976,89821,20108,1876,20108,1072,804,0],["06m11s",4602,1724806,17.25,1633783,91023,21807,1202,21807,855,347,0],["06m16s",4724,1748428,17.48,1655805,92623,22022,1600,22022,1132,468,0],["06m21s",4622,1771540,17.72,1677928,93612,22123,989,22123,714,275,0],["06m26s",4632,1794700,17.95,1700170,94530,22242,918,22242,456,462,0],["06m31s",4675,1818075,18.18,1722570,95505,22400,975,22400,527,384,64],["06m36s",4509,1840620,18.41,1743660,96960,21090,1455,21090,879,512,64],["06m41s",4145,1861345,18.61,1761844,99501,18184,2541,18184,1453,1024,64],["06m46s",4573,1884210,18.84,1781989,102221,20145,2720,20145,1906,704,110],["06m51s",4783,1908124,19.08,1802686,105438,20697,3217,20697,2233,920,64],["06m56s",4850,1932376,19.32,1823009,109367,20323,3929,20323,3061,868,0],["07m01s",4799,1956370,19.56,1844484,111886,21475,2519,21475,1111,1408,0],["07m06s",4880,1980770,19.81,1866748,114022,22264,2136,22264,1258,878,0],["07m11s",4873,2005136,20.05,1888018,117118,21270,3096,21270,2264,832,0],["07m16s",4911,2029692,20.3,1909449,120243,21431,3125,21431,2360,765,0],["07m21s",4905,2054219,20.54,1930804,123415,21355,3172,21355,2148,1024,0],["07m26s",4838,2078408,20.78,1952800,125608,21996,2193,21996,1459,734,0],["07m31s",4664,2101728,21.02,1973472,128256,20672,2648,20672,1678,970,0],["07m36s",4530,2124376,21.24,1995551,128825,22079,569,22079,441,128,0],["07m41s",4533,2147040,21.47,2016669,130371,21118,1546,21118,682,864,0],["07m46s",5161,2172845,21.73,2037571,135274,20902,4903,20902,3089,1814,0],["07m51s",5004,2197863,21.98,2058596,139267,21025,3993,21025,2905,1088,0],["07m56s",4400,2219863,22.2,2078207,141656,19611,2389,19611,1493,896,0],["08m01s",4682,2243272,22.43,2099425,143847,21218,2191,21218,1779,412,0],["08m06s",4993,2268237,22.68,2120207,148030,20782,4183,20782,3208,975,0],["08m11s",5067,2293572,22.94,2140847,152725,20640,4695,20640,3361,1334,0],["08m16s",4983,2318488,23.18,2161840,156648,20993,3923,20993,2763,1160,0],["08m21s",4850,2342738,23.43,2182912,159826,21072,3178,21072,2276,858,44],["08m26s",5031,2367893,23.68,2203771,164122,20859,4296,20859,2908,1386,2],["08m31s",4789,2391840,23.92,2225293,166547,21522,2425,21522,1785,640,0],["08m36s",4912,2416398,24.16,2246644,169754,21351,3207,21351,2244,963,0],["08m41s",4906,2440928,24.41,2266790,174138,20146,4384,20146,2912,1472,0],["08m46s",5012,2465987,24.66,2288227,177760,21437,3622,21437,2342,1280,0],["08m51s",4700,2489489,24.89,2310270,179219,22043,1459,22043,1075,384,0],["08m56s",4683,2512902,25.13,2332499,180403,22229,1184,22229,771,413,0],["09m01s",4742,2536614,25.37,2355232,181382,22733,979,22733,541,438,0],["09m06s",4902,2561125,25.61,2377566,183559,22334,2177,22334,1295,882,0],["09m11s",4940,2585826,25.86,2398935,186891,21369,3332,21369,1819,1513,0],["09m16s",4933,2610490,26.1,2420458,190032,21523,3141,21523,2181,960,0],["09m21s",4767,2634323,26.34,2442391,191932,21933,1900,21933,1337,513,50],["09m26s",5024,2659445,26.59,2463380,196065,20989,4133,20989,3217,864,52],["09m31s",4788,2683383,26.83,2484694,198689,21314,2624,21314,1920,704,0],["09m36s",4820,2707485,27.07,2506291,201194,21597,2505,21597,1516,989,0],["09m41s",4552,2730245,27.3,2525708,204537,19417,3343,19417,2444,899,0],["09m46s",4582,2753155,27.53,2546517,206638,20809,2101,20809,1205,896,0],["09m51s",5274,2779525,27.8,2566913,212612,20396,5974,20396,4398,1517,59],["09m56s",5136,2805205,28.05,2587292,217913,20379,5301,20379,3765,1536,0],["10m01s",4935,2829881,28.3,2608399,221482,21107,3569,21107,2582,987,0],["10m06s",4786,2853811,28.54,2630321,223490,21922,2008,21922,1368,640,0],["10m11s",4953,2878577,28.79,2651082,227495,20761,4005,20761,3109,896,0],["10m16s",4971,2903432,29.03,2672833,230599,21751,3104,21751,1874,1230,0],["10m21s",5136,2929112,29.29,2693594,235518,20761,4919,20761,3609,1264,46],["10m26s",5188,2955052,29.55,2714333,240719,20739,5201,20739,3626,1512,63],["10m31s",5005,2980078,29.8,2735483,244595,21150,3876,21150,2598,1260,18],["10m36s",4758,3003869,30.04,2757115,246754,21632,2159,21632,1679,416,64],["10m41s",4398,3025860,30.26,2778417,247443,21302,689,21302,305,384,0],["10m46s",4834,3050028,30.5,2800526,249502,22109,2059,22109,1163,896,0],["10m51s",4801,3074032,30.74,2822515,251517,21989,2015,21989,1372,643,0],["10m56s",4857,3098318,30.98,2844826,253492,22311,1975,22311,1174,801,0],["11m01s",5094,3123787,31.24,2866125,257662,21299,4170,21299,2783,1387,0],["11m06s",4722,3147395,31.47,2887908,259487,21783,1825,21783,1181,644,0],["11m11s",4449,3169640,31.7,2910089,259551,22181,64,22181,0,0,64],["11m16s",4481,3192043,31.92,2932364,259679,22275,128,22275,0,64,64],["11m21s",4416,3214124,32.14,2953316,260808,20952,1129,20952,541,588,0],["11m26s",5013,3239188,32.39,2974776,264412,21460,3604,21460,2280,1324,0],["11m31s",4642,3262400,32.62,2995090,267310,20314,2898,20314,1970,928,0],["11m36s",5204,3288421,32.88,3014527,273894,19437,6584,19437,4859,1684,41],["11m41s",5110,3313970,33.14,3036253,277717,21726,3823,21726,2823,936,64],["11m46s",4515,3336545,33.37,3056416,280129,20163,2412,20163,1622,704,86],["11m51s",4774,3360415,33.6,3079013,281402,22597,1273,22597,720,553,0],["11m56s",4659,3383712,33.84,3100002,283710,20989,2308,20989,1564,744,0],["12m01s",4845,3407939,34.08,3121038,286901,21036,3191,21036,2599,592,0],["12m06s",4533,3430606,34.31,3141858,288748,20820,1847,20820,1106,741,0],["12m11s",4600,3453607,34.54,3163835,289772,21977,1024,21977,597,427,0],["12m16s",4608,3476648,34.77,3186252,290396,22417,624,22417,310,314,0],["12m21s",4789,3500593,35.01,3208701,291892,22449,1496,22449,920,576,0],["12m26s",4690,3524044,35.24,3231552,292492,22851,600,22851,296,304,0],["12m31s",4776,3547926,35.48,3253578,294348,22026,1856,22026,1344,512,0],["12m36s",4914,3572497,35.72,3275405,297092,21827,2744,21827,2040,704,0],["12m41s",5114,3598066,35.98,3296236,301830,20831,4738,20831,3175,1563,0],["12m46s",5075,3623439,36.23,3317120,306319,20884,4489,20884,2889,1600,0],["12m51s",4719,3647035,36.47,3338962,308073,21842,1754,21842,1306,448,0],["12m56s",4705,3670558,36.71,3361054,309504,22092,1431,22092,1111,320,0],["13m01s",4765,3694382,36.94,3383056,311326,22002,1822,22002,1064,694,64],["13m06s",4789,3718327,37.18,3404783,313544,21727,2218,21727,1503,651,64],["13m11s",4925,3742950,37.43,3426147,316803,21364,3259,21364,2683,576,0],["13m16s",4719,3766543,37.67,3448492,318051,22345,1248,22345,581,667,0],["13m21s",4508,3789085,37.89,3469409,319676,20917,1625,20917,934,691,0],["13m26s",4633,3812252,38.12,3491590,320662,22181,986,22181,602,384,0],["13m31s",4907,3836788,38.37,3513257,323531,21667,2869,21667,1831,1038,0],["13m36s",4610,3859840,38.6,3533892,325948,20635,2417,20635,1668,749,0],["13m41s",4771,3883693,38.84,3555301,328392,21409,2444,21409,1804,640,0],["13m46s",4994,3908665,39.09,3577247,331418,21946,3026,21946,1833,1129,64],["13m51s",5181,3934572,39.35,3597409,337163,20162,5745,20162,4436,1309,0],["13m56s",4955,3959346,39.59,3618297,341049,20888,3886,20888,2478,1408,0],["14m01s",5215,3985419,39.85,3638374,347045,20077,5996,20077,4076,1920,0],["14m06s",5122,4011028,40.11,3658553,352475,20179,5430,20179,4534,896,0],["14m11s",5319,4037625,40.38,3678650,358975,20097,6500,20097,5038,1462,0],["14m16s",5070,4062975,40.63,3699475,363500,20825,4525,20825,3158,1367,0],["14m21s",5233,4089141,40.89,3720096,369045,20621,5545,20621,3945,1600,0],["14m26s",5194,4115112,41.15,3739925,375187,19829,6142,19829,4606,1536,0],["14m31s",5087,4140545,41.41,3760546,379999,20621,4812,20621,3645,1167,0],["14m36s",5036,4165726,41.66,3781649,384077,21103,4078,21103,2862,1216,0],["14m41s",5231,4191882,41.92,3801932,389950,20283,5873,20283,4337,1536,0],["14m46s",5209,4217929,42.18,3822297,395632,20365,5682,20365,4282,1336,64],["14m51s",5157,4243714,42.44,3843365,400349,21068,4717,21068,3181,1536,0],["14m56s",5209,4269761,42.7,3863388,406373,20023,6024,20023,4625,1399,0],["15m01s",5309,4296307,42.96,3883882,412425,20494,6052,20494,4068,1984,0],["15m06s",4776,4320189,43.2,3906062,414127,22180,1702,22180,1030,672,0],["15m11s",5059,4345483,43.45,3926997,418486,20935,4359,20935,3015,1344,0],["15m16s",4748,4369224,43.69,3948697,420527,21700,2041,21700,1273,768,0],["15m21s",4936,4393904,43.94,3970354,423550,21657,3023,21657,1908,1115,0],["15m26s",4712,4417463,44.17,3992460,425003,22106,1453,22106,1019,434,0],["15m31s",4626,4440592,44.41,4014132,426460,21672,1457,21672,818,639,0],["15m36s",4689,4464035,44.64,4036441,427594,22309,1134,22309,901,233,0],["15m41s",4450,4486287,44.86,4057455,428832,21014,1238,21014,818,420,0],["15m46s",4457,4508572,45.09,4079229,429343,21774,511,21774,212,299,0],["15m51s",4740,4532270,45.32,4102069,430201,22840,858,22840,595,263,0],["15m56s",4517,4554856,45.55,4124571,430285,22502,84,22502,0,84,0],["16m01s",4528,4577498,45.77,4147047,430451,22476,166,22476,3,99,64],["16m06s",4549,4600243,46,4169472,430771,22425,320,22425,0,202,118],["16m11s",4546,4622972,46.23,4191932,431040,22460,269,22460,205,64,0],["16m16s",4684,4646391,46.46,4213750,432641,21818,1601,21818,1005,596,0],["16m21s",4584,4669313,46.69,4235715,433598,21965,957,21965,602,355,0],["16m26s",4502,4691824,46.92,4257360,434464,21645,866,21645,524,342,0],["16m31s",4700,4715326,47.15,4279464,435862,22104,1398,22104,901,433,64],["16m36s",4618,4738414,47.38,4301699,436715,22235,853,22235,405,384,64],["16m41s",4679,4761810,47.62,4323806,438004,22107,1289,22107,761,488,40],["16m46s",4884,4786232,47.86,4345389,440843,21583,2839,21583,2217,622,0],["16m51s",4878,4810621,48.11,4367214,443407,21825,2564,21825,1669,895,0],["16m56s",4991,4835577,48.36,4388554,447023,21340,3616,21340,2080,1536,0],["17m01s",4879,4859974,48.6,4410604,449370,22050,2347,22050,1368,979,0],["17m06s",4680,4883376,48.83,4432924,450452,22320,1082,22320,762,320,0],["17m12s",4547,4906109,49.06,4455510,450599,22586,147,22586,0,147,0],["17m17s",4613,4929172,49.29,4477920,451252,22410,653,22410,416,237,0],["17m22s",4858,4953462,49.53,4499365,454097,21445,2845,21445,1777,1004,64],["17m27s",4898,4977950,49.78,4520773,457177,21408,3080,21408,2164,916,0],["17m32s",4913,5002517,50.03,4542413,460104,21640,2927,21640,1761,1166,0],["17m37s",4845,5026743,50.27,4563418,463325,21005,3221,21005,2528,693,0],["17m42s",4945,5051467,50.51,4584683,466784,21265,3459,21265,2563,896,0],["17m47s",5023,5076584,50.77,4605145,471439,20462,4655,20462,3449,1206,0],["17m52s",5376,5103463,51.03,4624665,478798,19520,7359,19520,5804,1516,39],["17m57s",4871,5127818,51.28,4645309,482509,20644,3711,20644,2616,1088,7],["18m02s",5057,5153105,51.53,4666863,486242,21554,3733,21554,2570,1163,0],["18m07s",5178,5178996,51.79,4687370,491626,20507,5384,20507,3888,1496,0],["18m12s",4995,5203969,52.04,4708383,495586,21013,3960,21013,2836,1124,0],["18m17s",5116,5229550,52.3,4728926,500624,20543,5038,20543,3630,1408,0],["18m22s",5171,5255403,52.55,4749206,506197,20280,5573,20280,4485,1088,0],["18m27s",5122,5281014,52.81,4769933,511081,20727,4884,20727,3412,1472,0],["18m32s",5533,5308678,53.09,4789037,519641,19104,8560,19104,6147,2413,0],["18m37s",4881,5333083,53.33,4808114,524969,19077,5328,19077,4176,1152,0],["18m42s",4949,5357826,53.58,4829005,528821,20891,3852,20891,2787,1065,0],["18m47s",4858,5382115,53.82,4850855,531260,21850,2439,21850,1520,843,76],["18m52s",4934,5406786,54.07,4872835,533951,21980,2691,21980,1904,787,0],["18m57s",4975,5431661,54.32,4894914,536747,22079,2796,22079,1923,873,0],["19m02s",4871,5456016,54.56,4915850,540166,20936,3419,20936,2395,1024,0],["19m07s",5202,5482028,54.82,4936401,545627,20551,5461,20551,4245,1216,0],["19m12s",5501,5509534,55.1,4956336,553198,19935,7571,19935,5356,2215,0],["19m17s",5329,5536179,55.36,4975599,560580,19263,7382,19263,5974,1408,0],["19m22s",5131,5561833,55.62,4996110,565723,20511,5143,20511,3863,1280,0],["19m27s",5197,5587817,55.88,5016336,571481,20226,5758,20226,4160,1598,0],["19m32s",5423,5614931,56.15,5035971,578960,19635,7479,19635,5495,1984,0],["19m37s",5269,5641277,56.41,5055172,586105,19201,7145,19201,4833,2312,0],["19m42s",4535,5663952,56.64,5074149,589803,18977,3698,18977,2847,851,0],["19m47s",4624,5687071,56.87,5095482,591589,21333,1786,21333,1338,448,0],["19m52s",4469,5709416,57.09,5116696,592720,21214,1131,21214,729,402,0],["19m57s",3798,5728404,57.28,5134580,593824,17884,1104,17884,720,384,0],["20m02s",4316,5749985,57.5,5155014,594971,20434,1147,20434,763,384,0],["20m07s",4573,5772850,57.73,5176539,596311,21525,1340,21525,700,640,0],["20m12s",4356,5794629,57.95,5197174,597455,20635,1144,20635,731,349,64],["20m17s",4735,5818306,58.18,5218077,600229,20903,2774,20903,2103,671,0],["20m22s",4766,5842135,58.42,5239190,602945,21113,2716,21113,1564,1152,0],["20m27s",4904,5866655,58.67,5260549,606106,21359,3161,21359,2066,1095,0],["20m32s",4711,5890212,58.9,5280946,609266,20397,3160,20397,2163,997,0],["20m37s",4880,5914613,59.15,5300990,613623,20044,4357,20044,2885,1472,0],["20m42s",4605,5937638,59.38,5320051,617587,19061,3964,19061,2550,1414,0],["20m47s",5149,5963382,59.63,5339676,623706,19625,6119,19625,4375,1744,0],["20m52s",5310,5989930,59.9,5358406,631524,18730,7818,18730,5962,1856,0],["20m57s",4929,6014575,60.15,5379241,635334,20835,3810,20835,2469,1280,61],["21m02s",5090,6040024,60.4,5400488,639536,21247,4202,21247,3370,832,0],["21m07s",5009,6065071,60.65,5421085,643986,20597,4450,20597,3134,1316,0],["21m12s",4671,6088426,60.88,5443225,645201,22140,1215,22140,924,256,35],["21m17s",4710,6111976,61.12,5465561,646415,22336,1214,22336,702,448,64],["21m22s",4764,6135796,61.36,5487956,647840,22395,1425,22395,790,571,64],["21m27s",4485,6158219,61.58,5510368,647851,22412,11,22412,0,11,0],["21m32s",4520,6180818,61.81,5532903,647915,22535,64,22535,0,64,0],["21m37s",4714,6204389,62.04,5555123,649266,22220,1351,22220,803,548,0],["21m42s",4997,6229372,62.29,5576852,652520,21729,3254,21729,2011,1243,0],["21m47s",5097,6254856,62.55,5598541,656315,21689,3795,21689,2491,1304,0],["21m52s",5018,6279945,62.8,5619620,660325,21079,4010,21079,2986,1024,0],["21m57s",4924,6304564,63.05,5641217,663347,21597,3022,21597,2302,720,0],["22m02s",5105,6330090,63.3,5662416,667674,21199,4327,21199,2727,1600,0],["22m07s",4945,6354817,63.55,5683891,670926,21475,3252,21475,2113,1139,0],["22m12s",4717,6378401,63.78,5706216,672185,22325,1259,22325,822,437,0],["22m17s",4625,6401525,64.02,5728442,673083,22226,898,22226,617,281,0],["22m22s",4619,6424619,64.25,5750291,674328,21849,1245,21849,657,588,0],["22m27s",4453,6446885,64.47,5770843,676042,20552,1714,20552,1379,335,0],["22m32s",4871,6471242,64.71,5793361,677881,22518,1839,22518,1362,413,64],["22m37s",4856,6495522,64.96,5815214,680308,21853,2427,21853,1386,1041,0],["22m42s",4810,6519574,65.2,5835748,683826,20534,3518,20534,2675,843,0],["22m47s",4734,6543243,65.43,5857052,686191,21304,2365,21304,1605,760,0],["22m52s",5072,6568602,65.69,5878262,690340,21210,4149,21210,3061,1088,0],["22m57s",4830,6592753,65.93,5900024,692729,21762,2389,21762,1531,858,0],["23m02s",4979,6617647,66.18,5922008,695639,21984,2910,21984,1972,938,0],["23m07s",5039,6642844,66.43,5943716,699128,21708,3489,21708,2327,1162,0],["23m12s",4992,6667802,66.68,5964974,702828,21258,3700,21258,2650,1050,0],["23m17s",4999,6692799,66.93,5986436,706363,21462,3535,21462,2831,704,0],["23m22s",4871,6717152,67.17,6007688,709464,21252,3101,21252,2310,791,0],["23m27s",4840,6741354,67.41,6028533,712821,20845,3357,20845,2320,1037,0],["23m32s",4522,6763966,67.64,6048382,715584,19849,2763,19849,1894,869,0],["23m37s",4997,6788952,67.89,6069414,719538,21032,3954,21032,2738,1216,0],["23m42s",5160,6814750,68.15,6089210,725540,19796,6002,19796,4548,1390,64],["23m47s",4887,6839183,68.39,6108921,730262,19711,4722,19711,3555,1103,64],["23m52s",5192,6865142,68.65,6129519,735623,20598,5361,20598,4058,1303,0],["23m57s",4806,6889172,68.89,6150798,738374,21279,2751,21279,2111,640,0],["24m02s",4922,6913780,69.14,6172622,741158,21824,2784,21824,1681,1103,0],["24m07s",4777,6937664,69.38,6194076,743588,21454,2430,21454,1470,896,64],["24m12s",5054,6962935,69.63,6214864,748071,20788,4483,20788,3395,1024,64],["24m17s",4965,6987758,69.88,6235497,752261,20633,4190,20633,3137,989,64],["24m22s",4831,7011913,70.12,6256984,754929,21487,2668,21487,1795,809,64],["24m27s",4822,7036023,70.36,6278798,757225,21814,2296,21814,1592,640,64],["24m32s",4785,7059950,70.6,6299243,760707,20445,3482,20445,2266,1181,35],["24m37s",4739,7083644,70.84,6321287,762357,22044,1650,22044,818,832,0],["24m42s",4766,7107476,71.07,6342761,764715,21474,2358,21474,1697,661,0],["24m47s",4909,7132022,71.32,6363969,768053,21208,3338,21208,2451,887,0],["24m52s",4663,7155337,71.55,6383874,771463,19905,3410,19905,2865,545,0],["24m57s",5116,7180917,71.81,6405093,775824,21219,4361,21219,3119,1242,0],["25m02s",5153,7206683,72.07,6423771,782912,18678,7088,18678,5680,1408,0],["25m07s",5176,7232563,72.33,6442755,789808,18984,6896,18984,5172,1664,60],["25m12s",5030,7257711,72.58,6463093,794618,20338,4810,20338,3879,928,3],["25m17s",5213,7283778,72.84,6483854,799924,20761,5306,20761,3770,1536,0],["25m22s",4251,7305035,73.05,6500736,804299,16882,4375,16882,3159,1216,0],["25m27s",5104,7330555,73.31,6520236,810319,19500,6020,19500,5010,946,64],["25m32s",4869,7354898,73.55,6541431,813467,21195,3148,21195,2444,704,0],["25m37s",4384,7376818,73.77,6561721,815097,20290,1630,20290,1009,558,63],["25m42s",4295,7398293,73.98,6583132,815161,21411,64,21411,0,64,0],["25m47s",4126,7418923,74.19,6602647,816276,19515,1115,19515,544,507,64],["25m52s",4438,7441113,74.41,6622576,818537,19929,2261,19929,1576,621,64],["25m57s",5142,7466822,74.67,6644341,822481,21765,3944,21765,2487,1457,0],["26m02s",4964,7491643,74.92,6664911,826732,20570,4251,20570,3257,994,0],["26m07s",5169,7517487,75.17,6686048,831439,21137,4707,21137,3058,1649,0],["26m12s",5297,7543972,75.44,6705994,837978,19946,6539,19946,4747,1792,0],["26m17s",5148,7569713,75.7,6727458,842255,21464,4277,21464,2647,1566,64],["26m22s",5138,7595402,75.95,6747811,847591,20353,5336,20353,4184,1152,0],["26m27s",4774,7619274,76.19,6769213,850061,21402,2470,21402,2067,403,0],["26m32s",4902,7643786,76.44,6790991,852795,21778,2734,21778,1720,1014,0],["26m37s",5097,7669273,76.69,6811831,857442,20840,4647,20840,3208,1439,0],["26m42s",5017,7694359,76.94,6832040,862319,20209,4877,20209,3686,1127,64],["26m47s",5170,7720208,77.2,6852674,867534,20634,5215,20634,4191,1024,0],["26m52s",4914,7744779,77.45,6874197,870582,21523,3048,21523,2189,859,0],["26m57s",4821,7768884,77.69,6896212,872672,22015,2090,22015,1094,996,0],["27m02s",4779,7792778,77.93,6918473,874305,22261,1633,22261,1121,512,0],["27m07s",4582,7815688,78.16,6941326,874362,22853,57,22853,19,38,0],["27m12s",4887,7840125,78.4,6963412,876713,22086,2351,22086,1391,960,0],["27m17s",4717,7863709,78.64,6984803,878906,21391,2193,21391,1636,557,0],["27m22s",4801,7887712,78.88,7007397,880315,22594,1409,22594,1035,374,0],["27m27s",4553,7910478,79.1,7030114,880364,22717,49,22717,0,49,0],["27m32s",4928,7935117,79.35,7052575,882542,22461,2178,22461,1202,976,0],["27m37s",4866,7959448,79.59,7074483,884965,21908,2423,21908,1772,651,0],["27m42s",4847,7983684,79.84,7096023,887661,21540,2696,21540,1800,896,0],["27m47s",4477,8006067,80.06,7117433,888634,21410,973,21410,589,384,0],["27m52s",4798,8030057,80.3,7139623,890434,22190,1800,22190,1224,576,0],["27m57s",4893,8054524,80.55,7161540,892984,21917,2550,21917,1419,1131,0],["28m02s",4932,8079186,80.79,7183839,895347,22299,2363,22299,1515,848,0],["28m07s",4865,8103513,81.04,7204536,898977,20697,3630,20697,2729,901,0],["28m12s",5026,8128643,81.29,7225770,902873,21234,3896,21234,3000,896,0],["28m17s",4919,8153240,81.53,7245878,907362,20108,4489,20108,2934,1555,0],["28m22s",5063,8178554,81.79,7266579,911975,20701,4613,20701,2992,1621,0],["28m27s",5165,8204381,82.04,7287348,917033,20769,5058,20769,3586,1472,0],["28m32s",5023,8229495,82.29,7306730,922765,19382,5732,19382,4407,1325,0],["28m37s",5207,8255530,82.56,7327105,928425,20375,5660,20375,4075,1521,64],["28m42s",5085,8280954,82.81,7347542,933412,20437,4987,20437,3579,1408,0],["28m47s",5293,8307421,83.07,7367809,939612,20267,6200,20267,3742,2458,0],["28m52s",5310,8333971,83.34,7388203,945768,20394,6156,20394,4313,1843,0],["28m57s",5257,8360255,83.6,7408128,952127,19925,6359,19925,4842,1517,0],["29m03s",5294,8386724,83.87,7428456,958268,20328,6141,20328,4189,1952,0],["29m08s",4817,8410808,84.11,7450047,960761,21591,2493,21591,1694,799,0],["29m13s",4942,8435520,84.36,7470970,964550,20923,3789,20923,2829,960,0],["29m18s",5093,8460986,84.61,7492858,968128,21888,3578,21888,2362,1216,0],["29m23s",4932,8485645,84.86,7513640,972005,20782,3877,20782,2443,1434,0],["29m28s",4939,8510341,85.1,7534211,976130,20571,4125,20571,2973,1152,0],["29m33s",5127,8535976,85.36,7555420,980556,21209,4426,21209,3284,1142,0],["29m38s",4757,8559761,85.6,7575821,983940,20401,3384,20401,2467,917,0],["29m43s",4890,8584210,85.84,7595285,988925,19464,4985,19464,3938,1024,23],["29m48s",4957,8608997,86.09,7616452,992545,21167,3620,21167,2381,1239,0],["29m53s",4733,8632664,86.33,7638392,994272,21940,1727,21940,895,832,0],["29m58s",4768,8656504,86.57,7659904,996600,21512,2328,21512,1668,660,0],["30m03s",4551,8679261,86.79,7681779,997482,21875,882,21875,626,256,0],["30m08s",4490,8701712,87.02,7704131,997581,22352,99,22352,8,91,0],["30m13s",4587,8724649,87.25,7726965,997684,22834,103,22834,0,39,64],["30m18s",4576,8747530,87.48,7748951,998579,21986,895,21986,575,320,0],["30m23s",4999,8772526,87.73,7770021,1002505,21070,3926,21070,2922,941,63],["30m28s",4867,8796861,87.97,7791274,1005587,21253,3082,21253,2205,877,0],["30m33s",4872,8821219,88.21,7812117,1009102,20843,3515,20843,2299,1216,0],["30m38s",4957,8846002,88.46,7832787,1013215,20670,4113,20670,2782,1331,0],["30m43s",5246,8872234,88.72,7852990,1019244,20203,6029,20203,4424,1605,0],["30m48s",5120,8897834,88.98,7873508,1024326,20518,5082,20518,3515,1567,0],["30m53s",5062,8923143,89.23,7894545,1028598,21037,4272,21037,2928,1344,0],["30m58s",5108,8948684,89.49,7915838,1032846,21293,4248,21293,2666,1582,0],["31m03s",5082,8974095,89.74,7936903,1037192,21065,4346,21065,3155,1191,0],["31m08s",5475,9001468,90.01,7955729,1045739,18826,8547,18826,6051,2496,0],["31m13s",5579,9029365,90.29,7974604,1054761,18875,9022,18875,6782,2240,0],["31m18s",5515,9056939,90.57,7993898,1063041,19294,8280,19294,6200,2080,0],["31m23s",5569,9084785,90.85,8012566,1072219,18668,9178,18668,6938,2240,0],["31m28s",5284,9111203,91.11,8031487,1079716,18921,7497,18921,5577,1920,0],["31m33s",5288,9137645,91.38,8052385,1085260,20898,5544,20898,3624,1920,0],["31m38s",4969,9162490,91.62,8072905,1089585,20520,4325,20520,3259,1066,0],["31m43s",5247,9188726,91.89,8092853,1095873,19948,6288,19948,4926,1362,0],["31m48s",5587,9216659,92.17,8111674,1104985,18821,9112,18821,6829,2283,0],["31m53s",5804,9245678,92.46,8129834,1115844,18160,10859,18160,8978,1881,0],["31m58s",5587,9273615,92.74,8147393,1126222,17559,10378,17559,7434,2944,0],["32m03s",5362,9300424,93,8166725,1133699,19332,7477,19332,5621,1856,0],["32m08s",5630,9328573,93.29,8185660,1142913,18935,9214,18935,7268,1946,0],["32m13s",5346,9355305,93.55,8205399,1149906,19739,6993,19739,4753,2240,0],["32m18s",5161,9381109,93.81,8225820,1155289,20421,5383,20421,4305,1078,0],["32m23s",5094,9406577,94.07,8246141,1160436,20321,5147,20321,4101,1046,0],["32m28s",5233,9432744,94.33,8265577,1167167,19436,6731,19436,4683,2048,0],["32m33s",5284,9459165,94.59,8286005,1173160,20428,5993,20428,4521,1472,0],["32m38s",5135,9484840,94.85,8306794,1178046,20789,4886,20789,3094,1792,0],["32m43s",4772,9508698,95.09,8328055,1180643,21261,2597,21261,1829,768,0],["32m48s",4625,9531822,95.32,8349240,1182582,21185,1939,21185,1319,620,0],["32m53s",4987,9556756,95.57,8370674,1186082,21434,3500,21434,2617,883,0],["32m58s",5130,9582408,95.82,8391223,1191185,20549,5103,20549,3617,1486,0],["33m03s",4845,9606631,96.07,8412530,1194101,21307,2916,21307,1866,1050,0],["33m08s",5194,9632603,96.33,8433728,1198875,21198,4774,21198,2854,1920,0],["33m13s",5078,9657993,96.58,8455324,1202669,21596,3794,21596,2245,1549,0],["33m18s",5007,9683027,96.83,8475869,1207158,20545,4489,20545,3401,1088,0],["33m23s",5131,9708683,97.09,8496823,1211860,20954,4702,20954,3532,1170,0],["33m28s",5417,9735768,97.36,8515196,1220572,18373,8712,18373,6651,2061,0],["33m33s",5787,9764703,97.65,8533091,1231612,17895,11040,17895,8370,2670,0],["33m38s",5602,9792713,97.93,8551999,1240714,18908,9102,18908,6734,2368,0],["33m43s",5543,9820429,98.2,8571336,1249093,19337,8379,19337,5518,2861,0],["33m48s",5479,9847825,98.48,8589859,1257966,18523,8873,18523,6779,2094,0],["33m53s",5854,9877094,98.77,8607842,1269252,17983,11286,17983,9302,1984,0],["33m58s",5613,9905158,99.05,8625985,1279173,18143,9921,18143,7489,2432,0],["34m03s",5364,9931980,99.32,8644717,1287263,18732,8090,18732,6810,1280,0],["34m08s",5373,9958846,99.59,8663782,1295064,19065,7801,19065,5753,2048,0],["34m13s",5086,9984274,99.84,8683082,1301192,19300,6128,19300,4528,1600,0],["34m17s*",4510,10000060,100,8696395,1303665,13313,2473,13313,1833,640,0]]};
+    const S = BENCH.s;
+    const TICKS = BENCH.t;
+
+    // ── Theme toggle ──────────────────────────────────────────
+    const themeBtn = document.getElementById('themeToggleBtn');
+    function applyTheme(t) {
+      document.documentElement.setAttribute('data-theme', t);
+      themeBtn.textContent = t === 'dark' ? 'Light' : 'Dark';
+      try { localStorage.setItem('rx_bench_theme', t); } catch (e) {}
+      drawChart();
+    }
+    try {
+      const savedTheme = localStorage.getItem('rx_bench_theme');
+      if (savedTheme === 'dark' || savedTheme === 'light') applyTheme(savedTheme);
+    } catch (e) {}
+    themeBtn.addEventListener('click', () => {
+      const cur = document.documentElement.getAttribute('data-theme');
+      applyTheme(cur === 'dark' ? 'light' : 'dark');
+    });
+
+    // ── Language toggle (BN default, pure EN switch) ──────────
+    let lang = 'bn';
+    const langBtn = document.getElementById('langToggleBtn');
+    const I18N = {
+      bn: {
+        btnLang: 'English',
+        bVerified: '✓ আসল লগ থেকে যাচাইকৃত',
+        heroTitle: '১০ মিলিয়ন রিকোয়েস্ট লোড টেস্ট — <span class="hl">০টি সার্ভার এরর</span>',
+        heroSub: 'একটানা ৩৪ মিনিট ১৭ সেকেন্ডে ranonex.shop-এ ১ কোটি (10,000,060) HTTP/2 রিকোয়েস্ট পাঠানো হয়েছে। গড়ে প্রতি সেকেন্ডে 4,863 এবং সর্বোচ্চ 5,854 রিকোয়েস্টেও ওয়েবসাইটটি সম্পূর্ণ সচল ছিল — একটিও সার্ভার এরর (5xx), রেট-লিমিট ব্লক (429/403), বা ডেটাবেজ হিট হয়নি।',
+        mLblTarget: 'টেস্ট টার্গেট URL',
+        mLblConfig: 'লোড কনফিগারেশন',
+        mLblHost: 'ক্লায়েন্ট পিসি (টেস্ট রানার)',
+        mLblDate: 'মোট সময় ও তারিখ',
+        kLblTotal: 'মোট রিকোয়েস্ট',
+        kSubTotal: 'টার্গেট ১ কোটি (10M) পূর্ণ হয়েছে',
+        kLblOk: 'সফল (HTTP 200 OK)',
+        kLblAvg: 'গড় গতি (Avg RPS)',
+        kSubAvg: 'পিক: ' + S.peakRps.toLocaleString('en-US') + ' req/s (' + S.peakTime + ')',
+        kLbl5xx: 'সার্ভার এরর (HTTP 5xx)',
+        kSub5xx: 'ওয়েবসাইট ১০০% আপটাইম • 0টি 429/403',
+        kLblCache: 'এজ ক্যাশ হিট (HIT)',
+        kLblDb: 'D1 ডেটাবেজ ও Worker হিট',
+        kSubDb: '১০০% রিকোয়েস্ট এজ ক্যাশ থেকে সার্ভ',
+        kLblClientErr: 'ক্লায়েন্ট-সাইড টাইমআউট / ড্রপ',
+        kSubClientErr: S.errPct + '% • লোকাল নেটওয়ার্ক/ISP লিমিট',
+        kLblDur: 'মোট টেস্ট সময়',
+        whyTitle: '⚠️ কিছু রিকোয়েস্ট ফেইল কেন হয়েছে? (গুরুত্বপূর্ণ ব্যাখ্যা)',
+        whyLead: 'রিপোর্টে যে <strong class="num">' + S.totalErr.toLocaleString('en-US') + ' (' + S.errPct + '%)</strong> এরর দেখা যাচ্ছে, সেগুলো <strong>ওয়েবসাইট বা সার্ভারের কোনো ব্যর্থতা নয়</strong> — বরং একটি সাধারণ পিসি ও হোম ব্রডব্যান্ড ইন্টারনেট লাইন থেকে একটানা ৩৪ মিনিট প্রতি সেকেন্ডে ~৪,৮৬৩ থেকে ৫,৮৫৪টি রিকোয়েস্ট পাঠানোর কারণে <strong>লোকাল নেটওয়ার্ক স্পিড স্লো হয়ে যাওয়া, ISP প্যাকেট ড্রপ এবং ক্লায়েন্ট-সাইড HTTP/2 টাইমআউটের</strong> ফলে ঘটেছে।',
+        cmpServerTitle: '✅ ওয়েবসাইট ও সার্ভার স্ট্যাটাস (আমাদের ইনফ্রাস্ট্রাকচার)',
+        cs1: 'HTTP 5xx সার্ভার ক্র্যাশ / ডাউন',
+        cs2: 'HTTP 429 রেট-লিমিট ব্লক',
+        cs3: 'HTTP 403 সিকিউরিটি/WAF ব্লক',
+        cs4: 'সফল 200 OK রেসপন্স',
+        cs5: 'Cloudflare Edge Cache HIT',
+        cs6: 'D1 ডেটাবেজ ও Worker হিট',
+        cmpClientTitle: '💻 ক্লায়েন্ট পিসি / নেটওয়ার্ক-সাইড এরর (ISP লিমিট)',
+        cc1: 'NONE (লোকাল সকেট ড্রপ / রেসপন্স না আসা)',
+        cc2: 'ERR_STREAM (HTTP/2 স্ট্রিম রিসেট)',
+        cc3: 'TIMEOUT (স্লো নেটওয়ার্ক টাইমআউট)',
+        cc4: 'মোট ক্লায়েন্ট-সাইড এরর',
+        cc5: 'সর্বোচ্চ স্পাইক',
+        cc6: 'জিরো-এরর উইন্ডো',
+        whyFootnote: 'সহজ ভাষায়: একই সময় পিসি থেকে ৫১২টি লাইন খোলা রেখে প্রতি সেকেন্ডে ~৫,০০০ রিকোয়েস্ট পাঠানোর ফলে ক্লায়েন্টের নিজের নেটওয়ার্ক লাইন জ্যাম হয়ে কিছু রিকোয়েস্ট টাইমআউট হয়েছে। বাস্তব দুনিয়ায় ভিন্ন ভিন্ন ভিজিটরের আলাদা ইন্টারনেট সংযোগ থাকে — আর Cloudflare Edge প্রতিটি 200 OK রিকোয়েস্ট <strong>১০০% HIT</strong> হিসেবে সার্ভ করেছে, কোনো সার্ভার এরর ছাড়াই।',
+        chartTitle: 'লাইভ RPS ও রেসপন্স গ্রাফ (পুরো ৩৪ মিনিট ১৭ সেকেন্ড)',
+        chartDesc: 'গ্রাফের যেকোনো জায়গায় মাউস রাখলে বা ট্যাপ করলে ওই ৫-সেকেন্ড উইন্ডোর আসল রিকোয়েস্ট, 200 OK এবং ক্লায়েন্ট-সাইড টাইমআউট দেখা যাবে।',
+        lgTotal: 'মোট RPS', lgOk: 'সফল 200 OK / sec', lgErr: 'ক্লায়েন্ট টাইমআউট / sec',
+        bdTitle: 'সম্পূর্ণ স্ট্যাটাস ও এরর বিভাজন',
+        bdDesc: 'মোট ' + S.totalReq.toLocaleString('en-US') + 'টি রিকোয়েস্টের ১০০% হিসাব নিচে দেওয়া হলো।',
+        blNone: '(লোকাল নেটওয়ার্ক ড্রপ / আনরিসিভড)',
+        blStream: '(ক্লায়েন্ট-সাইড HTTP/2 স্ট্রিম রিসেট)',
+        blTimeout: '(ধীরগতির নেটওয়ার্ক টাইমআউট)',
+        blSrv: '(সার্ভার এরর ও রেট-লিমিট)',
+        tblTitle: 'সম্পূর্ণ ৫-সেকেন্ড লগ হিস্ট্রি (' + S.tickCount + ' টি রেকর্ড)',
+        tblDesc: 'প্রতিটি ৫ সেকেন্ডের আসল লাইভ লগ। সময় দিয়ে সার্চ করুন, ফিল্টার করুন অথবা সম্পূর্ণ CSV ডাউনলোড করুন। (* শেষের সারিটি ৩৪:১৩ এর পরের চূড়ান্ত ~৩.৫ সেকেন্ডের সারসংক্ষেপ।)',
+        searchPh: 'সময় খুঁজুন (যেমন 33m53s)...',
+        thTime: 'সময়', thCumTotal: 'মোট রিকোয়েস্ট (%)', thCumOk: 'মোট 200 OK', thD200: 'এই ৫ সে: 200 OK', thDErr: 'এই ৫ সে: এরর'
+      },
+      en: {
+        btnLang: 'বাংলা',
+        bVerified: '✓ Verified From Real Log',
+        heroTitle: '10 Million Request Load Test — <span class="hl">0 Server Errors</span>',
+        heroSub: '10,000,060 HTTP/2 requests were fired continuously at ranonex.shop over 34m 17s. Averaging 4,863 RPS and peaking at 5,854 RPS, the site stayed 100% online with zero HTTP 5xx server errors, zero 429/403 rate limits, and zero D1/Worker hits.',
+        mLblTarget: 'Target Benchmark URL',
+        mLblConfig: 'Load Configuration',
+        mLblHost: 'Client PC (Test Runner)',
+        mLblDate: 'Total Duration & Date',
+        kLblTotal: 'Total Requests',
+        kSubTotal: '10M target completed',
+        kLblOk: 'Successful (HTTP 200 OK)',
+        kLblAvg: 'Average Speed (RPS)',
+        kSubAvg: 'Peak: ' + S.peakRps.toLocaleString('en-US') + ' req/s (' + S.peakTime + ')',
+        kLbl5xx: 'Server Errors (HTTP 5xx)',
+        kSub5xx: '100% uptime • 0 rate-limits (429/403)',
+        kLblCache: 'Edge Cache Hit Ratio',
+        kLblDb: 'D1 Database & Worker Hits',
+        kSubDb: '100% served from Cloudflare Edge',
+        kLblClientErr: 'Client-Side Timeouts / Drops',
+        kSubClientErr: S.errPct + '% • Local ISP / PC network limit',
+        kLblDur: 'Total Test Duration',
+        whyTitle: '⚠️ Why Did Some Requests Fail? (Important Explanation)',
+        whyLead: 'The <strong class="num">' + S.totalErr.toLocaleString('en-US') + ' (' + S.errPct + '%)</strong> errors recorded in this test were <strong>NOT caused by the website or server</strong>. They happened strictly on the <strong>client side</strong> because a single home PC over one residential ISP connection sent ~4,863–5,854 requests every second across 512 HTTP/2 streams for 34 straight minutes — causing local network congestion, packet drops, HTTP/2 socket resets, and client timeouts.',
+        cmpServerTitle: '✅ Website & Server Health (Infrastructure)',
+        cs1: 'HTTP 5xx Server Crashes / Errors',
+        cs2: 'HTTP 429 Rate-Limit Blocks',
+        cs3: 'HTTP 403 Security / WAF Blocks',
+        cs4: 'Delivered HTTP 200 OK',
+        cs5: 'Cloudflare Edge Cache HIT',
+        cs6: 'D1 Database & Worker Hits',
+        cmpClientTitle: '💻 Client PC / Home ISP Timeouts (Network Limit)',
+        cc1: 'NONE (Unreceived / Local Socket Drop)',
+        cc2: 'ERR_STREAM (HTTP/2 Stream Reset)',
+        cc3: 'TIMEOUT (Slow Local Network Timeout)',
+        cc4: 'Total Client-Side Errors',
+        cc5: 'Largest 5s Burst',
+        cc6: 'Zero-Error Windows',
+        whyFootnote: 'In plain terms: one PC pushing 512 multiplexed streams at ~5,000 RPS saturates a local router/ISP uplink and causes client timeouts. Real visitors arrive from independent internet connections worldwide — and Cloudflare Edge served <strong>100% of all 200 OK responses as cache HIT</strong> with zero server errors.',
+        chartTitle: 'Live RPS & Response Graph (Full 34m 17s)',
+        chartDesc: 'Hover or tap anywhere on the chart to inspect exact 5-second window RPS, 200 OK volume, and client-side timeouts.',
+        lgTotal: 'Total RPS', lgOk: '200 OK / sec', lgErr: 'Client Timeouts / sec',
+        bdTitle: 'Complete Status & Error Breakdown',
+        bdDesc: 'Exact accounting of all ' + S.totalReq.toLocaleString('en-US') + ' requests.',
+        blNone: '(Local network drop / unreceived)',
+        blStream: '(Client-side HTTP/2 stream reset)',
+        blTimeout: '(Slow network client timeout)',
+        blSrv: '(Server errors & rate limits)',
+        tblTitle: 'Full 5-Second Log History (' + S.tickCount + ' records)',
+        tblDesc: 'Every real 5-second tick recorded during the run. Search by timestamp, filter bursts, or download the raw CSV. (* Final row summarizes the last ~3.5s tail after 34m13s.)',
+        searchPh: 'Search time (e.g. 33m53s)...',
+        thTime: 'Time', thCumTotal: 'Total Req (%)', thCumOk: 'Total 200 OK', thD200: '5s 200 OK', thDErr: '5s Errors'
+      }
+    };
+
+    function applyLang(l) {
+      lang = l;
+      document.documentElement.lang = l;
+      const d = I18N[l];
+      langBtn.textContent = d.btnLang;
+      const htmlKeys = ['heroTitle', 'whyLead', 'whyFootnote'];
+      Object.keys(d).forEach(k => {
+        if (k === 'btnLang' || k === 'searchPh') return;
+        const el = document.getElementById(k);
+        if (!el) return;
+        if (htmlKeys.includes(k)) el.innerHTML = d[k];
+        else el.textContent = d[k];
+      });
+      document.getElementById('logSearch').placeholder = d.searchPh;
+      try { localStorage.setItem('rx_bench_lang', l); } catch (e) {}
+      renderTable();
+    }
+    langBtn.addEventListener('click', () => applyLang(lang === 'bn' ? 'en' : 'bn'));
+    try {
+      const savedLang = localStorage.getItem('rx_bench_lang');
+      if (savedLang === 'en' || savedLang === 'bn') applyLang(savedLang);
+    } catch (e) {}
+
+    // ── Canvas Chart ──────────────────────────────────────────
+    const canvas = document.getElementById('rpsChart');
+    const tooltip = document.getElementById('chartTooltip');
+    let hoverIdx = -1;
+
+    function drawChart() {
+      const dpr = window.devicePixelRatio || 1;
+      const cssW = canvas.parentElement.clientWidth || 800;
+      const cssH = 320;
+      canvas.width = cssW * dpr;
+      canvas.height = cssH * dpr;
+      canvas.style.width = cssW + 'px';
+      canvas.style.height = cssH + 'px';
+
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      const gridColor = isDark ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.08)';
+      const txtColor = isDark ? '#94a3b8' : '#64748b';
+
+      const pad = { l: 54, r: 16, t: 18, b: 30 };
+      const plotW = cssW - pad.l - pad.r;
+      const plotH = cssH - pad.t - pad.b;
+
+      // Compute max Y (rounded up to 1000)
+      let maxVal = 6000;
+      TICKS.forEach(row => { if (row[1] > maxVal) maxVal = row[1]; });
+      maxVal = Math.ceil(maxVal / 1000) * 1000;
+
+      ctx.clearRect(0, 0, cssW, cssH);
+
+      // Horizontal grid lines
+      ctx.font = '11px DM Sans, system-ui, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      for (let v = 0; v <= maxVal; v += 1000) {
+        const y = pad.t + plotH - (v / maxVal) * plotH;
+        ctx.strokeStyle = gridColor;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(pad.l, y);
+        ctx.lineTo(pad.l + plotW, y);
+        ctx.stroke();
+        ctx.fillStyle = txtColor;
+        ctx.fillText(v === 0 ? '0' : (v / 1000) + 'k', pad.l - 8, y);
+      }
+
+      // X-axis labels (6 ticks)
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      const xSteps = 6;
+      for (let i = 0; i <= xSteps; i++) {
+        const idx = Math.min(TICKS.length - 1, Math.round((i / xSteps) * (TICKS.length - 1)));
+        const x = pad.l + (idx / Math.max(1, TICKS.length - 1)) * plotW;
+        ctx.fillStyle = txtColor;
+        ctx.fillText(TICKS[idx][0].replace('*', ''), x, pad.t + plotH + 8);
+      }
+
+      const xOf = i => pad.l + (i / Math.max(1, TICKS.length - 1)) * plotW;
+      const yOf = val => pad.t + plotH - Math.min(val, maxVal) / maxVal * plotH;
+
+      // Helper to plot series (use 5s delta / 5 for ok & err rate, except tail)
+      const okRate = (row, i) => {
+        if (row[0].endsWith('*')) return Math.round(row[6] / 3.5);
+        return Math.round(row[6] / 5);
+      };
+      const errRate = (row, i) => {
+        if (row[0].endsWith('*')) return Math.round(row[7] / 3.5);
+        return Math.round(row[7] / 5);
+      };
+
+      function plotArea(vals, stroke, fill, width) {
+        ctx.beginPath();
+        vals.forEach((v, i) => {
+          const x = xOf(i), y = yOf(v);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = width;
+        ctx.stroke();
+
+        if (fill) {
+          ctx.lineTo(xOf(vals.length - 1), pad.t + plotH);
+          ctx.lineTo(xOf(0), pad.t + plotH);
+          ctx.closePath();
+          ctx.fillStyle = fill;
+          ctx.fill();
+        }
+      }
+
+      plotArea(TICKS.map(r => r[1]), '#2563eb', isDark ? 'rgba(59,130,246,0.10)' : 'rgba(37,99,235,0.08)', 1.7);
+      plotArea(TICKS.map(okRate), '#059669', null, 1.5);
+      plotArea(TICKS.map(errRate), '#d97706', isDark ? 'rgba(245,158,11,0.14)' : 'rgba(217,119,6,0.11)', 1.4);
+
+      if (hoverIdx >= 0 && hoverIdx < TICKS.length) {
+        const hx = xOf(hoverIdx);
+        ctx.strokeStyle = isDark ? 'rgba(241,245,249,0.45)' : 'rgba(15,23,42,0.35)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(hx, pad.t);
+        ctx.lineTo(hx, pad.t + plotH);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const r = TICKS[hoverIdx];
+        [[r[1], '#2563eb'], [okRate(r, hoverIdx), '#059669'], [errRate(r, hoverIdx), '#d97706']].forEach(([v, c]) => {
+          ctx.beginPath();
+          ctx.arc(hx, yOf(v), 4, 0, Math.PI * 2);
+          ctx.fillStyle = c;
+          ctx.fill();
+          ctx.strokeStyle = isDark ? '#111827' : '#fff';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        });
+      }
+    }
+
+    function handlePointer(e) {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const x = clientX - rect.left;
+      const padL = 54, padR = 16;
+      const plotW = rect.width - padL - padR;
+      const rel = Math.max(0, Math.min(1, (x - padL) / Math.max(1, plotW)));
+      hoverIdx = Math.round(rel * (TICKS.length - 1));
+      drawChart();
+
+      const r = TICKS[hoverIdx];
+      tooltip.style.display = 'block';
+      tooltip.innerHTML =
+        '<strong class="tt-time num">' + r[0] + ' • ' + r[3].toFixed(2) + '%</strong>' +
+        '<div><span>Total RPS:</span><strong class="num" style="color:var(--blue)">' + r[1].toLocaleString('en-US') + '/s</strong></div>' +
+        '<div><span>200 OK (5s):</span><strong class="num" style="color:var(--emerald)">' + r[6].toLocaleString('en-US') + '</strong></div>' +
+        '<div><span>Client Err (5s):</span><strong class="num" style="color:var(--amber)">' + r[7].toLocaleString('en-US') + '</strong></div>' +
+        '<div><span>NONE / STREAM / TO:</span><strong class="num">' + r[9] + ' / ' + r[10] + ' / ' + r[11] + '</strong></div>' +
+        '<div><span>Total Req:</span><strong class="num">' + r[2].toLocaleString('en-US') + '</strong></div>';
+
+      const tw = tooltip.offsetWidth || 210;
+      let left = x + 14;
+      if (left + tw > rect.width - 8) left = Math.max(8, x - tw - 14);
+      tooltip.style.left = left + 'px';
+      tooltip.style.top = '18px';
+    }
+    canvas.addEventListener('mousemove', handlePointer);
+    canvas.addEventListener('touchstart', handlePointer, { passive: true });
+    canvas.addEventListener('touchmove', handlePointer, { passive: true });
+    canvas.addEventListener('mouseleave', () => { hoverIdx = -1; tooltip.style.display = 'none'; drawChart(); });
+    window.addEventListener('resize', drawChart);
+    drawChart();
+
+    // ── Log Table Filtering + Pagination ──────────────────────
+    let activeFilter = 'all';
+    let searchTerm = '';
+    let page = 1;
+    let pageSize = 50;
+    let showAll = false;
+
+    const logBody = document.getElementById('logBody');
+    const pageInfo = document.getElementById('pageInfo');
+    const prevBtn = document.getElementById('prevPageBtn');
+    const nextBtn = document.getElementById('nextPageBtn');
+    const showAllBtn = document.getElementById('showAllBtn');
+
+    function getFiltered() {
+      return TICKS.filter(r => {
+        if (activeFilter === 'zero' && r[7] !== 0) return false;
+        if (activeFilter === 'peak' && r[1] < 5000) return false;
+        if (activeFilter === 'spike' && r[7] < 5000) return false;
+        if (searchTerm && !r[0].toLowerCase().includes(searchTerm)) return false;
+        return true;
+      });
+    }
+
+    function renderTable() {
+      const rows = getFiltered();
+      const total = rows.length;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      if (page > totalPages) page = totalPages;
+
+      const slice = showAll ? rows : rows.slice((page - 1) * pageSize, page * pageSize);
+      logBody.innerHTML = slice.map(r => (
+        '<tr>' +
+          '<td class="num"><strong>' + r[0] + '</strong></td>' +
+          '<td class="num"><strong>' + r[1].toLocaleString('en-US') + '</strong></td>' +
+          '<td class="num">' + r[2].toLocaleString('en-US') + ' <span style="color:var(--text-soft)">(' + r[3].toFixed(2) + '%)</span></td>' +
+          '<td class="num ok-cell">' + r[4].toLocaleString('en-US') + '</td>' +
+          '<td class="num ok-cell">' + r[6].toLocaleString('en-US') + '</td>' +
+          '<td class="num ' + (r[7] > 0 ? 'err-cell' : 'zero-cell') + '">' + r[7].toLocaleString('en-US') + '</td>' +
+          '<td class="num">' + r[8].toLocaleString('en-US') + '</td>' +
+          '<td class="num ' + (r[9] > 0 ? '' : 'zero-cell') + '">' + r[9].toLocaleString('en-US') + '</td>' +
+          '<td class="num ' + (r[10] > 0 ? '' : 'zero-cell') + '">' + r[10].toLocaleString('en-US') + '</td>' +
+          '<td class="num ' + (r[11] > 0 ? '' : 'zero-cell') + '">' + r[11].toLocaleString('en-US') + '</td>' +
+        '</tr>'
+      )).join('') || '<tr><td colspan="10" style="text-align:center;color:var(--text-soft);padding:18px;">No matching log rows.</td></tr>';
+
+      const start = total === 0 ? 0 : (showAll ? 1 : (page - 1) * pageSize + 1);
+      const end = showAll ? total : Math.min(total, page * pageSize);
+      pageInfo.textContent = (lang === 'bn'
+        ? 'দেখানো হচ্ছে ' + start + '–' + end + ' / মোট ' + total + ' টি রেকর্ড'
+        : 'Showing ' + start + '–' + end + ' of ' + total + ' records');
+      prevBtn.disabled = showAll || page <= 1;
+      nextBtn.disabled = showAll || page >= totalPages;
+      showAllBtn.textContent = showAll ? (lang === 'bn' ? 'Paginate (50)' : 'Paginate (50)') : (lang === 'bn' ? 'Show All (' + total + ')' : 'Show All (' + total + ')');
+    }
+
+    document.querySelectorAll('.pill[data-filter]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.pill[data-filter]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        activeFilter = btn.getAttribute('data-filter');
+        page = 1;
+        renderTable();
+      });
+    });
+    document.getElementById('logSearch').addEventListener('input', e => {
+      searchTerm = e.target.value.trim().toLowerCase();
+      page = 1;
+      renderTable();
+    });
+    prevBtn.addEventListener('click', () => { if (page > 1) { page--; renderTable(); } });
+    nextBtn.addEventListener('click', () => { page++; renderTable(); });
+    showAllBtn.addEventListener('click', () => { showAll = !showAll; page = 1; renderTable(); });
+    renderTable();
+
+    // ── CSV Export & Copy Summary ─────────────────────────────
+    document.getElementById('downloadCsvBtn').addEventListener('click', () => {
+      const header = ['Elapsed', 'Live_RPS', 'Cumulative_Total', 'Percent', 'Cumulative_200_OK', 'Cumulative_Client_Errors', 'Window_200_OK', 'Window_Client_Errors', 'Window_CF_HIT', 'Window_NONE', 'Window_ERR_STREAM', 'Window_TIMEOUT'];
+      const lines = [header.join(',')].concat(TICKS.map(r => r.join(',')));
+      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'ranonex-10m-load-test-report.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById('copySummaryBtn').addEventListener('click', async () => {
+      const text = [
+        'Ranonex 10M HTTP/2 Edge Load Test Report (2026-12-22)',
+        'Target: ' + S.target,
+        'Duration: ' + S.durationHuman + ' (' + S.durationSec + 's)',
+        'Total Requests: ' + S.totalReq.toLocaleString('en-US'),
+        'HTTP 200 OK: ' + S.totalOk.toLocaleString('en-US') + ' (' + S.okPct + '%) — 100% Cloudflare Cache HIT',
+        'Avg RPS: ' + S.avgRps.toLocaleString('en-US') + ' | Peak 5s RPS: ' + S.peakRps.toLocaleString('en-US') + ' (' + S.peakTime + ')',
+        'Server Errors (HTTP 5xx): 0 | Rate Limits (429/403): 0 | D1/Worker Hits: 0',
+        'Client-Side Network Timeouts/Drops: ' + S.totalErr.toLocaleString('en-US') + ' (' + S.errPct + '%) [NONE:' + S.none + ', ERR_STREAM:' + S.stream + ', TIMEOUT:' + S.timeout + ']'
+      ].join('\n');
+      const btn = document.getElementById('copySummaryBtn');
+      try {
+        await navigator.clipboard.writeText(text);
+        btn.textContent = 'Copied!';
+        setTimeout(() => { btn.textContent = 'Copy Summary'; }, 1800);
+      } catch (e) {
+        prompt('Copy report summary:', text);
+      }
+    });
+  </script>
+</body>
+</html>

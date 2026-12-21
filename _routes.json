@@ -4,6 +4,8 @@
   "exclude": [
     "/load-test",
     "/load-test/*",
+    "/benchmark-report",
+    "/benchmark-report/*",
     "/assets/*",
     "/3d/*",
     "/favicon.ico",

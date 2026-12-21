@@ -120,3 +120,11 @@
   Cache-Control: public, max-age=3600, s-maxage=86400
   CDN-Cache-Control: public, max-age=86400
   X-Robots-Tag: noindex, nofollow
+
+# Public 10M load-test benchmark showcase report (Zero Worker / Zero D1; intentionally indexable)
+/benchmark-report
+  Cache-Control: public, max-age=3600, s-maxage=86400
+  CDN-Cache-Control: public, max-age=86400
+/benchmark-report/*
+  Cache-Control: public, max-age=3600, s-maxage=86400
+  CDN-Cache-Control: public, max-age=86400
