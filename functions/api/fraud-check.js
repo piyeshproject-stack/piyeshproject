@@ -21,6 +21,19 @@ const CORS_HEADERS = {
 };
 
 const PROVIDER_TIMEOUT_MS = 12000;
+const PROVIDER_UA = 'Mozilla/5.0 (compatible; RanonexAdmin/1.0)';
+
+function sanitizeErrSnippet(rawText, secretKey) {
+    let s = String(rawText || '').replace(/\s+/g, ' ').trim();
+    if (secretKey && secretKey.length >= 6) {
+        s = s.split(secretKey).join('***');
+    }
+    try {
+        const parsed = JSON.parse(s);
+        s = String(parsed?.message || parsed?.error || s);
+    } catch {}
+    return s.slice(0, 140);
+}
 
 function jsonRes(body, status = 200) {
     return new Response(JSON.stringify(body), {
@@ -131,16 +144,20 @@ async function fetchWithTimeout(url, init) {
 }
 
 async function callBdCourier(phone, apiKey) {
+    const cleanKey = String(apiKey || '').trim();
     const res = await fetchWithTimeout('https://api.bdcourier.com/courier-check', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`,
+            'Accept': 'application/json',
+            'User-Agent': PROVIDER_UA,
+            'Authorization': `Bearer ${cleanKey}`,
         },
         body: JSON.stringify({ phone }),
     });
     if (!res.ok) {
-        return { ok: false, httpStatus: res.status, error: `BD Courier HTTP ${res.status}` };
+        const snippet = sanitizeErrSnippet(await res.text().catch(() => ''), cleanKey);
+        return { ok: false, httpStatus: res.status, error: `BD Courier HTTP ${res.status}${snippet ? ': ' + snippet : ''}` };
     }
     const json = await res.json().catch(() => null);
     if (!json || typeof json !== 'object') {
@@ -153,18 +170,22 @@ async function callBdCourier(phone, apiKey) {
 }
 
 async function callFraudBd(phone, apiKey, env) {
+    const cleanKey = String(apiKey || '').trim();
     const url = String((env && env.FRAUDBD_API_URL) || 'https://fraudbd.com/api/check-courier-info').trim();
     const res = await fetchWithTimeout(url, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
-            'api_key': apiKey,
-            'Authorization': `Bearer ${apiKey}`,
+            'Accept': 'application/json',
+            'User-Agent': PROVIDER_UA,
+            'api_key': cleanKey,
+            'Authorization': `Bearer ${cleanKey}`,
         },
         body: JSON.stringify({ phone, phone_number: phone }),
     });
     if (!res.ok) {
-        return { ok: false, httpStatus: res.status, error: `FraudBD HTTP ${res.status}` };
+        const snippet = sanitizeErrSnippet(await res.text().catch(() => ''), cleanKey);
+        return { ok: false, httpStatus: res.status, error: `FraudBD HTTP ${res.status}${snippet ? ': ' + snippet : ''}` };
     }
     const json = await res.json().catch(() => null);
     if (!json || typeof json !== 'object') {
@@ -174,11 +195,19 @@ async function callFraudBd(phone, apiKey, env) {
 }
 
 async function callHoorin(phone, apiKey, env) {
+    const cleanKey = String(apiKey || '').trim();
     const base = String((env && env.HOORIN_API_URL) || 'https://dash.hoorin.com/api/courier/search.php').trim();
-    const url = `${base}${base.includes('?') ? '&' : '?'}apiKey=${encodeURIComponent(apiKey)}&searchTerm=${encodeURIComponent(phone)}`;
-    const res = await fetchWithTimeout(url, { method: 'GET' });
+    const url = `${base}${base.includes('?') ? '&' : '?'}apiKey=${encodeURIComponent(cleanKey)}&searchTerm=${encodeURIComponent(phone)}`;
+    const res = await fetchWithTimeout(url, {
+        method: 'GET',
+        headers: {
+            'Accept': 'application/json',
+            'User-Agent': PROVIDER_UA,
+        },
+    });
     if (!res.ok) {
-        return { ok: false, httpStatus: res.status, error: `Hoorin HTTP ${res.status}` };
+        const snippet = sanitizeErrSnippet(await res.text().catch(() => ''), cleanKey);
+        return { ok: false, httpStatus: res.status, error: `Hoorin HTTP ${res.status}${snippet ? ': ' + snippet : ''}` };
     }
     const json = await res.json().catch(() => null);
     if (!json || typeof json !== 'object') {
@@ -196,7 +225,7 @@ export async function onRequestGet(context) {
     const { request, env } = context;
     const adminUser = await verifyAdminRequest(request, env, null);
     if (!adminUser) {
-        return jsonRes({ success: false, error: 'Unauthorized: Admin access required.' }, 401);
+        return jsonRes({ success: false, code: 'ADMIN_UNAUTHORIZED', error: 'Unauthorized: Admin session expired or invalid.' }, 401);
     }
     const envConfigured = {
         bdcourier: Boolean(getEnvKey(env, 'BDCOURIER_API_KEY')),
@@ -220,7 +249,7 @@ export async function onRequestPost(context) {
 
     const adminUser = await verifyAdminRequest(request, env, body);
     if (!adminUser) {
-        return jsonRes({ success: false, error: 'Unauthorized: Admin access required.' }, 401);
+        return jsonRes({ success: false, code: 'ADMIN_UNAUTHORIZED', error: 'Unauthorized: Admin session expired or invalid.' }, 401);
     }
 
     const phone = normalizePhone(body.phone);

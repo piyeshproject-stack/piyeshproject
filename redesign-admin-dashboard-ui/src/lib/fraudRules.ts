@@ -576,17 +576,23 @@ export async function fetchLiveFraudReport(
   phone: string,
   orderAmount: number | null,
   sitePreviousSuccessCount = 0,
-  envStatus?: FraudEnvStatus | null
-): Promise<FraudReport & { needsApiKey?: boolean; attemptedProviders?: { provider: string; ok: boolean; error?: string }[] }> {
+  envStatus?: FraudEnvStatus | null,
+  manualKeysOverride?: ManualFraudKeys | null
+): Promise<FraudReport & {
+  needsApiKey?: boolean;
+  adminUnauthorized?: boolean;
+  errorDetail?: string;
+  attemptedProviders?: { provider: string; ok: boolean; error?: string }[];
+}> {
   const clean = normalizeBDPhone(phone);
   if (!isValidBDPhone(clean)) return evaluateFraudPayload(null, { phone, orderAmount, sitePreviousSuccessCount });
 
   // Only send manual fallback keys for providers not configured in Cloudflare ENV
-  const savedManual = getManualFraudKeys();
+  const savedManual = manualKeysOverride ?? getManualFraudKeys();
   const manualKeys: ManualFraudKeys = {};
-  if (!envStatus?.envConfigured?.bdcourier && savedManual.bdcourier) manualKeys.bdcourier = savedManual.bdcourier;
-  if (!envStatus?.envConfigured?.fraudbd && savedManual.fraudbd) manualKeys.fraudbd = savedManual.fraudbd;
-  if (!envStatus?.envConfigured?.hoorin && savedManual.hoorin) manualKeys.hoorin = savedManual.hoorin;
+  if (!envStatus?.envConfigured?.bdcourier && savedManual.bdcourier?.trim()) manualKeys.bdcourier = savedManual.bdcourier.trim();
+  if (!envStatus?.envConfigured?.fraudbd && savedManual.fraudbd?.trim()) manualKeys.fraudbd = savedManual.fraudbd.trim();
+  if (!envStatus?.envConfigured?.hoorin && savedManual.hoorin?.trim()) manualKeys.hoorin = savedManual.hoorin.trim();
 
   const tok = getStoredAdminToken();
   const controller = new AbortController();
@@ -596,7 +602,7 @@ export async function fetchLiveFraudReport(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        ...(tok ? { Authorization: `Bearer ${tok}` } : {}),
+        ...(tok ? { Authorization: `Bearer ${tok}`, "X-Admin-Token": tok } : {}),
       },
       body: JSON.stringify({ phone: clean, manualKeys }),
       signal: controller.signal,
@@ -611,11 +617,35 @@ export async function fetchLiveFraudReport(
         sitePreviousSuccessCount,
         apiError: "AUTH_ERROR",
       });
-      return { ...errRep, needsApiKey: true };
+      return { ...errRep, needsApiKey: true, errorDetail: json?.error };
     }
 
-    if (res.status === 401 || res.status === 403 || res.status === 429) {
-      return evaluateFraudPayload(null, { phone: clean, orderAmount, sitePreviousSuccessCount, httpStatus: res.status });
+    // Distinguish expired Admin session from an invalid BD Courier API key
+    if (json?.code === "ADMIN_UNAUTHORIZED" || (res.status === 401 && !json?.attemptedProviders)) {
+      const errRep = evaluateFraudPayload(null, {
+        phone: clean,
+        orderAmount,
+        sitePreviousSuccessCount,
+        httpStatus: 401,
+      });
+      errRep.primaryCondition = {
+        ...errRep.primaryCondition,
+        labelBn: "অ্যাডমিন সেশন যাচাই হয়নি (লগইন রিফ্রেশ করুন)",
+        actionBn: "BD Courier API Key ভুল নয় — আপনার Admin সেশন টোকেন যাচাই করা যায়নি। পেজ রিফ্রেশ করে পুনরায় লগইন করুন।",
+      };
+      return {
+        ...errRep,
+        adminUnauthorized: true,
+        errorDetail: json?.error || "Admin session token rejected (HTTP 401).",
+      };
+    }
+
+    if (res.status === 429) {
+      return {
+        ...evaluateFraudPayload(null, { phone: clean, orderAmount, sitePreviousSuccessCount, httpStatus: 429 }),
+        errorDetail: json?.error || "Rate limit exceeded (HTTP 429).",
+        attemptedProviders: json?.attemptedProviders || [],
+      };
     }
 
     if (!res.ok || !json?.success) {
@@ -626,7 +656,11 @@ export async function fetchLiveFraudReport(
         httpStatus: json?.httpStatus || res.status,
         apiError: json?.apiError,
       });
-      return { ...errRep, attemptedProviders: json?.attemptedProviders || [] };
+      return {
+        ...errRep,
+        errorDetail: json?.error || `Provider HTTP ${json?.httpStatus || res.status}`,
+        attemptedProviders: json?.attemptedProviders || [],
+      };
     }
 
     const report = json?.data && typeof json.data === "object"
@@ -642,12 +676,15 @@ export async function fetchLiveFraudReport(
   } catch (e: any) {
     clearTimeout(timer);
     const isTimeout = e?.name === "AbortError";
-    return evaluateFraudPayload(null, {
-      phone: clean,
-      orderAmount,
-      sitePreviousSuccessCount,
-      apiError: isTimeout ? "TIMEOUT" : "SERVER_ERROR",
-    });
+    return {
+      ...evaluateFraudPayload(null, {
+        phone: clean,
+        orderAmount,
+        sitePreviousSuccessCount,
+        apiError: isTimeout ? "TIMEOUT" : "SERVER_ERROR",
+      }),
+      errorDetail: e?.message || "Network error calling /api/fraud-check",
+    };
   }
 }
 

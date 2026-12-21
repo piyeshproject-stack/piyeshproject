@@ -101,14 +101,19 @@ export async function verifyAdminRequest(request, env, body = null) {
     try {
         const proxyBase = ((env && env.PROXY_API_URL) || 'https://ranonex1.alwaysdata.net').trim().replace(/\/+$/, '');
         if (proxyBase) {
+            let reqOrigin = '';
+            try { reqOrigin = new URL(request.url).origin; } catch {}
+            // Send token via Authorization, X-Admin-Token, AND JSON body because some PHP/CGI hosts strip Authorization
             const vRes = await fetch(`${proxyBase}/verify-token`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${token}`,
-                    'User-Agent': request.headers.get('User-Agent') || ''
+                    'X-Admin-Token': token,
+                    ...(reqOrigin ? { 'Origin': reqOrigin } : {}),
+                    'User-Agent': request.headers.get('User-Agent') || 'RanonexCF/1.0'
                 },
-                body: '{}'
+                body: JSON.stringify({ token })
             });
             if (vRes.ok) {
                 const vData = await vRes.json().catch(() => null);

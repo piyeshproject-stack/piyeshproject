@@ -77,25 +77,35 @@ export function FraudCheckModal({
   const [showKeyPanel, setShowKeyPanel] = useState(false);
   const [keyDraft, setKeyDraft] = useState<ManualFraudKeys>(() => getManualFraudKeys());
   const [attemptedProviders, setAttemptedProviders] = useState<{ provider: string; ok: boolean; error?: string }[]>([]);
+  const [errorDetail, setErrorDetail] = useState<string>("");
 
-  const runLive = async (target: Order, statusOverride?: FraudEnvStatus | null) => {
+  const runLive = async (
+    target: Order,
+    statusOverride?: FraudEnvStatus | null,
+    keysOverride?: ManualFraudKeys | null
+  ) => {
     setCachePrompt(null);
+    setErrorDetail("");
     setLoading(true);
     try {
       const fresh = await fetchLiveFraudReport(
         target.customerPhone,
         Number(target.grand || 0) || null,
         sitePreviousSuccessCount,
-        statusOverride ?? envStatus
+        statusOverride ?? envStatus,
+        keysOverride
       );
       setAttemptedProviders(fresh.attemptedProviders || []);
+      if (fresh.errorDetail) setErrorDetail(fresh.errorDetail);
       if (fresh.needsApiKey) {
         setShowKeyPanel(true);
         setReport(null);
         return;
       }
       setReport(fresh);
-      onSaveResult(target.id, fresh);
+      if (!fresh.adminUnauthorized && fresh.primaryCondition.group !== 1) {
+        onSaveResult(target.id, fresh);
+      }
     } finally {
       setLoading(false);
     }
@@ -107,6 +117,7 @@ export function FraudCheckModal({
       setCachePrompt(null);
       setShowKeyPanel(false);
       setAttemptedProviders([]);
+      setErrorDetail("");
       setLoading(false);
       return;
     }
@@ -276,7 +287,7 @@ export function FraudCheckModal({
                   onClick={() => {
                     saveManualFraudKeys(keyDraft);
                     setShowKeyPanel(false);
-                    runLive(order);
+                    runLive(order, envStatus, keyDraft);
                   }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-700"
                 >
@@ -361,6 +372,20 @@ export function FraudCheckModal({
 
                 <h3 className="mt-2.5 text-lg font-extrabold text-slate-900">{cond.labelBn}</h3>
                 <p className="mt-0.5 text-xs text-slate-700">{overall.calculationNoteBn}</p>
+                {errorDetail && (
+                  <p className="mt-1.5 rounded-lg border border-rose-200 bg-white/80 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-rose-700">
+                    Detail: {errorDetail}
+                  </p>
+                )}
+                {attemptedProviders.some((p) => !p.ok) && (
+                  <div className="mt-1.5 space-y-1 text-[11px] font-mono text-slate-600">
+                    {attemptedProviders.map((p, idx) => (
+                      <div key={idx}>
+                        • {p.provider}: {p.ok ? "OK" : (p.error || "failed")}
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-black/10 bg-white/85 p-3">
                   {risky ? (
