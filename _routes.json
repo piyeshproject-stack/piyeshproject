@@ -2,8 +2,6 @@
   "version": 1,
   "include": ["/*"],
   "exclude": [
-    "/load-test",
-    "/load-test/*",
     "/benchmark-report",
     "/benchmark-report/*",
     "/assets/*",
