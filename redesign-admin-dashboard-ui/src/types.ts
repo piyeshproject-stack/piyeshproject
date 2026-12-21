@@ -140,6 +140,59 @@ export interface Order {
   courierName?: string;
   trackingNumber?: string;
   trackingUrl?: string;
+  fraudCheck?: FraudReport | null;
+  fraudRiskLevel?: string;
+}
+
+export interface FraudConditionResult {
+  id: number;
+  code: string;
+  group: number;
+  labelBn: string;
+  riskLevel: "critical" | "high" | "moderate" | "caution" | "safe" | "vip" | "info";
+  color: "crimson" | "red" | "amber" | "emerald" | "blue";
+  actionBn: string;
+  worstCourierName?: string;
+  worstRate?: number;
+}
+
+export interface FraudCourierItem {
+  id: string;
+  name: string;
+  status: "ACTIVE" | "BAND_ONLY" | "OFFLINE" | "NO_DATA";
+  successRate: number | null;
+  returnRate: number | null;
+  band: "HIGH" | "MEDIUM" | "LOW" | null;
+  logo: string | null;
+  rateSourceLabelBn: string;
+  staleSyncNote: boolean;
+  syncedAtLabel: string | null;
+}
+
+export interface FraudOverall {
+  successRate: number | null;
+  returnRate: number | null;
+  calculationSource: "api_summary" | "active_average" | "none";
+  calculationNoteBn: string;
+  activeCourierNames: string[];
+  activeCourierCount: number;
+  customerType: "new" | "old";
+  hasHistory: boolean;
+  primaryBand: "HIGH" | "MEDIUM" | "LOW" | null;
+}
+
+export interface FraudReport {
+  phone: string;
+  overall: FraudOverall;
+  couriers: FraudCourierItem[];
+  primaryCondition: FraudConditionResult;
+  routingTags: FraudConditionResult[];
+  flags: FraudConditionResult[];
+  reports: any[];
+  providerName: string;
+  checkedAt: string;
+  expiresAt: number;
+  fromCache: boolean;
 }
 
 export interface Review {

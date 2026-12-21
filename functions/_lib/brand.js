@@ -16,7 +16,8 @@ export const RESERVED_SLUGS = new Set([
     'public-data', 'checkout-data', 'public-reviews',
     'shop', 'product', 'cart', 'checkout', 'track', 'policies', 'return-policy', 'return-policy.html', 'team', 'profile',
     'login', 'register', 'forgot-password', 'success', 'invoice', 'offline', '404',
-    'fraud-chack', 'full-page-demo', 'hero-v2-demo', 'pricing-section', 'premium_e_commerce_pricing',
+    // 'fraud-chack' intentionally removed — Fraud Check is now integrated inside /admin/#/orders
+    'full-page-demo', 'hero-v2-demo', 'pricing-section', 'premium_e_commerce_pricing',
     'rx-flag-studio', 'rx-flag-studio.html', 'theme-studio', 'theme-studio.html',
     'appwrite-schema-builder', 'sitemap', 'sitemap.xml', 'robots', 'robots.txt',
     // Prevent multi-brand router from intercepting Loader.io verification file as a 404 brand slug

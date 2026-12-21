@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
   Addon, AuthUser, Banner, Brand, BrandColors, Category, CryptoCoin, Customer,
-  CustomPaymentMethod, LogEntry, MessagingApp, Order, OrderItem, OrderPaymentProof, PayStatus, Perm, Product, Promo, Review,
+  CustomPaymentMethod, FraudReport, LogEntry, MessagingApp, Order, OrderItem, OrderPaymentProof, PayStatus, Perm, Product, Promo, Review,
   Section, Session, Settings, SizeGuide, Staff, Status, Variant, Zone,
 } from "./types";
 import { isValid } from "./lib/format";
@@ -768,6 +768,11 @@ function useStoreValue() {
             courierName: o.courier_name ? String(o.courier_name) : undefined,
             trackingNumber: o.tracking_number ? String(o.tracking_number) : undefined,
             trackingUrl: o.tracking_url ? String(o.tracking_url) : undefined,
+            ...(() => {
+              const fc = safeJson<FraudReport | null>(o.fraud_check_data, null);
+              const lvl = String(o.fraud_risk_level || fc?.primaryCondition?.riskLevel || "");
+              return { fraudCheck: fc, fraudRiskLevel: lvl || undefined };
+            })(),
           };
         })
       );
@@ -1266,6 +1271,21 @@ function useStoreValue() {
                   cur.cancelReason || null,
                   id,
                 ]
+              );
+            }).catch((e) => toast(e.message, "err"));
+          }
+          if (patch.fraudCheck !== undefined || patch.fraudRiskLevel !== undefined) {
+            const fcJson = cur.fraudCheck ? JSON.stringify(cur.fraudCheck) : null;
+            const fcLevel = cur.fraudRiskLevel || cur.fraudCheck?.primaryCondition?.riskLevel || null;
+            d1AdminQuery(
+              "UPDATE orders SET fraud_check_data = ?, fraud_risk_level = ? WHERE id = ?",
+              [fcJson, fcLevel, id]
+            ).catch(async () => {
+              await d1AdminQuery("ALTER TABLE orders ADD COLUMN fraud_check_data TEXT").catch(() => {});
+              await d1AdminQuery("ALTER TABLE orders ADD COLUMN fraud_risk_level TEXT").catch(() => {});
+              await d1AdminQuery(
+                "UPDATE orders SET fraud_check_data = ?, fraud_risk_level = ? WHERE id = ?",
+                [fcJson, fcLevel, id]
               );
             }).catch((e) => toast(e.message, "err"));
           }

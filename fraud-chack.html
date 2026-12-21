@@ -530,7 +530,7 @@
                 </p>
                 <div>
                     <label class="block text-xs font-semibold text-gray-300 mb-1">API Key</label>
-                    <input type="password" id="apiKeyInput" class="w-full px-3 py-2 bg-gray-950 border border-gray-700 rounded-lg text-white font-mono text-xs focus:outline-none focus:ring-1 focus:ring-blue-500" placeholder="eRxFVeMmB8...">
+                    <input type="password" id="apiKeyInput" class="w-full px-3 py-2 bg-gray-950 border border-gray-700 rounded-lg text-white font-mono text-xs focus:outline-none focus:ring-1 focus:ring-blue-500" placeholder="Enter BD Courier API key">
                 </div>
                 <div class="flex items-center justify-between pt-2">
                     <button type="button" onclick="resetDefaultApiKey()" class="text-xs text-gray-400 hover:text-gray-200 underline">
@@ -554,8 +554,8 @@
 
     <!-- Application Logic -->
     <script>
-        // ── Existing BD Courier API Config (Unchanged) ──────────────────────
-        const DEFAULT_API_KEY = 'eRxFVeMmB8fY8zu670PAjf9rgEfY6SuQQVdEIh5XHLnYXcGgDJ6hdc2y7tLS';
+        // ── BD Courier API Config (No hardcoded key in client code) ─────────
+        const DEFAULT_API_KEY = '';
         const API_URL = 'https://api.bdcourier.com/courier-check';
         const API_TIMEOUT_MS = 15000;
         const RECENT_KEY = 'bdc_recent_searches';

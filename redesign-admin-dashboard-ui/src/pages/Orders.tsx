@@ -1,16 +1,37 @@
 import { useEffect, useMemo, useState } from "react";
-import { Ban, CheckCircle2, Copy, Download, MapPin, MessageCircle, Package, Phone, Printer, Save, Trash2, Truck, X } from "lucide-react";
+import { Ban, CheckCircle2, Copy, Download, MapPin, MessageCircle, Package, Phone, Printer, Save, ShieldAlert, ShieldCheck, Trash2, Truck, X } from "lucide-react";
 import { useStore } from "../store";
 import { go, useRoute } from "../router";
 import { Avatar, Badge, Button, Card, Check2, Chips, ConfirmButton, Drawer, Empty, Field, Input, Modal, PayBadge, Pager, SearchBox, Select, StatusBadge, Tabs, Td, Textarea, Th, usePaged } from "../components/ui";
+import { FraudCheckModal } from "../components/FraudCheckModal";
+import { getRiskTagStyle, isRiskyCondition, normalizeBDPhone } from "../lib/fraudRules";
 import { ago, dateFull, downloadCSV, money, timeFull } from "../lib/format";
 import { hasFeature } from "../lib/features";
 import { cn } from "../utils/cn";
-import type { Order, Status } from "../types";
+import type { FraudReport, Order, Status } from "../types";
 
 const FLOW: Status[] = ["Pending", "Confirmed", "Processing", "Shipped", "Delivered"];
 const NEXT: Partial<Record<Status, Status>> = { Pending: "Confirmed", Confirmed: "Processing", Processing: "Shipped", Shipped: "Delivered" };
 const NEXT_LABEL: Partial<Record<Status, string>> = { Pending: "Confirm order", Confirmed: "Start processing", Processing: "Mark as shipped", Shipped: "Mark as delivered" };
+
+const calcCollectDue = (o: Order): number => {
+  if (o.status === "Cancelled" || o.status === "Delivered") return 0;
+  const grand = Number(o.grand || 0);
+  const adv = Number(o.advance || 0);
+  const isPartialAdvance = adv > 0 && adv < grand;
+  if (o.payStatus === "Paid" && !isPartialAdvance) return 0;
+  return Math.max(0, grand - adv);
+};
+
+const isCodMethod = (o: Order): boolean => /cod|cash/i.test(o.method || "COD");
+
+const isPartialAdvanceOrder = (o: Order): boolean => Number(o.advance || 0) > 0 && Number(o.advance || 0) < Number(o.grand || 0);
+
+const hasUpfrontPayment = (o: Order): boolean =>
+  Number(o.advance || 0) > 0 ||
+  Boolean(o.trxId && o.trxId.trim()) ||
+  Boolean(o.paymentProof && ((o.paymentProof.fields && o.paymentProof.fields.length > 0) || o.paymentProof.screenshotUrl)) ||
+  !isCodMethod(o);
 
 export function Orders() {
   const { orders, brands, t, toast, log, brandName, brandOf, settings, hasPerm } = useStore();
@@ -26,7 +47,32 @@ export function Orders() {
   const [sel, setSel] = useState<string[]>([]);
   const [openId, setOpenId] = useState<string | null>(query.get("id"));
   const [cancelFor, setCancelFor] = useState<Order | null>(null);
+  const [fraudModal, setFraudModal] = useState<{ order: Order; mode: "check" | "details" } | null>(null);
   const [courierDraft, setCourierDraft] = useState({ courierName: "", trackingNumber: "", trackingUrl: "", note: "" });
+
+  const countSiteDelivered = (phone: string) => {
+    const clean = normalizeBDPhone(phone);
+    if (!clean) return 0;
+    return orders.items.filter((x) => x.status === "Delivered" && normalizeBDPhone(x.customerPhone) === clean).length;
+  };
+
+  const handleSaveFraudResult = (orderId: string, report: FraudReport) => {
+    orders.update(orderId, {
+      fraudCheck: report,
+      fraudRiskLevel: report.primaryCondition.riskLevel,
+    });
+    log(`Fraud checked → ${report.primaryCondition.code}`, orderId);
+    toast(`Fraud check saved: ${report.primaryCondition.labelBn}`);
+  };
+
+  const handleSafeConfirm = (o: Order) => {
+    // Guard: if a high/critical fraud check is already saved on a pending order, show the decision gate first
+    if (o.status === "Pending" && (o.fraudRiskLevel === "critical" || o.fraudRiskLevel === "high") && o.fraudCheck) {
+      setFraudModal({ order: o, mode: "details" });
+      return;
+    }
+    setStatus(o, NEXT[o.status]!);
+  };
 
   const canEdit = hasPerm("orders", "edit");
   const canDelete = hasPerm("orders", "delete");
@@ -123,6 +169,7 @@ export function Orders() {
       promo_discount: o.promoDiscount || 0,
       grand_total: o.grand,
       advance_payable: o.advance || 0,
+      cod_due: calcCollectDue(o),
       payment_method: o.method,
       payment_status: o.payStatus,
       payment_trx_id: o.trxId || "",
@@ -153,6 +200,10 @@ export function Orders() {
       localStorage.setItem("print_order", JSON.stringify(payload));
       localStorage.setItem("print_type", printType);
     } catch {}
+    if (typeof window !== "undefined" && (window as any).AndroidAdminApp?.openInvoice) {
+      (window as any).AndroidAdminApp.openInvoice();
+      return;
+    }
     const w = window.open("/invoice", "_blank");
     if (!w) toast("Allow pop-ups to open invoice", "err");
   };
@@ -161,7 +212,7 @@ export function Orders() {
   const parcelSlip = (o: Order) => openPremiumInvoice(o, "full");
 
   const copyCourierBlock = (o: Order) => {
-    const codDue = o.payStatus === "Paid" ? 0 : Math.max(0, o.grand - o.advance);
+    const codDue = calcCollectDue(o);
     const txt = `Order: ${o.id}\nName: ${o.customerName}\nPhone: ${o.customerPhone}\nAddress: ${o.address}, ${o.upazila}, ${o.district}, ${o.division}\nCOD Amount: ${codDue} BDT\nItems: ${o.items.map((i) => `${i.name} (${i.color}/${i.size}) x${i.qty}`).join(", ")}`;
     navigator.clipboard?.writeText(txt);
     toast("Courier address block copied 📋");
@@ -240,7 +291,36 @@ export function Orders() {
                       <Td><div className="font-semibold">{money(o.grand)}</div>{o.promoCode && <div className="text-[11px] text-pink-600">🏷 {o.promoCode}</div>}</Td>
                       <Td><PayBadge s={o.payStatus} /><div className="mt-0.5 text-[11px] text-slate-400">{o.method}</div></Td>
                       <Td><StatusBadge s={o.status} />{o.failed && <div className="mt-0.5 text-[11px] text-rose-500">Payment failed</div>}</Td>
-                      <Td className="text-right">{canEdit && NEXT[o.status] && !o.failed ? <Button size="sm" variant="soft" onClick={(e) => { e.stopPropagation(); setStatus(o, NEXT[o.status]!); }}>{NEXT_LABEL[o.status]}</Button> : <span className="text-xs text-slate-300">—</span>}</Td>
+                      <Td className="text-right">
+                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setFraudModal({ order: o, mode: o.fraudCheck ? "details" : "check" });
+                            }}
+                            className={cn(
+                              "inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition",
+                              o.fraudCheck
+                                ? getRiskTagStyle(o.fraudCheck.primaryCondition.riskLevel, o.fraudCheck.primaryCondition.color).soft
+                                : "border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                            )}
+                            title={o.fraudCheck ? "View saved fraud check details" : "Check customer fraud risk"}
+                          >
+                            <ShieldAlert size={13} />
+                            {o.fraudCheck
+                              ? getRiskTagStyle(o.fraudCheck.primaryCondition.riskLevel, o.fraudCheck.primaryCondition.color).labelEn
+                              : "Fraud Check"}
+                          </button>
+                          {canEdit && NEXT[o.status] && !o.failed ? (
+                            <Button size="sm" variant="soft" onClick={(e) => { e.stopPropagation(); handleSafeConfirm(o); }}>
+                              {NEXT_LABEL[o.status]}
+                            </Button>
+                          ) : !o.fraudCheck ? (
+                            <span className="text-xs text-slate-300">—</span>
+                          ) : null}
+                        </div>
+                      </Td>
                     </tr>
                   ))}
                 </tbody>
@@ -259,7 +339,17 @@ export function Orders() {
         footer={
           open && (
             <>
-              {canEdit && NEXT[open.status] && !open.failed && <Button variant="primary" className="flex-1" onClick={() => setStatus(open, NEXT[open.status]!)}>{NEXT_LABEL[open.status]}</Button>}
+              <Button
+                variant="secondary"
+                className={cn(
+                  open.fraudCheck && getRiskTagStyle(open.fraudCheck.primaryCondition.riskLevel, open.fraudCheck.primaryCondition.color).soft
+                )}
+                icon={<ShieldAlert size={15} />}
+                onClick={() => setFraudModal({ order: open, mode: open.fraudCheck ? "details" : "check" })}
+              >
+                {open.fraudCheck ? "Fraud Details" : "Fraud Check"}
+              </Button>
+              {canEdit && NEXT[open.status] && !open.failed && <Button variant="primary" className="flex-1" onClick={() => handleSafeConfirm(open)}>{NEXT_LABEL[open.status]}</Button>}
               {canEdit && open.status !== "Cancelled" && open.status !== "Delivered" && <Button variant="secondary" className="text-rose-600" icon={<Ban size={15} />} onClick={() => setCancelFor(open)}>Cancel</Button>}
               <Button icon={<Printer size={15} />} onClick={() => invoice(open)}>Invoice</Button>
               <Button icon={<Truck size={15} />} onClick={() => parcelSlip(open)}>Parcel Slip</Button>
@@ -327,6 +417,51 @@ export function Orders() {
             </section>
 
             <section>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Fraud Check Intelligence</h3>
+              {open.fraudCheck ? (
+                (() => {
+                  const fc = open.fraudCheck;
+                  const cond = fc.primaryCondition;
+                  const st = getRiskTagStyle(cond.riskLevel, cond.color);
+                  return (
+                    <div className={cn("rounded-2xl border p-4 shadow-sm", st.panel)}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={cn("rounded-full border px-2.5 py-0.5 text-[11px] font-bold", st.pill)}>{st.labelEn}</span>
+                          <span className="font-mono text-[11px] font-bold text-slate-700">#{cond.id} · {cond.labelBn}</span>
+                        </div>
+                        {fc.overall.successRate !== null && (
+                          <span className="font-mono text-xs font-extrabold text-slate-900">সফল {fc.overall.successRate}%</span>
+                        )}
+                      </div>
+                      <p className="mt-2 text-xs font-medium text-slate-800">{cond.actionBn}</p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Button size="sm" variant="secondary" icon={<ShieldAlert size={13} />} onClick={() => setFraudModal({ order: open, mode: "details" })}>
+                          Fraud Details
+                        </Button>
+                        <Button size="sm" variant="soft" onClick={() => setFraudModal({ order: open, mode: "check" })}>
+                          Re-check
+                        </Button>
+                        {isRiskyCondition(cond.riskLevel) && open.status === "Pending" && canEdit && (
+                          <Button size="sm" className="bg-rose-600 text-white hover:bg-rose-700" onClick={() => setCancelFor(open)}>
+                            Cancel (Recommended)
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-4">
+                  <div className="text-xs text-slate-600">এই অর্ডার কনফার্ম করার আগে কাস্টমারের ৭-কুরিয়ার ফ্রড রিস্ক যাচাই করুন।</div>
+                  <Button size="sm" variant="primary" icon={<ShieldAlert size={14} />} onClick={() => setFraudModal({ order: open, mode: "check" })}>
+                    Fraud Check
+                  </Button>
+                </div>
+              )}
+            </section>
+
+            <section>
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Items</h3>
               <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200">
                 {open.items.map((i, k) => (
@@ -348,8 +483,8 @@ export function Orders() {
                 {([["Subtotal", money(open.subtotal)], open.promoDiscount ? [`Coupon ${open.promoCode}`, "−" + money(open.promoDiscount)] : null, ["Delivery", open.deliveryDiscount ? `Free (saved ${money(open.deliveryDiscount)})` : money(open.deliveryCharge)], open.addonTotal ? [`Add-ons (${open.addons.join(", ")})`, money(open.addonTotal)] : null] as ([string, string] | null)[]).filter(Boolean).map((r, i) => <div key={i} className="flex justify-between text-slate-600"><span>{r![0]}</span><span className="font-semibold tabular-nums text-slate-800">{r![1]}</span></div>)}
                 <div className="flex justify-between border-t-2 border-slate-200 pt-2.5 text-base font-extrabold text-slate-900"><span>Total</span><span className="tabular-nums">{money(open.grand)}</span></div>
                 <div className="flex justify-between text-slate-600"><span>Method</span><span>{open.method}{open.trxId ? ` · TrxID: ${open.trxId}` : ""}{open.sender ? ` · Sender: ${open.sender}` : ""}</span></div>
-                <div className="flex justify-between text-slate-600"><span>Advance paid</span><span>{money(open.advance)}</span></div>
-                <div className="flex items-center justify-between rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-500 px-3.5 py-2.5 font-bold text-white shadow-md shadow-indigo-600/25"><span>Collect on delivery</span><span className="tabular-nums">{money(open.payStatus === "Paid" ? 0 : Math.max(0, open.grand - open.advance))}</span></div>
+                <div className="flex justify-between text-slate-600"><span>Advance paid</span><span className="font-semibold text-emerald-700">{money(open.advance)}</span></div>
+                <div className="flex items-center justify-between rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-500 px-3.5 py-2.5 font-bold text-white shadow-md shadow-indigo-600/25"><span>Collect on delivery</span><span className="tabular-nums">{money(calcCollectDue(open))}</span></div>
               </div>
               {open.paymentProof && ((open.paymentProof.fields && open.paymentProof.fields.length > 0) || open.paymentProof.screenshotUrl) && (
                 <div className="mt-3 space-y-2 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-3.5 text-xs">
@@ -383,9 +518,48 @@ export function Orders() {
                 </div>
               )}
               {canEdit && open.payStatus !== "Paid" && open.status !== "Cancelled" && (
-                <Button className="mt-3" size="sm" onClick={() => { orders.update(open.id, { payStatus: "Paid", failed: false }); toast("Marked as paid"); log("Payment marked paid", open.id); }}>
-                  Mark as paid
-                </Button>
+                <div className="mt-3 space-y-2.5">
+                  {hasUpfrontPayment(open) && open.payStatus === "Unpaid" && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={<ShieldCheck size={14} />}
+                      onClick={() => {
+                        if (isPartialAdvanceOrder(open)) {
+                          orders.update(open.id, { payStatus: "Advance Paid", failed: false });
+                          toast("Advance payment verified ✔");
+                          log("Advance payment verified", open.id);
+                        } else {
+                          orders.update(open.id, { payStatus: "Paid", advance: open.grand, failed: false });
+                          toast("Payment verified ✔");
+                          log("Prepaid payment verified", open.id);
+                        }
+                      }}
+                    >
+                      Verify Payment
+                    </Button>
+                  )}
+
+                  <details className="rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs">
+                    <summary className="cursor-pointer select-none font-semibold text-slate-600">
+                      More payment options (COD / Manual)
+                    </summary>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="soft"
+                        onClick={() => {
+                          orders.update(open.id, { payStatus: "Paid", advance: open.grand, failed: false });
+                          toast("Marked as paid ✔");
+                          log("Payment marked paid manually", open.id);
+                        }}
+                      >
+                        Mark as Paid
+                      </Button>
+                      <span className="text-[11px] text-slate-500">Use when full cash/COD balance is settled.</span>
+                    </div>
+                  </details>
+                </div>
               )}
             </section>
 
@@ -452,6 +626,22 @@ export function Orders() {
           ))}
         </div>
       </Modal>
+
+      <FraudCheckModal
+        order={fraudModal?.order || null}
+        initialMode={fraudModal?.mode || "check"}
+        sitePreviousSuccessCount={fraudModal ? countSiteDelivered(fraudModal.order.customerPhone) : 0}
+        canEdit={canEdit}
+        onClose={() => setFraudModal(null)}
+        onSaveResult={handleSaveFraudResult}
+        onConfirmOrder={(o, ignoredRisk) => {
+          if (ignoredRisk) log(`Confirmed despite fraud risk (Ignored)`, o.id);
+          setStatus(o, NEXT[o.status] || "Confirmed");
+        }}
+        onCancelOrder={(o, reason) => {
+          setStatus(o, "Cancelled", { cancelReason: reason });
+        }}
+      />
     </div>
   );
 }
