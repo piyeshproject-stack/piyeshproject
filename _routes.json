@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "include": ["/*"],
+  "exclude": [
+    "/load-test",
+    "/load-test/*",
+    "/assets/*",
+    "/3d/*",
+    "/favicon.ico",
+    "/loaderio-f823ef5d65a5b82f03e374e535b0aad4.txt"
+  ]
+}

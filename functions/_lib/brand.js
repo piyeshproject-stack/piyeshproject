@@ -20,7 +20,8 @@ export const RESERVED_SLUGS = new Set([
     'full-page-demo', 'hero-v2-demo', 'pricing-section', 'premium_e_commerce_pricing',
     'rx-flag-studio', 'rx-flag-studio.html', 'theme-studio', 'theme-studio.html',
     'appwrite-schema-builder', 'sitemap', 'sitemap.xml', 'robots', 'robots.txt',
-    // Prevent multi-brand router from intercepting Loader.io verification file as a 404 brand slug
+    // Prevent multi-brand router from intercepting Loader.io verification file or /load-test as a 404 brand slug
+    'load-test',
     'loaderio-f823ef5d65a5b82f03e374e535b0aad4', 'loaderio-f823ef5d65a5b82f03e374e535b0aad4.txt', 'loaderio-f823ef5d65a5b82f03e374e535b0aad4.html',
     'favicon', 'favicon.ico', 'sw', 'sw.js', 'index', 'index.html', 'public_data.json'
 ]);

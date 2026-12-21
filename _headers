@@ -110,3 +110,13 @@
   X-Robots-Tag: noindex, nofollow
 /fraud-chack.html
   X-Robots-Tag: noindex, nofollow
+
+# Edge-cached ~1 KB load benchmark page (Zero Worker / Zero D1)
+/load-test
+  Cache-Control: public, max-age=3600, s-maxage=86400
+  CDN-Cache-Control: public, max-age=86400
+  X-Robots-Tag: noindex, nofollow
+/load-test/*
+  Cache-Control: public, max-age=3600, s-maxage=86400
+  CDN-Cache-Control: public, max-age=86400
+  X-Robots-Tag: noindex, nofollow
