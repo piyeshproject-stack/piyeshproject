@@ -19,6 +19,7 @@ import { Theme, Tracking } from "./pages/Branding";
 import { Staff } from "./pages/Staff";
 import { Developer } from "./pages/Developer";
 import { getAdminToken, proxyFetch } from "./lib/api";
+import { setEnvFraudKeys } from "./lib/fraudRules";
 import { hasFeature, syncRuntimeFeatures } from "./lib/features";
 import { ALL_NAV } from "./nav";
 
@@ -70,12 +71,14 @@ function Shell() {
       .then((res) => {
         if (!mounted) return;
         if (res?.valid && res?.user) {
+          if (res.fraud_keys) setEnvFraudKeys(res.fraud_keys);
           setAuthUser({
             email: String(res.user.sub || res.user.email || "admin"),
             role: String(res.user.role || "master_admin"),
             permissions: res.user.permissions || ["*"],
           });
         } else {
+          setEnvFraudKeys(null);
           try {
             localStorage.removeItem("admin_token");
             localStorage.removeItem("admin_token_exp");
@@ -101,6 +104,7 @@ function Shell() {
 
   const handleLogout = async () => {
     try { await proxyFetch("/admin-logout", {}); } catch {}
+    setEnvFraudKeys(null);
     try {
       localStorage.removeItem("admin_token");
       localStorage.removeItem("admin_token_exp");

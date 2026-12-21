@@ -1,8 +1,9 @@
 import type { FraudConditionResult, FraudCourierItem, FraudOverall, FraudReport } from "../types";
 
 // ── Editable Fraud Check Configuration ──────────────────────────────────────
-// All live API calls go through the Admin-only Cloudflare Function /api/fraud-check
-// (BD Courier primary -> FraudBD -> Hoorin failover). No API keys are hardcoded here.
+// Runs 100% browser-direct (ZERO Cloudflare Function calls).
+// ENV keys are loaded into memory strictly AFTER verified Admin login / verify-token
+// from the AlwaysData proxy (`fraud_keys`). If ENV keys are absent, manual fallback keys work.
 export const MANUAL_FRAUD_KEYS_STORAGE = "rx_manual_fraud_keys";
 
 export interface ManualFraudKeys {
@@ -18,6 +19,33 @@ export interface FraudEnvStatus {
     hoorin: boolean;
   };
   hasAnyEnvKey: boolean;
+}
+
+// Held strictly in JS memory (never written to localStorage or hardcoded in bundle)
+let _envFraudKeys: ManualFraudKeys = {};
+
+export function setEnvFraudKeys(keys?: ManualFraudKeys | null): void {
+  if (!keys || typeof keys !== "object") {
+    _envFraudKeys = {};
+    return;
+  }
+  _envFraudKeys = {
+    bdcourier: String(keys.bdcourier || "").trim() || undefined,
+    fraudbd: String(keys.fraudbd || "").trim() || undefined,
+    hoorin: String(keys.hoorin || "").trim() || undefined,
+  };
+}
+
+export function getEnvFraudStatus(): FraudEnvStatus {
+  const envConfigured = {
+    bdcourier: Boolean(_envFraudKeys.bdcourier),
+    fraudbd: Boolean(_envFraudKeys.fraudbd),
+    hoorin: Boolean(_envFraudKeys.hoorin),
+  };
+  return {
+    envConfigured,
+    hasAnyEnvKey: envConfigured.bdcourier || envConfigured.fraudbd || envConfigured.hoorin,
+  };
 }
 
 export function getManualFraudKeys(): ManualFraudKeys {
@@ -49,36 +77,6 @@ export function saveManualFraudKeys(keys: ManualFraudKeys): void {
 export function hasAnyManualFraudKey(): boolean {
   const k = getManualFraudKeys();
   return Boolean(k.bdcourier || k.fraudbd || k.hoorin);
-}
-
-function getStoredAdminToken(): string {
-  try {
-    return localStorage.getItem("admin_token") || "";
-  } catch {
-    return "";
-  }
-}
-
-export async function fetchFraudEnvStatus(): Promise<FraudEnvStatus> {
-  const tok = getStoredAdminToken();
-  try {
-    const res = await fetch("/api/fraud-check", {
-      method: "GET",
-      headers: tok ? { Authorization: `Bearer ${tok}` } : {},
-    });
-    const json: any = await res.json().catch(() => null);
-    if (res.ok && json?.success && json?.envConfigured) {
-      return {
-        envConfigured: {
-          bdcourier: Boolean(json.envConfigured.bdcourier),
-          fraudbd: Boolean(json.envConfigured.fraudbd),
-          hoorin: Boolean(json.envConfigured.hoorin),
-        },
-        hasAnyEnvKey: Boolean(json.hasAnyEnvKey),
-      };
-    }
-  } catch {}
-  return { envConfigured: { bdcourier: false, fraudbd: false, hoorin: false }, hasAnyEnvKey: false };
 }
 
 export const FRAUD_CONFIG = {
@@ -572,11 +570,78 @@ export function saveCachedReport(report: FraudReport): void {
   } catch {}
 }
 
+function mapThirdPartyCourierKey(rawKey: string): string | null {
+  const k = String(rawKey || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (k.includes("steadfast") || k === "sf") return "steadfast";
+  if (k.includes("carrybee") || k === "cb") return "carrybee";
+  if (k.includes("pathao")) return "pathao";
+  if (k.includes("parceldex") || k === "pdex") return "parceldex";
+  if (k.includes("courrierfast") || k.includes("courierfast")) return "courrierfast";
+  if (k.includes("redx")) return "redx";
+  if (k.includes("paperfly")) return "paperfly";
+  return null;
+}
+
+function normalizeThirdPartyPayload(rawJson: any): Record<string, any> {
+  const out: Record<string, any> = {
+    summary: null, reports: [],
+    steadfast: null, carrybee: null, pathao: null,
+    parceldex: null, courrierfast: null, redx: null, paperfly: null,
+  };
+  const root = rawJson && typeof rawJson === "object"
+    ? (rawJson.data || rawJson.Summaries || rawJson.courierData || rawJson)
+    : null;
+  if (!root || typeof root !== "object") return out;
+
+  const sources = [root, root.couriers, root.courier_data, root.Summaries].filter((x) => x && typeof x === "object");
+  for (const src of sources) {
+    for (const [k, v] of Object.entries(src)) {
+      if (!v || typeof v !== "object") continue;
+      if (k.toLowerCase() === "summary") {
+        out.summary = v;
+        continue;
+      }
+      if (k.toLowerCase() === "reports" && Array.isArray(v)) {
+        out.reports = v;
+        continue;
+      }
+      const mapped = mapThirdPartyCourierKey(k);
+      if (mapped && !out[mapped]) {
+        const e = v as any;
+        const total = toFiniteNum(e.total_parcel ?? e.total ?? e.total_order ?? e.TotalParcels ?? e["Total Parcels"]);
+        const delivered = toFiniteNum(e.success_parcel ?? e.delivered ?? e.success ?? e.SuccessfulParcels ?? e["Successful Parcels"]);
+        const cancelled = toFiniteNum(e.cancelled_parcel ?? e.cancelled ?? e.returned ?? e.cancel ?? e.CanceledParcels ?? e["Canceled Parcels"]);
+        const ratio = toFiniteNum(e.success_ratio ?? e.successRate ?? e.success_rate ?? e.ratio);
+        out[mapped] = {
+          total_parcel: total ?? ((delivered || 0) + (cancelled || 0)),
+          success_parcel: delivered ?? 0,
+          cancelled_parcel: cancelled ?? 0,
+          success_ratio: ratio !== null ? ratio : undefined,
+          volume_band: e.volume_band || e.band || e.activity_band || null,
+          counts_cached_at: e.counts_cached_at || e.syncedDate || e.synced_at || null,
+          logo: e.logo || null,
+        };
+      }
+    }
+  }
+  return out;
+}
+
+async function fetchDirectWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FRAUD_CONFIG.API_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function fetchLiveFraudReport(
   phone: string,
   orderAmount: number | null,
   sitePreviousSuccessCount = 0,
-  envStatus?: FraudEnvStatus | null,
+  _envStatus?: FraudEnvStatus | null,
   manualKeysOverride?: ManualFraudKeys | null
 ): Promise<FraudReport & {
   needsApiKey?: boolean;
@@ -587,105 +652,115 @@ export async function fetchLiveFraudReport(
   const clean = normalizeBDPhone(phone);
   if (!isValidBDPhone(clean)) return evaluateFraudPayload(null, { phone, orderAmount, sitePreviousSuccessCount });
 
-  // Only send manual fallback keys for providers not configured in Cloudflare ENV
+  // Priority: in-memory ENV keys from verified proxy login -> manual fallback keys
   const savedManual = manualKeysOverride ?? getManualFraudKeys();
-  const manualKeys: ManualFraudKeys = {};
-  if (!envStatus?.envConfigured?.bdcourier && savedManual.bdcourier?.trim()) manualKeys.bdcourier = savedManual.bdcourier.trim();
-  if (!envStatus?.envConfigured?.fraudbd && savedManual.fraudbd?.trim()) manualKeys.fraudbd = savedManual.fraudbd.trim();
-  if (!envStatus?.envConfigured?.hoorin && savedManual.hoorin?.trim()) manualKeys.hoorin = savedManual.hoorin.trim();
-
-  const tok = getStoredAdminToken();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 38000);
-  try {
-    const res = await fetch("/api/fraud-check", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(tok ? { Authorization: `Bearer ${tok}`, "X-Admin-Token": tok } : {}),
+  const candidates: {
+    id: keyof ManualFraudKeys;
+    name: string;
+    key: string;
+    run: (key: string) => Promise<{ ok: boolean; data?: any; httpStatus?: number; apiError?: "TIMEOUT" | "RATE_LIMIT" | "AUTH_ERROR" | "SERVER_ERROR"; error?: string }>;
+  }[] = [
+    {
+      id: "bdcourier",
+      name: "BD Courier",
+      key: String(_envFraudKeys.bdcourier || savedManual.bdcourier || "").trim(),
+      run: async (key) => {
+        const res = await fetchDirectWithTimeout("https://api.bdcourier.com/courier-check", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${key}`,
+          },
+          body: JSON.stringify({ phone: clean }),
+        });
+        if (!res.ok) {
+          const txt = await res.text().catch(() => "");
+          return { ok: false, httpStatus: res.status, error: `BD Courier HTTP ${res.status}${txt ? ": " + txt.slice(0, 120) : ""}` };
+        }
+        const json: any = await res.json().catch(() => null);
+        if (json?.status === "success" && json?.data) return { ok: true, data: json.data };
+        if (json?.data && typeof json.data === "object") return { ok: true, data: json.data };
+        return { ok: false, httpStatus: 502, apiError: "SERVER_ERROR", error: json?.message || "BD Courier returned empty payload" };
       },
-      body: JSON.stringify({ phone: clean, manualKeys }),
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
+    },
+    {
+      id: "fraudbd",
+      name: "FraudBD",
+      key: String(_envFraudKeys.fraudbd || savedManual.fraudbd || "").trim(),
+      run: async (key) => {
+        const res = await fetchDirectWithTimeout("https://fraudbd.com/api/check-courier-info", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            api_key: key,
+            Authorization: `Bearer ${key}`,
+          },
+          body: JSON.stringify({ phone: clean, phone_number: clean }),
+        });
+        if (!res.ok) return { ok: false, httpStatus: res.status, error: `FraudBD HTTP ${res.status}` };
+        const json: any = await res.json().catch(() => null);
+        if (!json || typeof json !== "object") return { ok: false, httpStatus: 502, apiError: "SERVER_ERROR", error: "FraudBD invalid JSON" };
+        return { ok: true, data: normalizeThirdPartyPayload(json) };
+      },
+    },
+    {
+      id: "hoorin",
+      name: "Hoorin",
+      key: String(_envFraudKeys.hoorin || savedManual.hoorin || "").trim(),
+      run: async (key) => {
+        const url = `https://dash.hoorin.com/api/courier/search.php?apiKey=${encodeURIComponent(key)}&searchTerm=${encodeURIComponent(clean)}`;
+        const res = await fetchDirectWithTimeout(url, { method: "GET" });
+        if (!res.ok) return { ok: false, httpStatus: res.status, error: `Hoorin HTTP ${res.status}` };
+        const json: any = await res.json().catch(() => null);
+        if (!json || typeof json !== "object") return { ok: false, httpStatus: 502, apiError: "SERVER_ERROR", error: "Hoorin invalid JSON" };
+        return { ok: true, data: normalizeThirdPartyPayload(json) };
+      },
+    },
+  ].filter((p) => Boolean(p.key));
 
-    const json: any = await res.json().catch(() => null);
-    if (json?.code === "NO_API_KEY") {
-      const errRep = evaluateFraudPayload(null, {
-        phone: clean,
-        orderAmount,
-        sitePreviousSuccessCount,
-        apiError: "AUTH_ERROR",
-      });
-      return { ...errRep, needsApiKey: true, errorDetail: json?.error };
-    }
-
-    // Distinguish expired Admin session from an invalid BD Courier API key
-    if (json?.code === "ADMIN_UNAUTHORIZED" || (res.status === 401 && !json?.attemptedProviders)) {
-      const errRep = evaluateFraudPayload(null, {
-        phone: clean,
-        orderAmount,
-        sitePreviousSuccessCount,
-        httpStatus: 401,
-      });
-      errRep.primaryCondition = {
-        ...errRep.primaryCondition,
-        labelBn: "অ্যাডমিন সেশন যাচাই হয়নি (লগইন রিফ্রেশ করুন)",
-        actionBn: "BD Courier API Key ভুল নয় — আপনার Admin সেশন টোকেন যাচাই করা যায়নি। পেজ রিফ্রেশ করে পুনরায় লগইন করুন।",
-      };
-      return {
-        ...errRep,
-        adminUnauthorized: true,
-        errorDetail: json?.error || "Admin session token rejected (HTTP 401).",
-      };
-    }
-
-    if (res.status === 429) {
-      return {
-        ...evaluateFraudPayload(null, { phone: clean, orderAmount, sitePreviousSuccessCount, httpStatus: 429 }),
-        errorDetail: json?.error || "Rate limit exceeded (HTTP 429).",
-        attemptedProviders: json?.attemptedProviders || [],
-      };
-    }
-
-    if (!res.ok || !json?.success) {
-      const errRep = evaluateFraudPayload(null, {
-        phone: clean,
-        orderAmount,
-        sitePreviousSuccessCount,
-        httpStatus: json?.httpStatus || res.status,
-        apiError: json?.apiError,
-      });
-      return {
-        ...errRep,
-        errorDetail: json?.error || `Provider HTTP ${json?.httpStatus || res.status}`,
-        attemptedProviders: json?.attemptedProviders || [],
-      };
-    }
-
-    const report = json?.data && typeof json.data === "object"
-      ? evaluateFraudPayload(json.data, { phone: clean, orderAmount, sitePreviousSuccessCount })
-      : evaluateFraudPayload({ _emptyResponse: true }, { phone: clean, orderAmount, sitePreviousSuccessCount });
-
-    if (json.providerName) report.providerName = String(json.providerName);
-
-    if (report.primaryCondition.group !== 1 || report.primaryCondition.code === "EMPTY_RESPONSE") {
-      saveCachedReport(report);
-    }
-    return { ...report, attemptedProviders: json?.attemptedProviders || [] };
-  } catch (e: any) {
-    clearTimeout(timer);
-    const isTimeout = e?.name === "AbortError";
-    return {
-      ...evaluateFraudPayload(null, {
-        phone: clean,
-        orderAmount,
-        sitePreviousSuccessCount,
-        apiError: isTimeout ? "TIMEOUT" : "SERVER_ERROR",
-      }),
-      errorDetail: e?.message || "Network error calling /api/fraud-check",
-    };
+  if (candidates.length === 0) {
+    const errRep = evaluateFraudPayload(null, { phone: clean, orderAmount, sitePreviousSuccessCount, apiError: "AUTH_ERROR" });
+    return { ...errRep, needsApiKey: true, errorDetail: "No API key loaded from Proxy ENV or manual fallback." };
   }
+
+  const attemptedProviders: { provider: string; ok: boolean; error?: string }[] = [];
+  let lastHttpStatus = 502;
+  let lastApiError: "TIMEOUT" | "RATE_LIMIT" | "AUTH_ERROR" | "SERVER_ERROR" = "SERVER_ERROR";
+  let lastErrorMsg = "All providers failed.";
+
+  for (const p of candidates) {
+    try {
+      const result = await p.run(p.key);
+      if (result.ok && result.data) {
+        attemptedProviders.push({ provider: p.name, ok: true });
+        const report = evaluateFraudPayload(result.data, { phone: clean, orderAmount, sitePreviousSuccessCount });
+        report.providerName = p.name;
+        if (report.primaryCondition.group !== 1 || report.primaryCondition.code === "EMPTY_RESPONSE") {
+          saveCachedReport(report);
+        }
+        return { ...report, attemptedProviders };
+      }
+      lastHttpStatus = result.httpStatus || 502;
+      lastApiError = result.apiError || (lastHttpStatus === 429 ? "RATE_LIMIT" : lastHttpStatus === 401 || lastHttpStatus === 403 ? "AUTH_ERROR" : "SERVER_ERROR");
+      lastErrorMsg = result.error || `${p.name} failed`;
+      attemptedProviders.push({ provider: p.name, ok: false, error: lastErrorMsg });
+    } catch (e: any) {
+      const isTimeout = e?.name === "AbortError";
+      lastHttpStatus = isTimeout ? 504 : 502;
+      lastApiError = isTimeout ? "TIMEOUT" : "SERVER_ERROR";
+      lastErrorMsg = isTimeout ? `${p.name} timed out` : `${p.name}: ${e?.message || "Network/CORS error"}`;
+      attemptedProviders.push({ provider: p.name, ok: false, error: lastErrorMsg });
+    }
+  }
+
+  const failRep = evaluateFraudPayload(null, {
+    phone: clean,
+    orderAmount,
+    sitePreviousSuccessCount,
+    httpStatus: lastHttpStatus,
+    apiError: lastApiError,
+  });
+  return { ...failRep, errorDetail: lastErrorMsg, attemptedProviders };
 }
 
 export function isRiskyCondition(riskLevel?: string): boolean {

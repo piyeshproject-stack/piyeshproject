@@ -20,9 +20,9 @@ import {
 } from "lucide-react";
 import type { FraudReport, Order } from "../types";
 import {
-  fetchFraudEnvStatus,
   fetchLiveFraudReport,
   getCachedReport,
+  getEnvFraudStatus,
   getManualFraudKeys,
   getRiskTagStyle,
   hasAnyManualFraudKey,
@@ -122,47 +122,38 @@ export function FraudCheckModal({
       return;
     }
 
-    let cancelled = false;
     setKeyDraft(getManualFraudKeys());
 
-    const init = async () => {
-      const status = await fetchFraudEnvStatus();
-      if (cancelled) return;
-      setEnvStatus(status);
+    const status = getEnvFraudStatus();
+    setEnvStatus(status);
 
-      if (initialMode === "details" && order.fraudCheck) {
-        setReport(order.fraudCheck);
-        setCachePrompt(null);
-        setShowKeyPanel(false);
-        setLoading(false);
-        return;
-      }
+    if (initialMode === "details" && order.fraudCheck) {
+      setReport(order.fraudCheck);
+      setCachePrompt(null);
+      setShowKeyPanel(false);
+      setLoading(false);
+      return;
+    }
 
-      // Check 24h cache first before hitting API
-      const cached = getCachedReport(order.customerPhone);
-      if (cached) {
-        setReport(order.fraudCheck || null);
-        setCachePrompt(cached);
-        setShowKeyPanel(false);
-        setLoading(false);
-        return;
-      }
+    // Check 24h cache first before hitting provider API directly from browser
+    const cached = getCachedReport(order.customerPhone);
+    if (cached) {
+      setReport(order.fraudCheck || null);
+      setCachePrompt(cached);
+      setShowKeyPanel(false);
+      setLoading(false);
+      return;
+    }
 
-      // If no ENV key and no manual fallback key saved, open inline API key setup panel
-      if (!status.hasAnyEnvKey && !hasAnyManualFraudKey()) {
-        setReport(null);
-        setShowKeyPanel(true);
-        setLoading(false);
-        return;
-      }
+    // If no ENV key loaded from proxy login and no manual fallback key saved, open API key setup panel
+    if (!status.hasAnyEnvKey && !hasAnyManualFraudKey()) {
+      setReport(null);
+      setShowKeyPanel(true);
+      setLoading(false);
+      return;
+    }
 
-      await runLive(order, status);
-    };
-
-    init();
-    return () => {
-      cancelled = true;
-    };
+    runLive(order, status);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order?.id, initialMode]);
 
@@ -245,9 +236,9 @@ export function FraudCheckModal({
             <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Provider API Keys (Failover Chain)</h3>
+                  <h3 className="text-sm font-bold text-slate-900">Provider API Keys (Browser Direct Failover)</h3>
                   <p className="text-[11px] text-slate-600">
-                    Cloudflare ENV-এ সেট করা কীগুলো হাইড ও সিকিউরড থাকে। ENV-এ না থাকলে নিচে ম্যানুয়ালি দিন।
+                    লগইন সফল হলে Proxy ENV থেকে কীগুলো মেমরিতে লোড হয় (কোনো CF ফাংশন কল হয় না)। ENV-এ না থাকলে নিচে ম্যানুয়ালি দিন।
                   </p>
                 </div>
                 <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-700">Admin Only</span>
@@ -265,7 +256,7 @@ export function FraudCheckModal({
                       <span className="text-xs font-bold text-slate-800">{prov.label}</span>
                       {envOn ? (
                         <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
-                          <Lock size={12} /> Cloudflare ENV Active (Hidden)
+                          <Lock size={12} /> Proxy ENV Loaded (Hidden)
                         </span>
                       ) : (
                         <input
@@ -343,8 +334,8 @@ export function FraudCheckModal({
           {loading && (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 py-14 text-center">
               <Loader2 size={28} className="animate-spin text-indigo-600" />
-              <div className="mt-3 text-sm font-bold text-slate-800">সিকিউর সার্ভার দিয়ে যাচাই হচ্ছে…</div>
-              <div className="mt-1 text-xs text-slate-500">BD Courier → FraudBD → Hoorin (অটো ফলব্যাক চেইন)</div>
+              <div className="mt-3 text-sm font-bold text-slate-800">ব্রাউজার থেকে সরাসরি যাচাই হচ্ছে…</div>
+              <div className="mt-1 text-xs text-slate-500">BD Courier → FraudBD → Hoorin (কোনো Cloudflare Function কল নেই)</div>
             </div>
           )}
 

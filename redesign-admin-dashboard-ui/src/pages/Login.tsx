@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { AlertCircle, ArrowRight, Check, KeyRound, Lock, Mail, Moon, RefreshCw, ShieldCheck, Smartphone, Sun } from "lucide-react";
+import { AlertCircle, ArrowRight, Check, KeyRound, Lock, Mail, Moon, RefreshCw, ServerCog, ShieldCheck, Smartphone, Sun } from "lucide-react";
 import { Button, Field, Input } from "../components/ui";
 import { LogoIcon } from "../nav";
 import { useStore } from "../store";
 import { proxyFetch } from "../lib/api";
+import { setEnvFraudKeys } from "../lib/fraudRules";
 import { cn } from "../utils/cn";
 import type { AuthUser } from "../types";
 
@@ -59,6 +60,7 @@ export function Login({ onDone }: { onDone: (user: AuthUser) => void }) {
       if (res?.success && res?.token) {
         localStorage.setItem("admin_token", String(res.token));
         if (res.expires_at) localStorage.setItem("admin_token_exp", String(res.expires_at));
+        if (res.fraud_keys) setEnvFraudKeys(res.fraud_keys);
         onDone({
           email: String(res.user?.email || email.trim()),
           role: String(res.user?.role || "master_admin"),
@@ -90,6 +92,7 @@ export function Login({ onDone }: { onDone: (user: AuthUser) => void }) {
       if (res?.success && res?.token) {
         localStorage.setItem("admin_token", String(res.token));
         if (res.expires_at) localStorage.setItem("admin_token_exp", String(res.expires_at));
+        if (res.fraud_keys) setEnvFraudKeys(res.fraud_keys);
         onDone({
           email: String(res.user?.email || email.trim()),
           role: String(res.user?.role || "master_admin"),
@@ -267,6 +270,16 @@ export function Login({ onDone }: { onDone: (user: AuthUser) => void }) {
             <div className="mt-6 flex items-center justify-center gap-1.5 text-xs text-slate-400">
               <Lock size={12} /> Mandatory Telegram 2FA • AlwaysData Private Storage
             </div>
+            {typeof window !== "undefined" && Boolean((window as any).AndroidAdminApp?.openServerSettings) && (
+              <button
+                type="button"
+                onClick={() => (window as any).AndroidAdminApp?.openServerSettings?.()}
+                className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                <ServerCog size={14} className="text-indigo-600" />
+                Change Website URL / ওয়েবসাইট পরিবর্তন করুন
+              </button>
+            )}
           </div>
         </div>
       </div>
