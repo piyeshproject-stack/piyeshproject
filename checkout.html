@@ -202,13 +202,19 @@
                         <input class="form-input" id="custName" placeholder="Your full name">
                     </div>
                     <div class="form-group">
+                        <label class="form-label">Email (optional)</label>
+                        <input class="form-input" id="custEmail" placeholder="email@example.com" type="email">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
                         <label class="form-label">Phone Number *</label>
                         <input class="form-input" id="custPhone" placeholder="01XXXXXXXXX" type="tel">
                     </div>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">Email (optional)</label>
-                    <input class="form-input" id="custEmail" placeholder="email@example.com" type="email">
+                    <div class="form-group">
+                        <label class="form-label">Secondary Phone (optional)</label>
+                        <input class="form-input" id="custPhone2" placeholder="01XXXXXXXXX (optional)" type="tel">
+                    </div>
                 </div>
                 <button class="btn btn-primary btn-full" id="step1ContinueBtn" onclick="goStep2()">Continue to Delivery →</button>
             </div>
@@ -454,22 +460,136 @@ var isDirectOrder = new URLSearchParams(window.location.search).get('direct') ==
 var isSelectedCheckout = new URLSearchParams(window.location.search).get('mode') === 'selected';
 var DIRECT_KEY = (typeof CONFIG !== 'undefined' && CONFIG.DIRECT_ORDER_KEY) ? CONFIG.DIRECT_ORDER_KEY : 'fbr_direct_order';
 
+// ── Local-First Helpers (instant checkout paint before /checkout-data responds) ──
+function loadLocalCartItems() {
+    var items = [];
+    if (isDirectOrder) {
+        try { items = JSON.parse(localStorage.getItem(DIRECT_KEY) || '[]'); } catch(e) { items = []; }
+        if (window.BRAND && BRAND.enrichCartArray) items = BRAND.enrichCartArray(items);
+    } else if (isSelectedCheckout) {
+        try { items = JSON.parse(localStorage.getItem('fbr_checkout_items') || '[]'); } catch(e) { items = []; }
+        if (!items.length) {
+            items = getCart().filter(function(i) { return i.selected !== false; });
+        }
+    } else {
+        items = getCart().filter(function(i) { return i.selected !== false; });
+    }
+    return Array.isArray(items) ? items : [];
+}
+
+// Compute live unit price using codebase convention: flash_sale_price is a DISCOUNT subtracted from base_price
+function resolveLiveProductPrice(prod, item) {
+    if (!prod) return NaN;
+    var base = Number(prod.base_price);
+    if (!isFinite(base) || base <= 0) return NaN;
+    var flashDiscount = Number(prod.flash_sale_price || 0);
+    if (!isFinite(flashDiscount) || flashDiscount < 0) flashDiscount = 0;
+
+    var extra = 0;
+    var variants = prod.variants;
+    if (typeof variants === 'string') {
+        try { variants = JSON.parse(variants); } catch(e) { variants = []; }
+    }
+    if (Array.isArray(variants) && variants.length && item) {
+        var wantColor = String(item.color || '').trim().toLowerCase();
+        var wantSize  = String(item.size || '').trim().toLowerCase();
+        var matchedVar = variants.find(function(v) {
+            var vColor = String((v && (v.colorName || v.color)) || '').trim().toLowerCase();
+            return wantColor && vColor === wantColor;
+        }) || variants[0];
+
+        if (matchedVar && wantSize) {
+            var szRaw = matchedVar.sizes;
+            if (Array.isArray(szRaw)) {
+                var matchedSize = szRaw.find(function(s) {
+                    return String((s && (s.size || s.name || s.label)) || '').trim().toLowerCase() === wantSize;
+                });
+                if (matchedSize && isFinite(Number(matchedSize.extraPrice))) {
+                    extra = Number(matchedSize.extraPrice);
+                }
+            } else if (szRaw && typeof szRaw === 'object' && matchedVar.extraPrices && typeof matchedVar.extraPrices === 'object') {
+                var epKeys = Object.keys(matchedVar.extraPrices);
+                for (var k = 0; k < epKeys.length; k++) {
+                    if (epKeys[k].trim().toLowerCase() === wantSize) {
+                        var parsedExtra = Number(matchedVar.extraPrices[epKeys[k]]);
+                        if (isFinite(parsedExtra)) extra = parsedExtra;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    var finalPrice = base - flashDiscount + extra;
+    return finalPrice > 0 ? finalPrice : NaN;
+}
+
+// Silently reconcile/overwrite local cart prices & names with authoritative backend rows after /checkout-data arrives
+function reconcileCartWithBackendProducts(liveProducts) {
+    if (!Array.isArray(liveProducts) || !liveProducts.length || !Array.isArray(cart) || !cart.length) return false;
+    var prodMap = {};
+    liveProducts.forEach(function(p) {
+        if (p && p.id !== undefined && p.id !== null) prodMap[String(p.id)] = p;
+    });
+    var changed = false;
+    cart.forEach(function(item) {
+        var pid = String(item.productId || item.id || '');
+        var live = prodMap[pid];
+        if (!live) return;
+        var livePrice = resolveLiveProductPrice(live, item);
+        if (isFinite(livePrice) && livePrice > 0 && Number(item.price) !== livePrice) {
+            item.price = livePrice;
+            changed = true;
+        }
+        if (live.name && item.productName !== live.name) {
+            item.productName = live.name;
+            changed = true;
+        }
+    });
+    return changed;
+}
+
+function appendQueryParam(url, key, val) {
+    if (!url || !val) return url;
+    return url + (url.indexOf('?') === -1 ? '?' : '&') + encodeURIComponent(key) + '=' + encodeURIComponent(val);
+}
+
+// Synchronous first-paint boot: apply CHECKOUT_STEPS & render local Order Summary immediately
+// without waiting for external defer scripts or the backend /checkout-data round-trip.
+(function immediateLocalFirstBoot() {
+    try {
+        cart = loadLocalCartItems();
+        var navBrandEl = document.getElementById('navBrand');
+        if (navBrandEl && typeof CONFIG !== 'undefined' && CONFIG.STORE_NAME) {
+            navBrandEl.textContent = CONFIG.STORE_NAME;
+        }
+        if (isPickup) {
+            deliveryCharge = 0;
+            var s2w = document.getElementById('step2Wrap');
+            if (s2w) s2w.style.display = 'none';
+            else if (document.getElementById('step2dot')) document.getElementById('step2dot').style.display = 'none';
+            if (document.getElementById('line12')) document.getElementById('line12').style.width = '100%';
+            if (document.getElementById('line23')) document.getElementById('line23').style.display = 'none';
+            if (document.getElementById('backBtn')) document.getElementById('backBtn').setAttribute('onclick', 'goStep(1)');
+        } else if (typeof applyCheckoutStepMode === 'function') {
+            applyCheckoutStepMode();
+        }
+        if (cart.length && typeof renderSummaryItems === 'function') {
+            renderSummaryItems();
+        }
+    } catch (e) {}
+})();
+
 // ── Init ─────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', function() {
-    // Direct Order বা Selected Cart Checkout হলে নির্দিষ্ট আইটেম load করো, বাকি cart অক্ষত থাকবে
-    if (isDirectOrder) {
-        try { cart = JSON.parse(localStorage.getItem(DIRECT_KEY) || '[]'); } catch(e) { cart = []; }
-        if (window.BRAND && BRAND.enrichCartArray) cart = BRAND.enrichCartArray(cart);
-        if (!cart.length) { window.location.href = (window.BRAND ? BRAND.url('/shop') : '/shop'); return; }
-    } else if (isSelectedCheckout) {
-        try { cart = JSON.parse(localStorage.getItem('fbr_checkout_items') || '[]'); } catch(e) { cart = []; }
-        if (!cart.length) {
-            cart = getCart().filter(function(i) { return i.selected !== false; });
-        }
-        if (!cart.length) { window.location.href = (window.BRAND ? BRAND.url('/cart') : '/cart'); return; }
-    } else {
-        cart = getCart().filter(function(i) { return i.selected !== false; });
-        if (!cart.length) { window.location.href = (window.BRAND ? BRAND.url('/cart') : '/cart'); return; }
+    // Reuse cart loaded during immediateLocalFirstBoot; only re-read if empty
+    if (!cart.length) {
+        cart = loadLocalCartItems();
+    }
+    if (!cart.length) {
+        var fallbackHref = isDirectOrder ? '/shop' : '/cart';
+        window.location.href = (window.BRAND ? BRAND.url(fallbackHref) : fallbackHref);
+        return;
     }
 
     if (isPickup) {
@@ -504,7 +624,16 @@ document.addEventListener('DOMContentLoaded', function() {
         } catch(e) {}
     };
 
-    var p1, p2, p3, p4, p5;
+    var p1, p2, p3, p4, p5, p6 = Promise.resolve({data:[]});
+    // Collect unique product IDs from local cart so backend /checkout-data can return authoritative live prices
+    var _cartIdSeen = {};
+    var cartProdIds = [];
+    cart.forEach(function(item) {
+        var pid = String(item.productId || item.id || '').trim();
+        if (pid && !_cartIdSeen[pid]) { _cartIdSeen[pid] = true; cartProdIds.push(pid); }
+    });
+    var cartProdIdsParam = cartProdIds.slice(0, 50).join(',');
+
     try {
         if (CONFIG.DB_PROVIDER === 'supabase') {
             if (!window.supabaseClient) {
@@ -543,9 +672,11 @@ document.addEventListener('DOMContentLoaded', function() {
             // 1. Primary: AlwaysData Backend (/checkout-data — live, non-cached transactional data; RAM-cached in Go proxy)
             var apiBaseCk = ((CONFIG.PROXY_API_URL || CONFIG.HF_API_BASE || '') + '').replace(/\/+$/, '');
             var cfCkUrl = window.BRAND ? window.BRAND.api("/api/checkout-data") : "/api/checkout-data";
+            if (cartProdIdsParam) cfCkUrl = appendQueryParam(cfCkUrl, 'product_ids', cartProdIdsParam);
             var masterPromise;
             if (apiBaseCk) {
                 var pCkUrl = window.BRAND ? window.BRAND.api(apiBaseCk + "/checkout-data") : (apiBaseCk + "/checkout-data");
+                if (cartProdIdsParam) pCkUrl = appendQueryParam(pCkUrl, 'product_ids', cartProdIdsParam);
                 masterPromise = fetch(pCkUrl, { cache: 'no-store' })
                     .then(function(r){ return r.json(); })
                     .then(function(pRes){
@@ -604,16 +735,22 @@ document.addEventListener('DOMContentLoaded', function() {
                 checkoutProdCats = (r.success && r.data && Array.isArray(r.data.product_categories)) ? r.data.product_categories : [];
                 return { data: addOnceList.map(function(d) { if(typeof d.gallery_images==='string') try{ d.gallery_images=JSON.parse(d.gallery_images); }catch(e){} if(typeof d.variants==='string') try{ d.variants=JSON.parse(d.variants); }catch(e){} return d; }) };
             });
+            p6 = masterPromise.then(function(r) {
+                var liveProds = (r.success && r.data && Array.isArray(r.data.cart_products)) ? r.data.cart_products : [];
+                return { data: liveProds };
+            });
         } else {
             p1 = Promise.resolve({data:{}}); p2 = Promise.resolve({data:[]}); p3 = Promise.resolve({data:[]}); p4 = Promise.resolve({data:[]}); p5 = Promise.resolve({data:[]});
         }
 
-        Promise.all([p1, p2, p3, p4, p5]).then(function(results) {
+        Promise.all([p1, p2, p3, p4, p5, p6]).then(function(results) {
         settings = results[0].data || {};
         zones    = (results[1].data || []).map(normalizeDeliveryZone);
         addons   = results[2].data || [];
         allPromos = results[3].data || [];
         addOnceProducts = results[4].data || [];
+        // Silently overwrite local cart prices/names with authoritative backend values (keeps local data if unavailable)
+        reconcileCartWithBackendProducts(results[5] ? results[5].data : []);
 
         // If user/parallel BDAPI already selected a district before zones finished loading, recalculate immediately
         var _distEl = document.getElementById('distSelect');
@@ -802,8 +939,11 @@ function getAddOncePrice(p) {
 }
 
 function getAddOnceImg(p) {
-    if (p.variants && p.variants.length && p.variants[0].imageUrl) return p.variants[0].imageUrl;
+    // Non-color gallery_images cover is always primary before variant photos
     if (p.gallery_images && p.gallery_images.length) return p.gallery_images[0];
+    if (p.variants && p.variants.length && (p.variants[0].imageUrl || p.variants[0].image)) {
+        return p.variants[0].imageUrl || p.variants[0].image;
+    }
     return '';
 }
 
@@ -830,13 +970,19 @@ function renderAddOnce() {
 function buildAddOnceCardHtml(p) {
     var price = getAddOncePrice(p);
     var img   = getAddOnceImg(p);
-    var isSel = selectedAddOnce.some(function(x){ return x.id === p.id; });
+    var selObj = selectedAddOnce.find(function(x){ return x.id === p.id; });
+    var isSel = Boolean(selObj);
+    var variantPill = (selObj && (selObj.color || selObj.size))
+        ? '<div style="font-size:11px;font-weight:600;color:#4f46e5;margin-top:2px;">' + [selObj.color, selObj.size].filter(Boolean).join(' / ') + '</div>'
+        : '';
+    var slidesAttr = (typeof window.RX_SLIDES_ATTR === 'function') ? window.RX_SLIDES_ATTR(p) : '';
     return '<div class="add-once-card' + (isSel ? ' selected' : '') + '" onclick="toggleAddOnceProduct(\'' + p.id + '\', ' + price + ', \'' + (p.name||'').replace(/'/g,'') + '\', \'' + img + '\')" id="aoc_' + p.id + '">' +
-        (img ? '<img src="' + img + '" class="add-once-img" onerror="this.style.display=\'none\'">' : '') +
+        (img ? '<img src="' + (isSel && selObj.image ? selObj.image : img) + '"' + (isSel ? '' : slidesAttr) + ' class="add-once-img" onerror="this.style.display=\'none\'">' : '') +
         '<div style="flex:1;">' +
             '<div style="font-weight:700;font-size:14px;color:var(--text-dark);">' + (p.name||'') + '</div>' +
+            variantPill +
             (p.flash_sale_price > 0 ? '<div style="font-size:12px;color:#888;"><del>৳' + p.base_price + '</del></div>' : '') +
-            '<div style="font-size:15px;font-weight:800;color:#627EEA;">+৳' + price + '</div>' +
+            '<div style="font-size:15px;font-weight:800;color:#627EEA;">+৳' + (isSel ? selObj.price : price) + '</div>' +
         '</div>' +
         '<div style="width:22px;height:22px;border-radius:50%;border:2px solid ' + (isSel ? '#627EEA' : '#ddd') + ';background:' + (isSel ? '#627EEA' : 'transparent') + ';display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:all 0.2s;">' +
             (isSel ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>' : '') +
@@ -846,19 +992,41 @@ function buildAddOnceCardHtml(p) {
 
 function toggleAddOnceProduct(id, price, name, img) {
     var idx = selectedAddOnce.findIndex(function(x){ return x.id === id; });
+    var p = addOnceProducts.find(function(x){ return x.id === id; });
+
+    function refreshAoUI() {
+        addonTotal = selectedAddons.reduce(function(s,a){return s+a.price;},0) +
+                     selectedAddOnce.reduce(function(s,a){return s+a.price;},0);
+        updateSummaryTotals();
+        var cards = document.querySelectorAll('#aoc_' + id);
+        if (p) cards.forEach(function(c){ c.outerHTML = buildAddOnceCardHtml(p); });
+    }
+
     if (idx > -1) {
         selectedAddOnce.splice(idx, 1);
-    } else {
-        selectedAddOnce.push({ id: id, price: price, name: name, image: img });
+        refreshAoUI();
+        return;
     }
-    // Update addonTotal
-    addonTotal = selectedAddons.reduce(function(s,a){return s+a.price;},0) +
-                 selectedAddOnce.reduce(function(s,a){return s+a.price;},0);
-    updateSummaryTotals();
-    // Refresh all cards showing this product (preview + sheet)
-    var cards = document.querySelectorAll('#aoc_' + id);
-    var p = addOnceProducts.find(function(x){ return x.id === id; });
-    if (p) cards.forEach(function(c){ c.outerHTML = buildAddOnceCardHtml(p); });
+
+    if (p && typeof window.RX_OPEN_VARIANT_PICKER === 'function') {
+        window.RX_OPEN_VARIANT_PICKER(p, {
+            mode: 'add_once',
+            onConfirm: function(choice) {
+                selectedAddOnce.push({
+                    id: id,
+                    price: choice.price,
+                    name: name,
+                    image: choice.image || img,
+                    color: choice.color || '',
+                    size: choice.size || ''
+                });
+                refreshAoUI();
+            }
+        });
+    } else {
+        selectedAddOnce.push({ id: id, price: price, name: name, image: img, color: '', size: '' });
+        refreshAoUI();
+    }
 }
 
 function openAddOnceSheet() {
@@ -1089,13 +1257,16 @@ function getCheckoutSteps() {
     if (typeof window.hasFeature === 'function' && !window.hasFeature('ck2s')) {
         return 3;
     }
+    // Prioritize build-time Cloudflare env var (CONFIG.CHECKOUT_STEPS) so stale localStorage never overrides it
+    if (typeof CONFIG !== 'undefined' && (CONFIG.CHECKOUT_STEPS === 2 || CONFIG.CHECKOUT_STEPS === 3)) {
+        return CONFIG.CHECKOUT_STEPS;
+    }
     try {
         var cached = JSON.parse(localStorage.getItem('rx_site_config') || 'null');
         if (cached && (cached.checkout_steps === 2 || cached.checkout_steps === 3)) {
             return cached.checkout_steps;
         }
     } catch (e) {}
-    if (typeof CONFIG !== 'undefined' && CONFIG.CHECKOUT_STEPS === 2) return 2;
     return 3;
 }
 
@@ -1117,7 +1288,7 @@ function applyCheckoutStepMode() {
         if (s3Wrap) s3Wrap.style.display = 'none';
         if (s1Btn) s1Btn.style.display = 'none';
         if (back2) back2.style.display = 'none';
-        goStep(1);
+        goStep(currentStep === 3 ? 3 : 1);
     } else {
         if (s1Lbl) s1Lbl.textContent = isBn ? 'আপনার তথ্য' : 'Your Info';
         if (s2Lbl) s2Lbl.textContent = isBn ? 'ডেলিভারি' : 'Delivery';
@@ -1998,17 +2169,20 @@ function applyPublicPromo(cleanCode) {
 function placeOrder() {
     if (!selectedPayMethod) { alert('Please select a payment method'); return; }
 
-    var name  = document.getElementById('custName').value.trim();
-    var phone = document.getElementById('custPhone').value.trim();
-    var email = document.getElementById('custEmail').value.trim();
-    var div   = isPickup ? 'Pickup' : document.getElementById('divSelect').value;
-    var dist  = isPickup ? 'Pickup' : document.getElementById('distSelect').value;
-    var upa   = isPickup ? 'Pickup' : document.getElementById('upaSelect').value;
-    var addr  = isPickup ? (settings.store_address || 'Store Pickup') : document.getElementById('custAddress').value.trim();
+    var name   = document.getElementById('custName').value.trim();
+    var phone  = document.getElementById('custPhone').value.trim();
+    var phone2 = document.getElementById('custPhone2') ? document.getElementById('custPhone2').value.trim() : '';
+    var email  = document.getElementById('custEmail').value.trim();
+    var div    = isPickup ? 'Pickup' : document.getElementById('divSelect').value;
+    var dist   = isPickup ? 'Pickup' : document.getElementById('distSelect').value;
+    var upa    = isPickup ? 'Pickup' : document.getElementById('upaSelect').value;
+    var addr   = isPickup ? (settings.store_address || 'Store Pickup') : document.getElementById('custAddress').value.trim();
+    // Append backup phone into address text only when provided so legacy proxies & parcel slips always show it
+    var addrWithAlt = (phone2 && addr.indexOf(phone2) === -1) ? (addr + ' (Alt Phone: ' + phone2 + ')') : addr;
 
     // Save Address locally for Profile page
     if (!isPickup) {
-        localStorage.setItem('fbr_address', JSON.stringify({ name: name, phone: phone, email: email, division: div, district: dist, upazila: upa, address: addr }));
+        localStorage.setItem('fbr_address', JSON.stringify({ name: name, phone: phone, secondary_phone: phone2, email: email, division: div, district: dist, upazila: upa, address: addr }));
     }
 
     var subtotal = cart.reduce(function(s,i){return s+i.price*(i.quantity||1);},0);
@@ -2097,18 +2271,22 @@ function placeOrder() {
 
     var isPureCodCheckout = (selectedPayMethod === 'cod' && advancePayable <= 0 && !senderNum && !trxId && !paymentProofObj);
     var orderData = {
-        id:             orderId,
-        customer_name:  name,
-        customer_phone: phone,
-        customer_email: email,
-        division:       div,
-        district:       dist,
-        upazila:        upa,
-        address:        addr,
+        id:              orderId,
+        customer_name:   name,
+        customer_phone:  phone,
+        secondary_phone: phone2 || null,
+        customer_email:  email,
+        division:        div,
+        district:        dist,
+        upazila:         upa,
+        address:         addrWithAlt,
         items:          cart,
         addons:         [].concat(
                             selectedAddons.map(function(a){return a.name;}),
-                            selectedAddOnce.map(function(a){return a.name + ' (Add-Once)';})
+                            selectedAddOnce.map(function(a){
+                                var vInfo = [a.color, a.size].filter(Boolean).join(', ');
+                                return a.name + (vInfo ? ' [' + vInfo + ']' : '') + ' (Add-Once)';
+                            })
                         ).join(', ') || 'None',
         subtotal:       subtotal,
         addon_total:    addonTotal,
@@ -2441,7 +2619,7 @@ function sendOrderNotification(order) {
     var fbTag = fbRoutes.length ? ('\n⚠️ Route: CF Backup (' + Array.from(new Set(fbRoutes)).join(', ') + ')') : '';
     var msg = '🛍️ *NEW ORDER* — #' + order.id + (order.order_group_id && order.order_group_id !== order.id ? ' (Group #' + order.order_group_id + ')' : '') + '\n' +
               brandLine + '\n' +
-              '👤 ' + (order.customer_name || '—') + ' | 📞 ' + (order.customer_phone || '—') + '\n' +
+              '👤 ' + (order.customer_name || '—') + ' | 📞 ' + (order.customer_phone || '—') + (order.secondary_phone ? ' / ' + order.secondary_phone : '') + '\n' +
               '📍 ' + (order.district || '—') + ', ' + (order.division || '—') + '\n' +
               '📝 Type: ' + (order.order_type === 'pickup' ? '🚶 Pickup' : '🚚 Delivery') + '\n' +
               '💳 Method: ' + (order.payment_method || '—') + ' (' + (order.payment_status || 'Pending') + ')\n' +
@@ -2473,11 +2651,12 @@ function sendDraftNotification() {
     if (!settings.telegram_draft_bot || !settings.telegram_draft_chat) return;
     var name   = document.getElementById('custName')  ? document.getElementById('custName').value.trim()  : '';
     var phone  = document.getElementById('custPhone') ? document.getElementById('custPhone').value.trim() : '';
+    var phone2 = document.getElementById('custPhone2') ? document.getElementById('custPhone2').value.trim() : '';
     var subtotal = cart.reduce(function(s,i){return s+i.price*(i.quantity||1);},0);
 
     var msg = '⚠️ *DRAFT ORDER* — Tab switched!\n\n' +
               (name  ? '👤 ' + name  + '\n' : '') +
-              (phone ? '📞 ' + phone + '\n' : '') +
+              (phone ? '📞 ' + phone + (phone2 ? ' / ' + phone2 : '') + '\n' : '') +
               '🛒 Items: ' + cart.length + '\n' +
               '💰 Cart Value: ৳' + subtotal;
 
@@ -3349,14 +3528,16 @@ function triggerWeb3UsdtPay(invoiceId, usdtAmt, merchantWallet) {
 }
 
 function placeCryptoOrder(txid, usdt, isBackup, customOrderId) {
-    var name  = document.getElementById('custName').value.trim();
-    var phone = document.getElementById('custPhone').value.trim();
-    var email = document.getElementById('custEmail').value.trim();
-    var div   = isPickup ? 'Pickup' : document.getElementById('divSelect').value;
-    var dist  = isPickup ? 'Pickup' : document.getElementById('distSelect').value;
-    var upa   = isPickup ? 'Pickup' : document.getElementById('upaSelect').value;
-    var addr  = isPickup ? (settings.store_address || 'Store Pickup') : document.getElementById('custAddress').value.trim();
-    var total = updateSummaryTotals();
+    var name   = document.getElementById('custName').value.trim();
+    var phone  = document.getElementById('custPhone').value.trim();
+    var phone2 = document.getElementById('custPhone2') ? document.getElementById('custPhone2').value.trim() : '';
+    var email  = document.getElementById('custEmail').value.trim();
+    var div    = isPickup ? 'Pickup' : document.getElementById('divSelect').value;
+    var dist   = isPickup ? 'Pickup' : document.getElementById('distSelect').value;
+    var upa    = isPickup ? 'Pickup' : document.getElementById('upaSelect').value;
+    var addr   = isPickup ? (settings.store_address || 'Store Pickup') : document.getElementById('custAddress').value.trim();
+    var addrWithAlt = (phone2 && addr.indexOf(phone2) === -1) ? (addr + ' (Alt Phone: ' + phone2 + ')') : addr;
+    var total  = updateSummaryTotals();
 
     var methodLabel = intlPayMode === 'web3_usdt'
         ? 'Web3 USDT (BSC BEP-20)'
@@ -3374,13 +3555,20 @@ function placeCryptoOrder(txid, usdt, isBackup, customOrderId) {
         id:              orderId,
         customer_name:   name,
         customer_phone:  phone,
+        secondary_phone: phone2 || null,
         customer_email:  email,
         division:        div,
         district:        dist,
         upazila:         upa,
-        address:         addr,
+        address:         addrWithAlt,
         items:           cart,
-        addons:          selectedAddons.map(function(a){return a.name;}).join(', ') || 'None',
+        addons:          [].concat(
+                            selectedAddons.map(function(a){return a.name;}),
+                            selectedAddOnce.map(function(a){
+                                var vInfo = [a.color, a.size].filter(Boolean).join(', ');
+                                return a.name + (vInfo ? ' [' + vInfo + ']' : '') + ' (Add-Once)';
+                            })
+                        ).join(', ') || 'None',
         subtotal:        subtotal,
         addon_total:     addonTotal,
         delivery_charge: deliveryCharge,
@@ -3520,6 +3708,7 @@ function copyElementText(elId) {
             }
         });
     </script>
+    <script src="/assets/js/quick-variant-modal.js"></script>
 </body>
 </html>
 

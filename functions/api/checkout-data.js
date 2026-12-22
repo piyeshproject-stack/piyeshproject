@@ -36,14 +36,26 @@ export async function onRequestGet(context) {
             : env.DB.prepare("SELECT id,name,base_price,flash_sale_price,gallery_images,variants,brand_id FROM products WHERE is_add_once=1 AND is_active=1 AND (brand_id IS NULL OR brand_id = '' OR show_on_main = 1)");
         const p6 = env.DB.prepare("SELECT product_id, category_id FROM product_categories");
 
-        const [rawSettingsRes, zones, addons, promos, add_once, allBrands, prodCats] = await Promise.all([
+        // Optional live product price lookup for local-first checkout reconciliation
+        const rawIdsParam = (url.searchParams.get("product_ids") || "").trim();
+        const uniqueProductIds = Array.from(new Set(
+            rawIdsParam.split(",").map((id) => id.trim()).filter(Boolean)
+        )).slice(0, 50);
+        const p7 = uniqueProductIds.length
+            ? env.DB.prepare(
+                `SELECT id, name, base_price, flash_sale_price, variants, is_active FROM products WHERE id IN (${uniqueProductIds.map(() => "?").join(",")})`
+            ).bind(...uniqueProductIds).all().catch(() => ({ results: [] }))
+            : Promise.resolve({ results: [] });
+
+        const [rawSettingsRes, zones, addons, promos, add_once, allBrands, prodCats, cartProductsRes] = await Promise.all([
             p1.all(),
             p2.all(),
             p3.all(),
             p4.all(),
             p5.all().catch(() => ({ results: [] })),
             getAllActiveBrands(env),
-            p6.all().catch(() => ({ results: [] }))
+            p6.all().catch(() => ({ results: [] })),
+            p7
         ]);
 
         const rawSettings = (rawSettingsRes.results && rawSettingsRes.results.length) ? rawSettingsRes.results[0] : {};
@@ -69,6 +81,7 @@ export async function onRequestGet(context) {
             promos: promos.results || [],
             add_once: add_once.results || [],
             product_categories: prodCats.results || [],
+            cart_products: cartProductsRes.results || [],
             web3_config: {
                 reown_project_id: env.REOWN_PROJECT_ID || "",
                 merchant_wallet: mergedSettings.web3_wallet_address || env.MERCHANT_WALLET || "",

@@ -12,6 +12,7 @@ export async function onRequestPost(context) {
     try {
         await ensureBrandSchema(env);
         try { await env.DB.prepare("ALTER TABLE orders ADD COLUMN payment_proof TEXT DEFAULT NULL").run(); } catch (e) { }
+        try { await env.DB.prepare("ALTER TABLE orders ADD COLUMN secondary_phone TEXT DEFAULT NULL").run(); } catch (e) { }
 
         const rawBody = await request.json();
 
@@ -22,17 +23,17 @@ export async function onRequestPost(context) {
 
         const sql = `
             INSERT INTO orders (
-                id, customer_name, customer_phone, customer_email, division, district, upazila, address,
+                id, customer_name, customer_phone, secondary_phone, customer_email, division, district, upazila, address,
                 items, addons, subtotal, addon_total, delivery_charge, promo_code, promo_discount,
                 grand_total, advance_payable, payment_method, payment_status, payment_trx_id, payment_sender, payment_proof,
                 status, order_type, brand_id, order_group_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `;
 
         const savedIds = [];
         for (const body of ordersList) {
             const {
-                id, customer_name, customer_phone, customer_email, division, district, upazila, address,
+                id, customer_name, customer_phone, secondary_phone, customer_email, division, district, upazila, address,
                 items, addons, subtotal, addon_total, delivery_charge, promo_code, promo_discount,
                 grand_total, advance_payable, payment_method, payment_status, payment_trx_id, payment_sender, payment_proof,
                 status, order_type, brand_id, order_group_id
@@ -54,7 +55,7 @@ export async function onRequestPost(context) {
                 : (status || 'Pending');
 
             const params = [
-                id, customer_name, customer_phone, customer_email || null, division || null, district, upazila, address,
+                id, customer_name, customer_phone, secondary_phone || null, customer_email || null, division || null, district, upazila, address,
                 typeof items === 'string' ? items : JSON.stringify(items || []),
                 typeof addons === 'string' ? addons : JSON.stringify(addons || []),
                 subtotal, addon_total || 0, delivery_charge, promo_code || null, promo_discount || 0,

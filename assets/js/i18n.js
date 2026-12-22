@@ -123,6 +123,8 @@
         full_name_lbl: { en: 'Full Name *', bn: 'আপনার পুরো নাম *' },
         full_name_ph: { en: 'Your full name', bn: 'আপনার নাম লিখুন' },
         phone_lbl: { en: 'Phone Number *', bn: 'মোবাইল নম্বর *' },
+        secondary_phone_lbl: { en: 'Secondary Phone (optional)', bn: 'বিকল্প মোবাইল নম্বর (ঐচ্ছিক)' },
+        secondary_phone_ph: { en: '01XXXXXXXXX (optional)', bn: '০১XXXXXXXXX (ঐচ্ছিক)' },
         email_lbl: { en: 'Email (optional)', bn: 'ইমেইল (ঐচ্ছিক)' },
         division_lbl: { en: 'Division *', bn: 'বিভাগ *' },
         district_lbl: { en: 'District *', bn: 'জেলা *' },
@@ -387,10 +389,16 @@
                 ['#promoBoxWrap .btn-ghost', 'apply_btn'],
                 ['#promoBoxWrap .btn-outline', 'coupons_btn'],
                 ['#custName', 'full_name_ph', 'ph'],
+                ['#custPhone2', 'secondary_phone_ph', 'ph'],
                 ['#custAddress', 'address_ph', 'ph']
             ]);
             var s1Labels = document.querySelectorAll('#step1 .form-label');
-            if (s1Labels.length >= 3) {
+            if (s1Labels.length >= 4) {
+                s1Labels[0].textContent = t('full_name_lbl');
+                s1Labels[1].textContent = t('email_lbl');
+                s1Labels[2].textContent = t('phone_lbl');
+                s1Labels[3].textContent = t('secondary_phone_lbl');
+            } else if (s1Labels.length >= 3) {
                 s1Labels[0].textContent = t('full_name_lbl');
                 s1Labels[1].textContent = t('phone_lbl');
                 s1Labels[2].textContent = t('email_lbl');
