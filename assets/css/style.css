@@ -296,7 +296,8 @@ input, select, textarea { font-family: inherit; }
     background: rgba(255,255,255,0.92); border: none;
     border-radius: 50%; font-size: 18px; line-height: 1;
     cursor: pointer; box-shadow: var(--shadow-md);
-    transition: var(--transition); z-index: 10;
+    /* Keep arrows strictly above banner <a> link overlays (z-index: 20) */
+    transition: var(--transition); z-index: 40;
 }
 
 .slider-btn:hover {
@@ -307,7 +308,7 @@ input, select, textarea { font-family: inherit; }
 .slider-prev { left: 16px; }
 .slider-next { right: 16px; }
 
-.slider-dots { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; z-index: 5; }
+.slider-dots { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; z-index: 40; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,0.5); transition: var(--transition); cursor: pointer; }
 .dot.active { background: #fff; width: 24px; border-radius: 4px; }
 

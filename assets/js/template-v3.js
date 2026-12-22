@@ -321,6 +321,71 @@
         if (oldMobileNav) oldMobileNav.style.display = 'none';
     }
 
+    function resolveBannerLink(rawLink) {
+        var raw = String(rawLink || '').trim();
+        var linkData = null;
+        if (raw.startsWith('{') && raw.endsWith('}')) {
+            try { linkData = JSON.parse(raw); } catch(e) {}
+        }
+        var url = linkData ? String(linkData.url || '').trim() : raw;
+        var type = linkData ? String(linkData.type || '').trim().toLowerCase() : '';
+        var isArea = Boolean(linkData && linkData.type === 'area' && url);
+        var isOutbound = Boolean(linkData && (linkData.outbound === true || type === 'external' || type === 'outbound'));
+
+        if (url) {
+            var hasProto = /^(https?:|mailto:|tel:)/i.test(url);
+            var isRelative = url.startsWith('/') || url.startsWith('#') || url.startsWith('.');
+            if (!hasProto && !isRelative) {
+                var looksLikeDomain = /^(www\.|[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$)/i.test(url);
+                if (looksLikeDomain || isOutbound) {
+                    url = 'https://' + url;
+                    isOutbound = true;
+                } else {
+                    url = '/' + url;
+                }
+            } else if (/^https?:\/\//i.test(url)) {
+                try {
+                    var parsed = new URL(url);
+                    if (parsed.hostname && parsed.hostname !== window.location.hostname) isOutbound = true;
+                } catch(e) {}
+            }
+        }
+        return { url: url, isArea: isArea, isOutbound: isOutbound, data: linkData };
+    }
+
+    // Pixel-lock area hotspots to the actual rendered object-fit: cover photo rectangle on both Mobile & PC
+    if (!window.syncBannerAreaLinks) {
+        window.syncBannerAreaLinks = function() {
+            var links = document.querySelectorAll('.banner-area-link');
+            for (var i = 0; i < links.length; i++) {
+                var a = links[i];
+                var slide = a.parentElement;
+                if (!slide) continue;
+                var img = slide.querySelector('img');
+                if (!img || !img.naturalWidth || !img.naturalHeight) continue;
+                var cw = slide.clientWidth;
+                var ch = slide.clientHeight;
+                if (!cw || !ch) continue;
+                var scale = Math.max(cw / img.naturalWidth, ch / img.naturalHeight);
+                var rw = img.naturalWidth * scale;
+                var rh = img.naturalHeight * scale;
+                var ox = (cw - rw) / 2;
+                var oy = (ch - rh) / 2;
+                var ax = parseFloat(a.getAttribute('data-ax'));
+                var ay = parseFloat(a.getAttribute('data-ay'));
+                var aw = parseFloat(a.getAttribute('data-aw'));
+                var ah = parseFloat(a.getAttribute('data-ah'));
+                if (!isFinite(ax) || !isFinite(ay) || !isFinite(aw) || !isFinite(ah)) continue;
+                a.style.left = (ox + (ax / 100) * rw) + 'px';
+                a.style.top = (oy + (ay / 100) * rh) + 'px';
+                a.style.width = ((aw / 100) * rw) + 'px';
+                a.style.height = ((ah / 100) * rh) + 'px';
+            }
+        };
+        window.addEventListener('resize', window.syncBannerAreaLinks);
+        window.addEventListener('orientationchange', function() { setTimeout(window.syncBannerAreaLinks, 120); });
+    }
+
     function buildHeroAreaHtml() {
         var banners = state.banners || [];
         var promos = state.publicPromos || [];
@@ -333,40 +398,38 @@
         var sliderHtml = '';
         if (banners.length > 0) {
             var slides = banners.map(function(b) {
-                var rawLink = (b.link_url || '').trim();
-                var linkData = null;
-                if (rawLink.startsWith('{') && rawLink.endsWith('}')) {
-                    try { linkData = JSON.parse(rawLink); } catch(e) {}
-                }
-                var fullUrl = linkData ? (linkData.url || '') : rawLink;
-                var isArea = linkData && linkData.type === 'area';
-                if (fullUrl && !fullUrl.startsWith('http') && !fullUrl.startsWith('/') && !fullUrl.startsWith('.')) {
-                    fullUrl = 'https://' + fullUrl;
-                }
-                var inner = '<img src="' + esc(b.image_url) + '" alt="' + esc(b.title || '') + '" loading="eager" fetchpriority="high">';
+                var info = resolveBannerLink(b.link_url);
+                var targetAttr = info.isOutbound ? ' target="_blank" rel="noopener noreferrer"' : '';
+                var inner = '<img src="' + esc(b.image_url) + '" alt="' + esc(b.title || '') + '" loading="eager" fetchpriority="high" onload="window.syncBannerAreaLinks && window.syncBannerAreaLinks()">';
                 if (b.title || b.subtitle) {
-                    inner += '<div class="v3-hero-cap">' +
+                    inner += '<div class="v3-hero-cap" style="pointer-events:none;">' +
                         (b.title ? '<h2>' + esc(b.title) + '</h2>' : '') +
                         (b.subtitle ? '<p>' + esc(b.subtitle) + '</p>' : '') +
                     '</div>';
                 }
-                if (isArea && fullUrl) {
-                    inner += '<a href="' + esc(fullUrl) + '" style="position:absolute;top:' + linkData.y + '%;left:' + linkData.x + '%;width:' + linkData.w + '%;height:' + linkData.h + '%;z-index:20;display:block;"></a>';
-                } else if (fullUrl) {
-                    inner += '<a href="' + esc(fullUrl) + '" style="position:absolute;inset:0;z-index:20;display:block;"></a>';
+                if (info.isArea && info.url && info.data) {
+                    var ld = info.data;
+                    var ax = isFinite(Number(ld.x)) ? Number(ld.x) : 0;
+                    var ay = isFinite(Number(ld.y)) ? Number(ld.y) : 0;
+                    var aw = isFinite(Number(ld.w)) ? Number(ld.w) : 100;
+                    var ah = isFinite(Number(ld.h)) ? Number(ld.h) : 100;
+                    inner += '<a class="banner-area-link" data-ax="' + ax + '" data-ay="' + ay + '" data-aw="' + aw + '" data-ah="' + ah + '" href="' + esc(info.url) + '"' + targetAttr + ' style="position:absolute;top:' + ay + '%;left:' + ax + '%;width:' + aw + '%;height:' + ah + '%;z-index:20;display:block;"></a>';
+                } else if (info.url) {
+                    inner += '<a href="' + esc(info.url) + '"' + targetAttr + ' style="position:absolute;inset:0;z-index:20;display:block;"></a>';
                 }
                 return '<div class="v3-hero-slide slide">' + inner + '</div>';
             }).join('');
 
             var dots = banners.map(function(_, i) {
-                return '<div class="dot' + (i === 0 ? ' active' : '') + '" onclick="goSlide(' + i + ')"></div>';
+                return '<div class="dot' + (i === 0 ? ' active' : '') + '" onclick="event.stopPropagation();goSlide(' + i + ')"></div>';
             }).join('');
 
             sliderHtml =
                 '<div class="v3-hero-slider hero-slider">' +
                     '<div class="slider-track" id="sliderTrack">' + slides + '</div>' +
-                    (banners.length > 1 ? '<button class="slider-btn slider-prev" onclick="prevSlide()">‹</button><button class="slider-btn slider-next" onclick="nextSlide()">›</button><div class="slider-dots">' + dots + '</div>' : '') +
+                    (banners.length > 1 ? '<button type="button" class="slider-btn slider-prev" onclick="event.stopPropagation();prevSlide()">‹</button><button type="button" class="slider-btn slider-next" onclick="event.stopPropagation();nextSlide()">›</button><div class="slider-dots">' + dots + '</div>' : '') +
                 '</div>';
+            setTimeout(function() { if (window.syncBannerAreaLinks) window.syncBannerAreaLinks(); }, 60);
         } else {
             sliderHtml =
                 '<div class="v3-hero-slider" style="display:flex;align-items:center;padding:28px;background:linear-gradient(135deg,var(--primary-dark,#680000),var(--primary,#8B1A1A));color:#fff;">' +
