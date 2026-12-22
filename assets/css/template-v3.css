@@ -489,7 +489,8 @@
     .v3-mega-img { max-height: 98px; }
     .v3-mega-card.is-center .v3-mega-img { max-height: 132px; }
 }
-.v3-mega-img img { width: 100%; height: 100%; object-fit: contain; padding: 6px; }
+/* Edge-to-edge cover removes gray side pillarboxes inside Mega Sale cards */
+.v3-mega-img img { width: 100%; height: 100%; object-fit: cover; object-position: center; padding: 0; display: block; }
 .v3-mega-crown {
     position: absolute; top: 6px; right: 6px; padding: 2px 8px; border-radius: 999px;
     background: linear-gradient(135deg, #f59e0b, #ea580c); color: #fff;

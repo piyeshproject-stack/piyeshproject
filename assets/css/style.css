@@ -956,9 +956,10 @@ input, select, textarea { font-family: inherit; }
     max-height: 100%;
     width: 100%;
     height: 100%;
-    object-fit: contain;          /* Preserves 100% of product photo, never cuts edges */
+    /* Fill card frame edge-to-edge so portrait/mixed-ratio photos never leave gray side bars */
+    object-fit: cover;
     object-position: center;
-    padding: 6px;                 /* Breathing room padding */
+    padding: 0;
     transition: transform 0.35s ease;
     display: block;
     box-sizing: border-box;
