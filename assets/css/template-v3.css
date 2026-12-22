@@ -533,22 +533,11 @@
 .v3-sec-head h3 { font-size: 16px; font-weight: 800; color: var(--v3-ink); display: flex; align-items: center; gap: 7px; }
 .v3-sec-head a { font-size: 12.5px; font-weight: 800; color: var(--v3-p); text-decoration: none; }
 
-/* Visual Category Cards (Interactive Category Filter on V3 Homepage) */
+/* Image-First Category Overlay Tiles (Style 1: Cover photo + minimal bottom gradient) */
 .v3-cat-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(106px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
     gap: 10px;
-}
-@media (max-width: 768px) {
-    .v3-cat-panel { padding: 12px; border-radius: 15px; }
-    .v3-cat-grid {
-        display: flex;
-        overflow-x: auto;
-        gap: 8px;
-        padding-bottom: 4px;
-        scrollbar-width: none;
-    }
-    .v3-cat-grid::-webkit-scrollbar { display: none; }
 }
 .v3-cat-card {
     display: flex;
@@ -556,41 +545,104 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    padding: 10px 8px;
-    border-radius: 14px;
-    border: 1.5px solid var(--v3-line);
-    background: var(--v3-bg);
+    padding: 0;
+    height: 124px;
+    border-radius: 15px;
+    border: 2px solid transparent;
+    background: #f1f2f5;
     color: var(--v3-ink);
     font-size: 12px;
     font-weight: 700;
     cursor: pointer;
     text-align: center;
-    min-width: 88px;
+    min-width: 90px;
     flex-shrink: 0;
-    transition: all 0.18s ease;
+    position: relative;
+    overflow: hidden;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+    transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 .v3-cat-card:hover {
-    border-color: var(--v3-p);
     transform: translateY(-2px);
-    box-shadow: 0 6px 14px var(--v3-pg);
+    box-shadow: 0 10px 20px rgba(15, 23, 42, 0.13);
 }
 .v3-cat-card.active {
-    background: var(--v3-p);
     border-color: var(--v3-p);
+    background: var(--v3-p);
     color: #fff;
-    box-shadow: 0 6px 16px var(--v3-pg);
+    box-shadow: 0 0 0 3px rgba(139, 26, 26, 0.18), 0 10px 22px var(--v3-pg);
 }
 .v3-cat-ic {
-    width: 44px; height: 44px; border-radius: 50%; background: #fff;
+    width: 42px; height: 42px; border-radius: 13px; background: #fff;
     display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 20px; flex-shrink: 0;
     box-shadow: 0 2px 6px rgba(0,0,0,0.06); color: var(--v3-p);
 }
-.v3-cat-ic img { width: 100%; height: 100%; object-fit: cover; }
+.v3-cat-ic img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.28s ease; }
+.v3-cat-card.has-img { justify-content: flex-end; }
+.v3-cat-card.has-img .v3-cat-ic {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    border-radius: 0; box-shadow: none; background: #fff;
+}
+.v3-cat-card.has-img:hover .v3-cat-ic img { transform: scale(1.06); }
+.v3-cat-card.has-img::after {
+    content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+    background: linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,0.45) 70%, rgba(0,0,0,0.84) 100%);
+}
+.v3-cat-card.has-img.active::after {
+    background: linear-gradient(180deg, rgba(139,26,26,0.08) 38%, rgba(94,12,12,0.72) 72%, rgba(56,6,6,0.94) 100%);
+}
+.v3-cat-card.has-img .v3-cat-name {
+    position: relative; z-index: 2; width: 100%; text-align: left;
+    color: #fff; font-size: 12px; font-weight: 800; line-height: 1.2;
+    padding: 0 8px 9px; text-shadow: 0 1px 4px rgba(0,0,0,0.42);
+    -webkit-line-clamp: 1;
+}
+.v3-cat-card.has-img .v3-cat-cnt {
+    position: absolute; top: 7px; right: 7px; z-index: 2;
+    background: rgba(15, 23, 42, 0.68); backdrop-filter: blur(6px);
+    color: #fff; font-size: 10px; font-weight: 800;
+    padding: 2px 7px; border-radius: 999px; opacity: 1;
+}
+.v3-cat-card.has-img.active .v3-cat-cnt { background: var(--v3-p); }
+/* Non-image / SVG categories ("All") match card height cleanly */
+.v3-cat-card:not(.has-img) {
+    padding: 10px;
+    background: linear-gradient(145deg, #faf4f4, #f0e6e6);
+    border-color: rgba(139, 26, 26, 0.14);
+}
+.v3-cat-card:not(.has-img).active {
+    background: linear-gradient(145deg, var(--v3-p), var(--v3-pd, #5e0c0c));
+    border-color: var(--v3-p);
+    color: #fff;
+}
 .v3-cat-name {
     font-size: 12px; font-weight: 700; line-height: 1.25;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-.v3-cat-cnt { font-size: 10px; font-weight: 700; opacity: 0.72; }
+.v3-cat-cnt { font-size: 10px; font-weight: 700; opacity: 0.78; }
+
+@media (max-width: 768px) {
+    .v3-cat-panel { padding: 12px; border-radius: 15px; }
+    .v3-cat-grid {
+        display: flex;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        gap: 8px;
+        padding-bottom: 4px;
+        scrollbar-width: none;
+    }
+    .v3-cat-grid::-webkit-scrollbar { display: none; }
+    .v3-cat-card {
+        min-width: 90px;
+        width: 90px;
+        height: 106px;
+        border-radius: 13px;
+        scroll-snap-align: start;
+    }
+    .v3-cat-card.has-img .v3-cat-name { font-size: 11px; padding: 0 7px 7px; }
+    /* Keep fixed mobile bottom nav from covering footer links on V3 homepage */
+    #v3-theme-wrapper #mainFooter { display: block !important; padding-bottom: 84px !important; }
+}
 
 /* Instant 0ms Shimmer Skeletons (Strict Size Containment) */
 .v3-skel {

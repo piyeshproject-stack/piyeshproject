@@ -205,6 +205,8 @@
     }
 
     // Updates an element's visible text while keeping leading Lucide/SVG icons intact.
+    // Supports both raw text nodes AND wrapped text <span>s (e.g. V3 trust strip / tracker title)
+    // so translated labels overwrite the existing node instead of appending duplicate overlapping text.
     function setTextKeepIcon(el, text) {
         if (!el) return;
         for (var i = 0; i < el.childNodes.length; i++) {
@@ -213,6 +215,15 @@
                 n.nodeValue = ' ' + text;
                 return;
             }
+        }
+        for (var j = 0; j < el.children.length; j++) {
+            var ch = el.children[j];
+            if (ch.tagName !== 'SPAN') continue;
+            var cls = (ch.className || '').toString();
+            if (/(^|\s)(lucide-icon|icon|dot|badge)(\s|$)/.test(cls)) continue;
+            if (ch.querySelector && ch.querySelector('svg')) continue;
+            ch.textContent = text;
+            return;
         }
         el.appendChild(document.createTextNode(text));
     }

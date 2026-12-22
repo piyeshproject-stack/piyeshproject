@@ -410,6 +410,9 @@
                 var runtimeVersion = results[6] ? results[6].data : null;
                 var publicPromos = (results[7] && results[7].data) || [];
                 window.__publicPromos = publicPromos;
+                if (window.RX_SEARCH_TICKER && typeof window.RX_SEARCH_TICKER.updateProducts === 'function') {
+                    window.RX_SEARCH_TICKER.updateProducts(allProducts);
+                }
 
                 // Attach category_ids to each product
                 allProducts.forEach(function (p) {
@@ -1392,7 +1395,7 @@
 
             return '<a href="/product?id=' + p.id + '" class="product-card">' +
                 '<div class="product-img-wrap">' +
-                (img ? '<img src="' + img + '" alt="' + p.name + '" loading="lazy">' : '<div style="height:200px;background:linear-gradient(135deg,#f0f0f5,#e0e0ea);display:flex;align-items:center;justify-content:center;font-size:48px;"><i data-lucide="shopping-bag" class="lucide-icon icon-pulse"></i></div>') +
+                (img ? '<img src="' + img + '"' + (typeof window.RX_SLIDES_ATTR === 'function' ? window.RX_SLIDES_ATTR(p) : '') + ' alt="' + p.name + '" loading="lazy">' : '<div style="height:200px;background:linear-gradient(135deg,#f0f0f5,#e0e0ea);display:flex;align-items:center;justify-content:center;font-size:48px;"><i data-lucide="shopping-bag" class="lucide-icon icon-pulse"></i></div>') +
                 '<div class="product-badges">' +
                 badgeSaleHtml +
                 (isNewProduct(p.created_at) ? '<span class="product-badge badge-new">NEW</span>' : '') +
@@ -1505,45 +1508,55 @@
             }, 260);
         }
 
-        // ── Quick Add to Cart ─────────────────────────────────────────
+        // ── Quick Add to Cart (opens variant selector popup instead of random default) ──
         function quickAddToCart(e, productId) {
             e.preventDefault();
+            if (e.stopPropagation) e.stopPropagation();
             var product = allProducts.find(function (p) { return p.id === productId; });
             if (!product) return;
 
-            var cart = getCart();
-            var finalPrice = product.flash_sale_price > 0 ? product.base_price - product.flash_sale_price : product.base_price;
-            var variants = product.variants || [];
-            var rawFirst = (product.gallery_images && product.gallery_images[0]) ? product.gallery_images[0] : (variants.length && (variants[0].imageUrl || variants[0].image)) ? (variants[0].imageUrl || variants[0].image) : '';
-            var firstImg = (typeof window.getImgThumb === 'function') ? window.getImgThumb(rawFirst) : rawFirst;
+            function commitToCart(choice) {
+                var cart = getCart();
+                var key = product.id + '-' + (choice.color || '') + '-' + (choice.size || '');
+                var existing = cart.find(function (i) { return i.key === key; });
+                var qty = Number(choice.quantity || 1);
 
-            // Add with default variant (first color, first size)
-            var color = variants.length ? variants[0].colorName : '';
-            var size = (variants.length && variants[0].sizes && variants[0].sizes.length) ? variants[0].sizes[0].size : '';
+                if (existing) {
+                    existing.quantity += qty;
+                } else {
+                    cart.push({
+                        key: key, productId: product.id, productName: product.name,
+                        price: choice.price, color: choice.color || '', size: choice.size || '',
+                        quantity: qty, image: choice.image || ''
+                    });
+                }
 
-            var key = product.id + '-' + color + '-' + size;
-            var existing = cart.find(function (i) { return i.key === key; });
+                saveCart(cart);
+                updateCartBadge();
+                showCartToast(product.name);
 
-            if (existing) {
-                existing.quantity++;
-            } else {
-                cart.push({
-                    key: key, productId: product.id, productName: product.name,
-                    price: finalPrice, color: color, size: size, quantity: 1, image: firstImg
-                });
+                if (typeof window.fireTrackingEvent === 'function') {
+                    window.fireTrackingEvent('AddToCart', {
+                        content_ids: [product.id],
+                        content_name: product.name,
+                        currency: 'BDT',
+                        value: choice.price * qty
+                    });
+                }
             }
 
-            saveCart(cart);
-            updateCartBadge();
-            showCartToast(product.name);
-
-            // Tracking: AddToCart
-            if (typeof window.fireTrackingEvent === 'function') {
-                window.fireTrackingEvent('AddToCart', {
-                    content_ids: [product.id],
-                    content_name: product.name,
-                    currency: 'BDT',
-                    value: finalPrice
+            if (typeof window.RX_OPEN_VARIANT_PICKER === 'function') {
+                window.RX_OPEN_VARIANT_PICKER(product, { mode: 'cart', onConfirm: commitToCart });
+            } else {
+                var variants = product.variants || [];
+                var finalPrice = product.flash_sale_price > 0 ? product.base_price - product.flash_sale_price : product.base_price;
+                var rawFirst = (product.gallery_images && product.gallery_images[0]) ? product.gallery_images[0] : (variants.length && (variants[0].imageUrl || variants[0].image)) ? (variants[0].imageUrl || variants[0].image) : '';
+                commitToCart({
+                    color: variants.length ? (variants[0].colorName || variants[0].color || '') : '',
+                    size: (variants.length && variants[0].sizes && variants[0].sizes.length) ? variants[0].sizes[0].size : '',
+                    price: finalPrice,
+                    quantity: 1,
+                    image: (typeof window.getImgThumb === 'function') ? window.getImgThumb(rawFirst) : rawFirst
                 });
             }
         }
@@ -1599,6 +1612,8 @@
 
     <script src="/assets/js/tracking.js"></script>
     <script src="/assets/js/whatsapp-float.js"></script>
+    <script src="/assets/js/quick-variant-modal.js"></script>
+    <script src="/assets/js/search-ticker.js" defer></script>
 </body>
 
 </html>

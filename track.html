@@ -55,6 +55,14 @@
 </nav>
 
 <div class="track-wrap">
+    <!-- Auto-Track Loading Spinner (shown when ?order_id=...&phone=... arrives) -->
+    <div class="track-card" id="trackAutoLoader" style="display:none;text-align:center;padding:42px 24px;">
+        <div class="spinner" style="margin:0 auto 16px;"></div>
+        <div id="trackAutoLoaderTitle" style="font-size:17px;font-weight:800;color:var(--text-dark);margin-bottom:6px;">Fetching your order details...</div>
+        <div id="trackAutoLoaderSub" style="font-size:13px;color:#64748b;margin-bottom:14px;">Please wait while we verify your order automatically.</div>
+        <div id="trackAutoLoaderPill" style="display:inline-block;padding:6px 14px;border-radius:999px;background:#f1f5f9;color:#0f172a;font-size:13px;font-weight:800;letter-spacing:1.2px;"></div>
+    </div>
+
     <!-- Search Form -->
     <div class="track-card" id="trackForm">
         <div style="text-align:center;margin-bottom:28px;">
@@ -93,10 +101,11 @@ document.addEventListener('DOMContentLoaded', function() {
         if (r.data) document.getElementById('navBrand').textContent = r.data.store_name || '';
     });
 
-    // Pre-fill from URL (id & optional phone -> auto-track)
+    // Pre-fill from URL (order_id/id + phone -> auto-track immediately with spinner)
     var sp = new URLSearchParams(window.location.search);
-    var urlId = sp.get('id');
-    var urlPhone = sp.get('phone');
+    var urlId = (sp.get('order_id') || sp.get('id') || '').trim();
+    var urlPhone = (sp.get('phone') || '').trim();
+    var isBn = (window.RX_I18N && typeof window.RX_I18N.getLang === 'function' && window.RX_I18N.getLang() === 'bn');
     if (urlId) {
         document.getElementById('trackOrderId').value = urlId.toUpperCase();
     }
@@ -104,7 +113,17 @@ document.addEventListener('DOMContentLoaded', function() {
         document.getElementById('trackPhone').value = urlPhone;
     }
     if (urlId && urlPhone) {
-        setTimeout(trackOrder, 150);
+        var autoLoader = document.getElementById('trackAutoLoader');
+        var trackForm = document.getElementById('trackForm');
+        var titleEl = document.getElementById('trackAutoLoaderTitle');
+        var subEl = document.getElementById('trackAutoLoaderSub');
+        var pillEl = document.getElementById('trackAutoLoaderPill');
+        if (titleEl) titleEl.textContent = isBn ? 'অর্ডার তথ্য যাচাই করা হচ্ছে...' : 'Fetching your order details...';
+        if (subEl) subEl.textContent = isBn ? 'অনুগ্রহ করে একটু অপেক্ষা করুন, স্বয়ংক্রিয়ভাবে সার্ভার থেকে তথ্য আনা হচ্ছে।' : 'Please wait while we verify your order automatically.';
+        if (pillEl) pillEl.textContent = '#' + urlId.toUpperCase();
+        if (trackForm) trackForm.style.display = 'none';
+        if (autoLoader) autoLoader.style.display = 'block';
+        setTimeout(function() { trackOrder(true); }, 80);
     }
 });
 
@@ -121,16 +140,25 @@ var STATUS_ICONS = {
     Cancelled: '<i data-lucide="x-circle" class="lucide-icon icon-danger"></i>' 
 };
 
-function trackOrder() {
+function trackOrder(isAuto) {
     var orderId = document.getElementById('trackOrderId').value.trim().toUpperCase().replace(/-/g, '').replace(/#/g, '');
     var phone   = document.getElementById('trackPhone').value.trim();
     var errEl   = document.getElementById('trackError');
     var btn     = document.getElementById('trackBtn');
+    var autoLoader = document.getElementById('trackAutoLoader');
+    var trackForm  = document.getElementById('trackForm');
+    var isBn = (window.RX_I18N && typeof window.RX_I18N.getLang === 'function' && window.RX_I18N.getLang() === 'bn');
 
     errEl.style.display = 'none';
-    if (!orderId || !phone) { errEl.textContent = 'Please fill in all fields'; errEl.style.display = 'block'; return; }
+    if (!orderId || !phone) {
+        if (autoLoader) autoLoader.style.display = 'none';
+        if (trackForm) trackForm.style.display = 'block';
+        errEl.textContent = isBn ? 'অনুগ্রহ করে অর্ডার আইডি ও মোবাইল নাম্বার দিন।' : 'Please fill in all fields';
+        errEl.style.display = 'block';
+        return;
+    }
 
-    btn.disabled = true; btn.textContent = 'Tracking...';
+    btn.disabled = true; btn.textContent = isBn ? 'খোঁজা হচ্ছে...' : 'Tracking...';
 
     var trackPromise;
     if (CONFIG.DB_PROVIDER === 'supabase') {
@@ -173,12 +201,32 @@ function trackOrder() {
         }
 
         if (!order) {
-            errEl.innerHTML = '<i data-lucide="x-circle" class="lucide-icon icon-danger"></i> Order not found. Please check your Order ID and phone number.';
-            errEl.style.display = 'block';
+            if (autoLoader) autoLoader.style.display = 'none';
+            if (trackForm) trackForm.style.display = 'block';
+            if (isAuto) {
+                // Strip invalid auto-track params so user lands on clean manual form to retry
+                try { window.history.replaceState({}, document.title, window.location.pathname); } catch(e) {}
+                document.getElementById('trackOrderId').value = '';
+                document.getElementById('trackPhone').value = '';
+                errEl.innerHTML = isBn
+                    ? '<i data-lucide="x-circle" class="lucide-icon icon-danger"></i> এই লিংকের অর্ডার আইডি বা মোবাইল নাম্বার দিয়ে কোনো অর্ডার পাওয়া যায়নি। নিচে সঠিক তথ্য দিয়ে আবার চেষ্টা করুন।'
+                    : '<i data-lucide="x-circle" class="lucide-icon icon-danger"></i> No order matched the link details. Please enter your valid Order ID and Phone Number below.';
+                errEl.style.display = 'block';
+                setTimeout(function() {
+                    var idInput = document.getElementById('trackOrderId');
+                    if (idInput) idInput.focus();
+                }, 60);
+            } else {
+                errEl.innerHTML = isBn
+                    ? '<i data-lucide="x-circle" class="lucide-icon icon-danger"></i> অর্ডার পাওয়া যায়নি। অর্ডার আইডি ও মোবাইল নাম্বার যাচাই করে আবার চেষ্টা করুন।'
+                    : '<i data-lucide="x-circle" class="lucide-icon icon-danger"></i> Order not found. Please check your Order ID and phone number.';
+                errEl.style.display = 'block';
+            }
             if (typeof lucide !== 'undefined') lucide.createIcons();
             return;
         }
 
+        if (autoLoader) autoLoader.style.display = 'none';
         renderTrackResult(order);
     });
 }

@@ -15,6 +15,37 @@
         flashInterval: null,
         boundLangListener: false
     };
+    var preservedFooterEl = null;
+    var preservedFooterHtml = '';
+
+    // Detach #mainFooter before replacing wrap.innerHTML so re-renders and language switches never destroy it.
+    function rescueFooterBeforeRender(wrap) {
+        var f = document.getElementById('mainFooter') || preservedFooterEl;
+        if (f) {
+            preservedFooterEl = f;
+            if (!preservedFooterHtml && f.outerHTML) preservedFooterHtml = f.outerHTML;
+            if (wrap && f.parentNode === wrap) {
+                wrap.removeChild(f);
+            }
+        }
+        return f;
+    }
+
+    function attachFooterAfterRender(wrap) {
+        var footer = document.getElementById('mainFooter') || preservedFooterEl;
+        if (!footer && preservedFooterHtml) {
+            var tmp = document.createElement('div');
+            tmp.innerHTML = preservedFooterHtml;
+            footer = tmp.firstElementChild;
+        }
+        if (footer && wrap) {
+            preservedFooterEl = footer;
+            if (!preservedFooterHtml && footer.outerHTML) preservedFooterHtml = footer.outerHTML;
+            footer.style.display = 'block';
+            footer.style.marginTop = '32px';
+            wrap.appendChild(footer);
+        }
+    }
 
     function tr(key, fallback) {
         return (window.RX_I18N && typeof window.RX_I18N.t === 'function') ? window.RX_I18N.t(key, fallback) : (fallback || key);
@@ -141,7 +172,7 @@
         var cleanAddLabel = String(tr('add_to_cart', 'Add to Cart')).replace(/^\+\s*/, '');
         return '<a href="/product?id=' + esc(p.id) + '" class="v3-card">' +
             '<div class="v3-card-img">' +
-                (img ? '<img src="' + esc(img) + '" alt="' + esc(p.name) + '" loading="lazy">' : '<div class="v3-card-empty">' + IC.bag + '</div>') +
+                (img ? '<img src="' + esc(img) + '"' + (typeof window.RX_SLIDES_ATTR === 'function' ? window.RX_SLIDES_ATTR(p) : '') + ' alt="' + esc(p.name) + '" loading="lazy">' : '<div class="v3-card-empty">' + IC.bag + '</div>') +
                 '<div class="product-badges">' +
                     badgeSaleHtml +
                     (isNew ? '<span class="product-badge badge-new">' + esc(tr('new_badge', 'NEW')) + '</span>' : '') +
@@ -461,7 +492,7 @@
 
                     return '<a href="/product?id=' + esc(mp.id) + '" class="v3-mega-card' + (isCenter ? ' is-center' : '') + '">' +
                         '<div class="v3-mega-img">' +
-                            (mImg ? '<img src="' + esc(mImg) + '" alt="' + esc(mp.name) + '" loading="lazy">' : '<span class="v3-card-empty">' + IC.bag + '</span>') +
+                            (mImg ? '<img src="' + esc(mImg) + '"' + (typeof window.RX_SLIDES_ATTR === 'function' ? window.RX_SLIDES_ATTR(mp) : '') + ' alt="' + esc(mp.name) + '" loading="lazy">' : '<span class="v3-card-empty">' + IC.bag + '</span>') +
                             '<span class="v3-mega-disc-pill">' + esc(discLabel) + '</span>' +
                             (isCenter ? '<span class="v3-mega-crown">TOP DEAL</span>' : '') +
                         '</div>' +
@@ -555,15 +586,16 @@
                 '</button>' +
                 cats.map(function(c) {
                     var icUrl = (c.icon_url || '').trim();
+                    var hasImg = Boolean(icUrl && !icUrl.startsWith('<'));
                     var icEl = icUrl.startsWith('<')
                         ? '<span class="v3-cat-ic">' + icUrl + '</span>'
-                        : (icUrl ? '<span class="v3-cat-ic"><img src="' + esc(icUrl) + '" alt="" loading="lazy"></span>' : '<span class="v3-cat-ic">' + IC.folder + '</span>');
+                        : (icUrl ? '<span class="v3-cat-ic"><img src="' + esc(icUrl) + '" alt="' + esc(c.name) + '" loading="lazy"></span>' : '<span class="v3-cat-ic">' + IC.folder + '</span>');
                     var cnt = allProds.filter(function(p) {
                         var cids = p.category_ids || [];
                         return cids.some(function(id) { return String(id) === String(c.id); }) || String(p.category_id) === String(c.id);
                     }).length;
                     var act = String(state.activeCat) === String(c.id) ? ' active' : '';
-                    return '<button type="button" class="v3-cat-card' + act + '" data-cat="' + esc(c.id) + '" onclick="window.__v3FilterCat(\'' + esc(c.id) + '\')">' +
+                    return '<button type="button" class="v3-cat-card' + (hasImg ? ' has-img' : '') + act + '" data-cat="' + esc(c.id) + '" onclick="window.__v3FilterCat(\'' + esc(c.id) + '\')">' +
                         icEl +
                         '<span class="v3-cat-name">' + esc(c.name) + '</span>' +
                         (cnt ? '<span class="v3-cat-cnt">' + cnt + '</span>' : '') +
@@ -575,6 +607,8 @@
                     '<div class="v3-cat-grid">' + cards + '</div>' +
                 '</section>';
         }
+
+        rescueFooterBeforeRender(wrap);
 
         wrap.innerHTML =
             buildTopHeaderHtml(storeName, logoMarkup, promosAllowed, trackAllowed, authHref, langSwitchHtml) +
@@ -611,6 +645,10 @@
 
         renderV3Grid();
         syncV3CartBadge();
+        if (window.RX_SEARCH_TICKER && typeof window.RX_SEARCH_TICKER.attach === 'function') {
+            var v3Si = document.getElementById('v3SearchInput');
+            if (v3Si) window.RX_SEARCH_TICKER.attach(v3Si, window.allProducts || []);
+        }
 
         if (window.vaultPromosList && window.vaultPromosList.length > 0 && typeof renderVaultSlide === 'function') {
             renderVaultSlide();
@@ -645,11 +683,7 @@
             state.flashInterval = setInterval(tickMega, 1000);
         }
 
-        var footer = document.getElementById('mainFooter');
-        if (footer) {
-            footer.style.display = '';
-            wrap.appendChild(footer);
-        }
+        attachFooterAfterRender(wrap);
         if (window.RX_I18N && typeof window.RX_I18N.applyV1Translations === 'function') {
             window.RX_I18N.applyV1Translations();
         }
@@ -815,6 +849,8 @@
         var catSkels = new Array(8).fill('<div class="v3-skel v3-skel-cat"></div>').join('');
         var prodSkels = new Array(8).fill('<div class="v3-skel v3-skel-card"></div>').join('');
 
+        rescueFooterBeforeRender(wrap);
+
         wrap.innerHTML =
             buildTopHeaderHtml(storeName, logoMarkup, promosAllowed, trackAllowed, authHref, langSwitchHtml) +
             '<div class="v3-shell">' +
@@ -841,10 +877,10 @@
             buildMobileNavHtml(flashEnabled, trackAllowed, isLoggedIn, authHref);
 
         syncV3CartBadge();
-        var footer = document.getElementById('mainFooter');
-        if (footer) {
-            footer.style.display = '';
-            wrap.appendChild(footer);
+        attachFooterAfterRender(wrap);
+        if (window.RX_SEARCH_TICKER && typeof window.RX_SEARCH_TICKER.attach === 'function') {
+            var v3SiBoot = document.getElementById('v3SearchInput');
+            if (v3SiBoot) window.RX_SEARCH_TICKER.attach(v3SiBoot, window.allProducts || []);
         }
     };
 

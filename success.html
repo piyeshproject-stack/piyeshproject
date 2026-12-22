@@ -75,7 +75,7 @@ document.addEventListener('DOMContentLoaded', function() {
     document.getElementById('displayOrderId').textContent = orderId;
     document.getElementById('trackLink').href = (window.BRAND ? BRAND.url('/track') : '/track') + '?id=' + orderId;
 
-    var p1, p2;
+    var p1, p2, p3 = Promise.resolve({ data: null });
     if (CONFIG.DB_PROVIDER === 'supabase') {
         p1 = supabaseClient.from('settings').select('*').eq('id',1).single();
         p2 = supabaseClient.from('orders').select('*').eq('id', orderId).single();
@@ -127,15 +127,31 @@ document.addEventListener('DOMContentLoaded', function() {
                 return { data: primary }; 
             })
             .catch(function() { return { data: null }; });
+
+        // Check if repeat-order auto-coupon is enabled so WhatsApp message only mentions it when active
+        p3 = fetch(d1Ep, {
+            method: 'POST',
+            headers: h,
+            body: JSON.stringify({
+                sql: "SELECT id, code, disc_type, disc_val, discount, is_active, is_repeated_config FROM promos WHERE (COALESCE(is_repeated_config, 0) = 1 OR code LIKE 'REPEATED_CUSTOMER_CONFIG%') AND is_active = 1 LIMIT 1"
+            })
+        })
+            .then(function(r) { return r.json(); })
+            .then(function(r) {
+                var row = (r.success && r.result && r.result[0] && r.result[0].results && r.result[0].results.length) ? r.result[0].results[0] : null;
+                return { data: row };
+            })
+            .catch(function() { return { data: null }; });
     } else {
         p1 = Promise.resolve({ data: {} });
         p2 = Promise.resolve({ data: null });
     }
 
-    Promise.all([p1, p2]).then(function(results) {
+    Promise.all([p1, p2, p3]).then(function(results) {
         document.getElementById('pageLoader').style.display = 'none';
         var settings = results[0].data || {};
         var rOrder = results[1];
+        var repeatCouponCfg = results[2] ? results[2].data : null;
         
         var activeStoreTitle = (rOrder && rOrder.data && rOrder.data.brand_name) || (window.BRAND && BRAND.slug && BRAND.name) || settings.store_name;
         if (activeStoreTitle) {
@@ -147,7 +163,7 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
         rOrder.data._storeSettings = settings;
-        renderOrder(rOrder.data, settings);
+        renderOrder(rOrder.data, settings, repeatCouponCfg);
 
         // Tracking: Purchase
         if (typeof window.fireTrackingEvent === 'function' && !window._purchaseTracked) {
@@ -161,8 +177,59 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 
-function renderOrder(order, settings) {
+function renderOrder(order, settings, repeatCouponCfg) {
     var items = Array.isArray(order.items) ? order.items : [];
+    var isBn = (window.RX_I18N && typeof window.RX_I18N.getLang === 'function' && window.RX_I18N.getLang() === 'bn');
+    var storeLabel = order.brand_name || (window.BRAND && BRAND.slug && BRAND.name) || settings.store_name || (typeof CONFIG !== 'undefined' && CONFIG.STORE_NAME) || 'Store';
+    var autoTrackUrl = window.location.origin + (window.BRAND ? BRAND.url('/track') : '/track') +
+        '?order_id=' + encodeURIComponent(order.id) +
+        '&phone=' + encodeURIComponent(order.customer_phone || '');
+
+    var trackLinkEl = document.getElementById('trackLink');
+    if (trackLinkEl) trackLinkEl.href = autoTrackUrl;
+
+    // Normalize WhatsApp number for Bangladesh (01XXXXXXXXX -> 8801XXXXXXXXX)
+    var rawWa = String(settings.whatsapp_number || (typeof CONFIG !== 'undefined' && CONFIG.WHATSAPP_NUMBER) || '').replace(/[^\d]/g, '');
+    if (rawWa && rawWa.indexOf('01') === 0 && rawWa.length === 11) rawWa = '88' + rawWa;
+
+    var repeatActive = Boolean(repeatCouponCfg && (repeatCouponCfg.is_active === 1 || repeatCouponCfg.is_active === true));
+    var waLines = [
+        (isBn ? '✅ *অর্ডার কনফার্মেশন — ' : '✅ *Order Confirmation — ') + storeLabel + '*',
+        '━━━━━━━━━━━━━━━━━━',
+        (isBn ? '🆔 অর্ডার আইডি: ' : '🆔 Order ID: ') + order.id,
+        (isBn ? '👤 নাম: ' : '👤 Name: ') + (order.customer_name || '—'),
+        (isBn ? '📞 মোবাইল: ' : '📞 Phone: ') + (order.customer_phone || '—') + (order.secondary_phone ? ' / ' + order.secondary_phone : ''),
+        (isBn ? '📍 ঠিকানা: ' : '📍 Address: ') + [order.address, order.upazila, order.district, order.division].filter(Boolean).join(', '),
+        '',
+        (isBn ? '🛍️ *পণ্যসমূহ:*' : '🛍️ *Items:*')
+    ];
+    items.forEach(function(it) {
+        var variantTxt = [it.color, it.size].filter(Boolean).join('/');
+        var qty = Number(it.quantity || 1);
+        var lineAmt = Number(it.price || 0) * qty;
+        waLines.push('• ' + (it.productName || 'Product') + (variantTxt ? ' (' + variantTxt + ')' : '') + ' × ' + qty + ' = ৳' + lineAmt);
+    });
+    waLines.push('');
+    waLines.push((isBn ? 'সাবটোটাল: ৳' : 'Subtotal: ৳') + (order.subtotal || 0));
+    if (Number(order.addon_total || 0) > 0) waLines.push((isBn ? 'অ্যাড-অনস: ৳' : 'Add-ons: ৳') + order.addon_total);
+    waLines.push((isBn ? 'ডেলিভারি চার্জ: ৳' : 'Delivery: ৳') + (order.delivery_charge || 0));
+    if (Number(order.promo_discount || 0) > 0) waLines.push((isBn ? 'ডিসকাউন্ট: -৳' : 'Discount: -৳') + order.promo_discount);
+    waLines.push((isBn ? '💰 *সর্বমোট: ৳' : '💰 *Grand Total: ৳') + (order.grand_total || 0) + '*');
+    waLines.push((isBn ? '💳 পেমেন্ট: ' : '💳 Payment: ') + (order.payment_method || 'COD') + (Number(order.advance_payable || 0) > 0 ? (isBn ? ' (অ্যাডভান্স: ৳' : ' (Advance: ৳') + order.advance_payable + ')' : ''));
+    if (order.payment_trx_id) waLines.push('🔖 TrxID: ' + order.payment_trx_id);
+    waLines.push('');
+    waLines.push((isBn ? '📦 *১-ক্লিকে অর্ডার ট্র্যাক করুন:*' : '📦 *1-Click Auto-Track Link:*'));
+    waLines.push(autoTrackUrl);
+    // Only include repeat-order coupon notice when the admin has enabled it
+    if (repeatActive && order.customer_phone) {
+        waLines.push('');
+        waLines.push(isBn
+            ? '🎁 *বিশেষ রিপিট-অর্ডার কুপন:* আপনার মোবাইল নাম্বার (' + order.customer_phone + ') পরবর্তী অর্ডারের জন্য কুপন কোড হিসেবে স্বয়ংক্রিয়ভাবে ব্যবহার করা হবে!'
+            : '🎁 *Repeat-Order Coupon:* Your phone number (' + order.customer_phone + ') will automatically work as a coupon code on your next order!');
+    }
+
+    var waHref = (rawWa ? ('https://wa.me/' + rawWa) : 'https://wa.me/') + '?text=' + encodeURIComponent(waLines.join('\n'));
+    window._lastAutoTrackUrl = autoTrackUrl;
 
     var itemsHtml = items.map(function(item) {
         var brandTag = (item._brandLabel || item.brand_name) ? ' <span style="font-size:10px;font-weight:700;background:#eef2ff;color:#4f46e5;padding:1px 6px;border-radius:99px;">' + (item._brandLabel || item.brand_name) + '</span>' : '';
@@ -189,17 +256,41 @@ function renderOrder(order, settings) {
         '</div>';
     }
 
+    var repeatBadgeHtml = (repeatActive && order.customer_phone)
+        ? '<div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:#f0fdf4;border:1px dashed #22c55e;font-size:12.5px;color:#166534;line-height:1.5;">' +
+            (isBn
+                ? '🎁 <b>রিপিট-অর্ডার কুপন সক্রিয়:</b> আপনার মোবাইল নাম্বার (<b>' + order.customer_phone + '</b>) পরবর্তী অর্ডারের জন্য কুপন কোড হিসেবে ব্যবহার করা যাবে।'
+                : '🎁 <b>Repeat-Order Coupon Active:</b> Your phone number (<b>' + order.customer_phone + '</b>) will be usable as a coupon code on your next order.') +
+          '</div>'
+        : '';
+
+    var actionCardHtml =
+        '<div class="info-card" style="border:1.5px solid rgba(37,211,102,0.35);background:linear-gradient(135deg,#f0fdf4,#ffffff);">' +
+            '<a href="' + waHref + '" target="_blank" rel="noopener noreferrer" class="btn btn-full" style="background:#25D366;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px;padding:13px 16px;border-radius:12px;text-decoration:none;box-shadow:0 6px 18px rgba(37,211,102,0.28);">' +
+                '<span>💬</span><span>' + (isBn ? 'WhatsApp-এ অর্ডার ডিটেইলস পাঠান' : 'Send Order Details on WhatsApp') + '</span>' +
+            '</a>' +
+            '<div style="display:flex;align-items:center;gap:8px;margin-top:10px;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;">' +
+                '<div style="flex:1;min-width:0;font-size:11.5px;color:#475569;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + autoTrackUrl + '">🔗 ' + autoTrackUrl + '</div>' +
+                '<button type="button" id="copyTrackUrlBtn" onclick="copyAutoTrackUrl(this)" style="flex-shrink:0;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:11.5px;font-weight:700;padding:6px 10px;border-radius:8px;cursor:pointer;">' +
+                    (isBn ? 'কপি' : 'Copy') +
+                '</button>' +
+            '</div>' +
+            repeatBadgeHtml +
+        '</div>';
+
     var html =
         '<div class="info-card">' +
             '<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">' +
                 '<div><div class="info-label">Name</div><div class="info-value">' + order.customer_name + '</div></div>' +
-                '<div><div class="info-label">Phone</div><div class="info-value">' + order.customer_phone + '</div></div>' +
+                '<div><div class="info-label">Phone</div><div class="info-value">' + order.customer_phone + (order.secondary_phone ? ' <span style="font-size:12px;color:#64748b;font-weight:600;">/ ' + order.secondary_phone + '</span>' : '') + '</div></div>' +
                 '<div><div class="info-label">Location</div><div class="info-value">' + order.district + ', ' + order.division + '</div></div>' +
                 '<div><div class="info-label">Payment</div><div class="info-value">' + payIndicator + '</div></div>' +
             '</div>' +
             (order.address ? '<div style="margin-top:12px;"><div class="info-label">Address</div><div class="info-value">' + order.address + '</div></div>' : '') +
             (order.payment_trx_id ? '<div style="margin-top:10px;background:rgba(0,0,0,0.04);border-radius:8px;padding:8px 12px;font-size:13px;"><b>TrxID:</b> <code>' + order.payment_trx_id + '</code></div>' : '') +
         '</div>' +
+
+        actionCardHtml +
         
         pickupCard +
 
@@ -229,6 +320,37 @@ function renderOrder(order, settings) {
     currentOrderData = order;
 
     document.getElementById('orderDetails').innerHTML = html;
+}
+
+function copyAutoTrackUrl(btn) {
+    var url = window._lastAutoTrackUrl || '';
+    if (!url) return;
+    var isBn = (window.RX_I18N && typeof window.RX_I18N.getLang === 'function' && window.RX_I18N.getLang() === 'bn');
+    var done = function() {
+        if (!btn) return;
+        var prev = btn.textContent;
+        btn.textContent = isBn ? 'কপি হয়েছে ✓' : 'Copied ✓';
+        btn.style.background = '#dcfce7';
+        btn.style.borderColor = '#22c55e';
+        btn.style.color = '#166534';
+        setTimeout(function() {
+            btn.textContent = prev;
+            btn.style.background = '#f8fafc';
+            btn.style.borderColor = '#cbd5e1';
+            btn.style.color = '#0f172a';
+        }, 2000);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(done).catch(done);
+    } else {
+        var ta = document.createElement('textarea');
+        ta.value = url;
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (e) {}
+        document.body.removeChild(ta);
+        done();
+    }
 }
 
 function downloadPDF() {
