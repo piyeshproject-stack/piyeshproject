@@ -554,8 +554,13 @@ function appendQueryParam(url, key, val) {
     return url + (url.indexOf('?') === -1 ? '?' : '&') + encodeURIComponent(key) + '=' + encodeURIComponent(val);
 }
 
-// Synchronous first-paint boot: apply CHECKOUT_STEPS & render local Order Summary immediately
-// without waiting for external defer scripts or the backend /checkout-data round-trip.
+var BD_DIVISIONS_LIST = ['Barishal', 'Chattogram', 'Dhaka', 'Khulna', 'Mymensingh', 'Rajshahi', 'Rangpur', 'Sylhet'];
+var BD_LOCATIONS_CACHE_KEY = 'rx_bd_locations_v1';
+var bdLocationsMap = null;
+var bdLocationsPromise = null;
+
+// Synchronous first-paint boot: apply CHECKOUT_STEPS, populate BD Divisions & render local Order Summary immediately
+// without waiting for external defer scripts or backend round-trips.
 (function immediateLocalFirstBoot() {
     try {
         cart = loadLocalCartItems();
@@ -573,6 +578,9 @@ function appendQueryParam(url, key, val) {
             if (document.getElementById('backBtn')) document.getElementById('backBtn').setAttribute('onclick', 'goStep(1)');
         } else if (typeof applyCheckoutStepMode === 'function') {
             applyCheckoutStepMode();
+        }
+        if (typeof loadBdDivisions === 'function') {
+            loadBdDivisions();
         }
         if (cart.length && typeof renderSummaryItems === 'function') {
             renderSummaryItems();
@@ -1094,45 +1102,150 @@ function toggleAddon(id, el) {
     updateSummaryTotals();
 }
 
-// ── BD APIs ─────────────────────────────────────────────────
-function loadBdDivisions() {
-    fetch('https://bdapis.com/api/v1.1/divisions').then(function(r){return r.json();}).then(function(d) {
-        var sel = document.getElementById('divSelect');
-        (d.data || []).forEach(function(div) {
-            sel.innerHTML += '<option value="' + div.division + '">' + div.division + '</option>';
-        });
-    }).catch(function(){});
+// ── BD Locations (local CDN JSON primary to avoid bdapis.com 429 rate-limit outages; remote API fallback) ──
+var bdDivisionData = [];
+
+function resolveDivisionKey(map, divName) {
+    if (!map || !divName) return '';
+    if (Array.isArray(map[divName])) return divName;
+    var target = normalizeDistrictName(divName);
+    var keys = Object.keys(map);
+    for (var i = 0; i < keys.length; i++) {
+        if (keys[i].toLowerCase() === divName.toLowerCase() || normalizeDistrictName(keys[i]) === target) {
+            return keys[i];
+        }
+    }
+    return '';
 }
 
-var bdDivisionData = [];
+function loadBdLocationsData() {
+    if (bdLocationsMap && Object.keys(bdLocationsMap).length) {
+        return Promise.resolve(bdLocationsMap);
+    }
+    if (bdLocationsPromise) return bdLocationsPromise;
+    try {
+        var cached = JSON.parse(localStorage.getItem(BD_LOCATIONS_CACHE_KEY) || 'null');
+        if (cached && typeof cached === 'object' && Object.keys(cached).length >= 8) {
+            bdLocationsMap = cached;
+            return Promise.resolve(bdLocationsMap);
+        }
+    } catch (e) {}
+
+    bdLocationsPromise = fetch('/assets/data/bd-locations.json', { cache: 'force-cache' })
+        .then(function(r) {
+            if (!r.ok) throw new Error('bd-locations.json HTTP ' + r.status);
+            return r.json();
+        })
+        .then(function(data) {
+            if (data && typeof data === 'object' && Object.keys(data).length > 0) {
+                bdLocationsMap = data;
+                try { localStorage.setItem(BD_LOCATIONS_CACHE_KEY, JSON.stringify(data)); } catch (e) {}
+                return bdLocationsMap;
+            }
+            throw new Error('Invalid bd-locations.json payload');
+        })
+        .catch(function() {
+            bdLocationsPromise = null;
+            return null;
+        });
+    return bdLocationsPromise;
+}
+
+function loadBdDivisions() {
+    var sel = document.getElementById('divSelect');
+    if (sel) {
+        var prev = sel.value;
+        var list = (bdLocationsMap && Object.keys(bdLocationsMap).length)
+            ? Object.keys(bdLocationsMap)
+            : BD_DIVISIONS_LIST;
+        var opts = '<option value="">Select Division</option>';
+        list.forEach(function(divName) {
+            opts += '<option value="' + divName + '">' + divName + '</option>';
+        });
+        sel.innerHTML = opts;
+        if (prev) sel.value = prev;
+    }
+    // Warm the full 64-district / 497-upazila JSON in the background so District/Upazila switches are instant
+    loadBdLocationsData();
+}
+
+function renderDistrictOptions(list, sel) {
+    bdDivisionData = Array.isArray(list) ? list : [];
+    var html = '<option value="">Select District</option>';
+    bdDivisionData.forEach(function(dist) {
+        html += '<option value="' + dist.district + '">' + dist.district + '</option>';
+    });
+    sel.innerHTML = html;
+}
 
 function loadDistricts() {
     var div = document.getElementById('divSelect').value;
-    if (!div) return;
     var sel = document.getElementById('distSelect');
-    sel.innerHTML = '<option value="">Loading...</option>';
-    fetch('https://bdapis.com/api/v1.1/division/' + div.toLowerCase()).then(function(r){return r.json();}).then(function(d) {
-        bdDivisionData = d.data || [];
+    var upaSel = document.getElementById('upaSelect');
+    if (upaSel) upaSel.innerHTML = '<option value="">Select Upazila</option>';
+    if (!div) {
+        bdDivisionData = [];
         sel.innerHTML = '<option value="">Select District</option>';
-        bdDivisionData.forEach(function(dist) {
-            sel.innerHTML += '<option value="' + dist.district + '">' + dist.district + '</option>';
-        });
-    }).catch(function(){});
+        return;
+    }
+
+    // Fast path: already loaded in memory
+    if (bdLocationsMap) {
+        var keyNow = resolveDivisionKey(bdLocationsMap, div);
+        if (keyNow) {
+            renderDistrictOptions(bdLocationsMap[keyNow], sel);
+            return;
+        }
+    }
+
+    sel.innerHTML = '<option value="">Loading...</option>';
+    loadBdLocationsData().then(function(map) {
+        // Ignore stale response if user changed division while loading
+        if (document.getElementById('divSelect').value !== div) return;
+        if (map) {
+            var key = resolveDivisionKey(map, div);
+            if (key) {
+                renderDistrictOptions(map[key], sel);
+                return;
+            }
+        }
+        // Last-resort remote fallback: try bdapis.com v1.2 then v1.1 (checking r.ok for HTTP 429)
+        var slug = encodeURIComponent(div.toLowerCase());
+        fetch('https://bdapis.com/api/v1.2/division/' + slug)
+            .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+            .catch(function() {
+                return fetch('https://bdapis.com/api/v1.1/division/' + slug)
+                    .then(function(r2) { if (!r2.ok) throw new Error('HTTP ' + r2.status); return r2.json(); });
+            })
+            .then(function(d) {
+                if (document.getElementById('divSelect').value !== div) return;
+                renderDistrictOptions((d && d.data) || [], sel);
+            })
+            .catch(function() {
+                if (document.getElementById('divSelect').value !== div) return;
+                sel.innerHTML = '<option value="">Select District</option>';
+            });
+    });
 }
 
 function loadUpazilas() {
     var dist = document.getElementById('distSelect').value;
-    if (!dist) return;
     var sel = document.getElementById('upaSelect');
     sel.innerHTML = '<option value="">Select Upazila</option>';
-    
-    var distData = bdDivisionData.find(function(d){ return d.district === dist; });
+    if (!dist) { calcDelivery(); return; }
+
+    var wantNorm = normalizeDistrictName(dist);
+    var distData = bdDivisionData.find(function(d) {
+        return d.district === dist || normalizeDistrictName(d.district) === wantNorm;
+    });
     if (distData) {
-        var upaList = distData.upazilla || distData.upazillas || distData.upazila || [];
+        var upaList = distData.upazillas || distData.upazilla || distData.upazila || [];
         if (Array.isArray(upaList)) {
+            var opts = '<option value="">Select Upazila</option>';
             upaList.forEach(function(u) {
-                sel.innerHTML += '<option value="' + u + '">' + u + '</option>';
+                opts += '<option value="' + u + '">' + u + '</option>';
             });
+            sel.innerHTML = opts;
         }
     }
     calcDelivery();
