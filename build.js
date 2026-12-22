@@ -113,11 +113,14 @@ var CONFIG = {
 
 window.hasFeature = function(code) {
     if (!code) return true;
-    // Prefer runtime feature flags served by Cloudflare Functions (/api/public-data) over static build defaults
+    // Prefer runtime feature flags served by Cloudflare Functions (/api/public-data),
+    // but ignore stale localStorage['rx_site_config'] if FEATURE_FLAGS_RAW changed or is missing.
     if (!window.__rxLiveFeatures) {
         try {
             var cachedCfg = JSON.parse(localStorage.getItem('rx_site_config') || 'null');
-            if (cachedCfg && cachedCfg.features && typeof cachedCfg.features === 'object') {
+            var buildRaw = String((typeof CONFIG !== 'undefined' && CONFIG.FEATURE_FLAGS_RAW) || '').trim().toLowerCase();
+            var cachedRaw = (cachedCfg && typeof cachedCfg.feature_flags_raw === 'string') ? cachedCfg.feature_flags_raw.trim().toLowerCase() : '';
+            if (cachedCfg && cachedCfg.features && typeof cachedCfg.features === 'object' && (!buildRaw || cachedRaw === buildRaw)) {
                 window.__rxLiveFeatures = cachedCfg.features;
             }
         } catch (e) {}

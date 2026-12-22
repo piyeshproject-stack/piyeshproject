@@ -41,6 +41,7 @@ export async function onRequestGet(context) {
         const chunkParam = url.searchParams.get("chunk");
         const singlePid = url.searchParams.get("product_id");
         const { flags: envFeatures } = resolveEnvFeatures(env);
+        const rawFeatureFlagsExpr = String((env && (env.FEATURE_FLAGS || env.FEATURES || env.PACKAGE || env.SITE_FEATURES)) || 'all').trim();
         // Disable SQL chunking if `chnk` flag is explicitly off in env.FEATURE_FLAGS
         const loadAll = url.searchParams.get("all") === "1" || envFeatures.chnk === false;
 
@@ -169,14 +170,23 @@ export async function onRequestGet(context) {
                 mainStoreName: (settingsNameRes && settingsNameRes.store_name) || 'Ranonex'
             });
 
-            return new Response(JSON.stringify({
+            const chunkPayload = {
                 success: true,
                 chunk: chunkNum,
                 count: chunkCatalog.products.length,
                 has_more: hasExtra,
                 next_chunk: hasExtra ? (chunkNum + 1) : null,
                 products: chunkCatalog.products
-            }), { headers: noCache ? NO_CACHE_HEADERS : CACHE_HEADERS });
+            };
+            // Return resolved env feature flags on chunk=1 (0 extra DB queries) so Admin syncRuntimeFeatures()
+            // never gets stuck on stale localStorage['rx_site_config'] when FEATURE_FLAGS changes to 'all'.
+            if (chunkNum === 1) {
+                chunkPayload.site_config = {
+                    features: envFeatures,
+                    feature_flags_raw: rawFeatureFlagsExpr
+                };
+            }
+            return new Response(JSON.stringify(chunkPayload), { headers: noCache ? NO_CACHE_HEADERS : CACHE_HEADERS });
         }
 
         const pSettings = env.DB.prepare("SELECT * FROM settings WHERE id = 1");
@@ -301,6 +311,7 @@ export async function onRequestGet(context) {
                 checkout_steps: checkoutSteps,
                 default_lang: defaultLang,
                 features: envFeatures,
+                feature_flags_raw: rawFeatureFlagsExpr,
                 // Ride along cached D1 whatsapp_number so floating WhatsApp button needs 0 extra API calls
                 whatsapp_number: mergedSettings.whatsapp_number || rawSettings.whatsapp_number || ''
             }
