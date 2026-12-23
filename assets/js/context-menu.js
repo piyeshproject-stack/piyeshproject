@@ -155,13 +155,4 @@
   document.addEventListener('touchend',   function () { clearTimeout(_touchTimer); }, { passive: true });
   document.addEventListener('touchmove',  function () { clearTimeout(_touchTimer); }, { passive: true });
   document.addEventListener('touchcancel',function () { clearTimeout(_touchTimer); }, { passive: true });
-
-  // Auto-load floating WhatsApp support button from cached settings (0 extra API calls)
-  if (!document.getElementById('rxWaFloatScript')) {
-    var waScr = document.createElement('script');
-    waScr.id = 'rxWaFloatScript';
-    waScr.src = '/assets/js/whatsapp-float.js';
-    waScr.defer = true;
-    document.head.appendChild(waScr);
-  }
 })();

@@ -296,6 +296,12 @@
     }
 
     function renderDock() {
+        // Defensive cleanup: remove any stale single-button legacy WhatsApp circle if cached script injected it.
+        var oldBtn = document.getElementById('rxWaFloatBtn');
+        if (oldBtn) oldBtn.remove();
+        var oldSt = document.getElementById('rxWaFloatStyles');
+        if (oldSt) oldSt.remove();
+
         if (!document.body || !isWaFloatEnabled()) return;
         var cfg = getSupportDockConfig();
         var channels = buildChannels(cfg);
@@ -389,6 +395,8 @@
 
     window.addEventListener('rx:langchange', renderDock);
     window.RX_REFRESH_SUPPORT_DOCK = renderDock;
+    // Keep legacy hook aliased so index/shop/product calls refresh the new expandable Support Dock.
+    window.RX_MOUNT_WHATSAPP = renderDock;
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', boot);
