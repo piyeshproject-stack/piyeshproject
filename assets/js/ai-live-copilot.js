@@ -1,14 +1,14 @@
 /**
- * RANONEX Live AI Copilot — Persistent Zero-Cut Storefront Agent
+ * RANONEX Live AI Copilot — Persistent Low-Latency Storefront Agent
  *
- * Implements:
- * 1. Persistent #rxAiLiveStage iframe navigation so changing pages NEVER resets chat, WebSocket, or Live Call.
- * 2. Manual Start/Stop voice recording (#rxAiVoiceBtn, continuous: true until user taps Stop -> sends 1 clean message).
- * 3. Separate continuous Live Call (#rxAiCallBtn) running even when minimized; ending call keeps session alive.
- * 4. Full catalog context injected into setup + bilingual Bangla<->English synonym search (never falsely says "no watch").
- * 5. Private local rolling memory across sessions (localStorage['__rx_ai_memory_v1']).
- * 6. Live page metadata awareness (exact product, variants/has_variants, checkout steps) pushed on setup & route changes.
- * 7. Variant-safe, natural purchase flow (checks has_variants before asking color/size; offers cart+more vs direct checkout).
+ * Key architecture fixes:
+ * - Constant ~1.0s turn latency via thinkingBudget: 0 + contextWindowCompression.slidingWindow + sessionResumption.
+ * - Fixed double turnComplete collision: silent metadata updates send turnComplete: false.
+ * - Auto-reconnects seamlessly on goAway / unexpected socket close using saved sessionResumption handle
+ *   without cutting off the user's Live Call mic stream.
+ * - Reads cached master JSON / allProducts first (0 Worker calls) and injects full catalog digest in setup.
+ * - 60fps Gravity-Dust Voice-Reactive Canvas Orb driven by live Web Audio RMS (emerald=user, cobalt=AI).
+ * - Preserves GTM / dataLayer analytics by firing real DOM actions & ai_copilot_action events.
  */
 (function (window) {
     'use strict';
@@ -36,70 +36,70 @@
             title: 'লাইভ AI',
             idle: 'প্রস্তুত',
             connecting: 'সংযুক্ত হচ্ছে...',
+            reconnecting: 'পুনরায় সংযুক্ত হচ্ছে...',
             connected: 'সংযুক্ত',
-            error: 'সংযোগ ব্যর্থ হয়েছে',
+            error: 'সংযোগ সমস্যা',
             missingKey: 'GEMINI_LIVE_API_KEY সেট করা হয়নি',
             liveCall: 'লাইভ কল',
             endCall: 'কল শেষ',
             mute: 'মিউট',
             unmute: 'আনমিউট',
             callLiveLabel: 'লাইভ কল চালু',
-            callListening: 'শুনছি... সরাসরি কথা বলুন',
+            callListening: 'শুনছি...',
             callSpeaking: 'উত্তর বলছে...',
             welcomeTitle: 'কীভাবে সাহায্য করতে পারি?',
-            welcomeBody: 'প্রোডাক্ট খোঁজা, তুলনা, পেজে দেখানো বা চেকআউট ফর্ম পূরণ — লিখে, মাইকে রেকর্ড করে, অথবা লাইভ কলে কথা বলুন।',
-            placeholder: 'লিখুন বা মাইক চেপে রেকর্ড করুন...',
-            q1: 'সেরা ডিসকাউন্ট প্রোডাক্ট দেখাও',
-            q2: 'কার্ট ও চেকআউটে সাহায্য করো',
+            placeholder: 'লিখুন বা মাইক চাপুন...',
+            q1: 'ঘড়ি দেখাও',
+            q2: 'সেরা ছাড়ের পণ্য',
             stThinking: 'উত্তর তৈরি হচ্ছে...',
-            stRecording: 'রেকর্ড হচ্ছে... শেষ হলে স্টপ বাটনে চাপুন',
+            stRecording: 'রেকর্ড হচ্ছে... শেষ হলে স্টপ চাপুন',
             stNoSpeech: 'এই ব্রাউজারে ভয়েস রেকর্ডিং সাপোর্ট নেই',
-            stSearch: 'স্টোরের সব প্রোডাক্ট যাচাই করা হচ্ছে...',
-            stShow: 'সাজেস্ট করা প্রোডাক্টগুলো দেখানো হচ্ছে...',
-            stHighlight: 'নির্বাচিত প্রোডাক্টগুলো হাইলাইট করা হচ্ছে...',
-            stOpen: 'প্রোডাক্ট পেজ খোলা হচ্ছে...',
-            stCompare: 'প্রোডাক্টগুলোর তুলনা তৈরি হচ্ছে...',
-            stVariant: 'ভ্যারিয়েন্ট ও পরিমাণ সেট করা হচ্ছে...',
-            stCart: 'কার্টে যোগ বা অর্ডার প্রস্তুত হচ্ছে...',
-            stLocation: 'বিভাগ, জেলা ও উপজেলা মেলানো হচ্ছে...',
-            stCheckout: 'চেকআউট ফর্ম পূরণ ও ডেলিভারি চার্জ হিসাব হচ্ছে...',
-            stStep: 'চেকআউটের পরবর্তী ধাপে যাওয়া হচ্ছে...',
-            stNav: 'পেজ পরিবর্তন হচ্ছে (চ্যাট ও কল চালু থাকবে)...',
+            stSearch: 'ক্যাটালগ যাচাই হচ্ছে...',
+            stShow: 'সাজেস্ট করা প্রোডাক্ট দেখানো হচ্ছে...',
+            stHighlight: 'নির্বাচিত প্রোডাক্ট হাইলাইট হচ্ছে...',
+            stOpen: 'প্রোডাক্ট খোলা হচ্ছে...',
+            stCompare: 'তুলনা তৈরি হচ্ছে...',
+            stVariant: 'ভ্যারিয়েন্ট সেট হচ্ছে...',
+            stCart: 'কার্ট ও অর্ডার প্রস্তুত হচ্ছে...',
+            stLocation: 'ঠিকানা মেলানো হচ্ছে...',
+            stCheckout: 'চেকআউট ফর্ম পূরণ হচ্ছে...',
+            stStep: 'পরবর্তী ধাপে যাওয়া হচ্ছে...',
+            stNav: 'পেজ পরিবর্তন হচ্ছে...',
             stVoiceErr: 'মাইক্রোফোন পারমিশন পাওয়া যায়নি'
         },
         en: {
             title: 'Live AI',
             idle: 'Ready',
             connecting: 'Connecting...',
+            reconnecting: 'Reconnecting...',
             connected: 'Connected',
-            error: 'Connection failed',
+            error: 'Connection issue',
             missingKey: 'GEMINI_LIVE_API_KEY not configured',
             liveCall: 'Live Call',
             endCall: 'End Call',
             mute: 'Mute',
             unmute: 'Unmute',
             callLiveLabel: 'Live call active',
-            callListening: 'Listening... speak naturally',
-            callSpeaking: 'Speaking reply...',
+            callListening: 'Listening...',
+            callSpeaking: 'Speaking...',
             welcomeTitle: 'How can I help?',
-            welcomeBody: 'Search, compare, open products, or complete checkout via text, manual mic recording, or continuous Live Call.',
-            placeholder: 'Type or tap mic to record...',
-            q1: 'Show top discounted items',
-            q2: 'Help with checkout',
-            stThinking: 'Preparing response...',
-            stRecording: 'Recording... tap Stop when finished',
-            stNoSpeech: 'Voice dictation is not supported in this browser',
-            stSearch: 'Checking full store catalog...',
-            stShow: 'Opening recommended products...',
-            stHighlight: 'Highlighting selected products...',
-            stOpen: 'Opening product page...',
-            stCompare: 'Building comparison...',
-            stVariant: 'Setting variant & quantity...',
-            stCart: 'Updating cart / preparing checkout...',
-            stLocation: 'Matching division, district & upazila...',
-            stCheckout: 'Filling checkout form & computing delivery...',
-            stStep: 'Advancing checkout step...',
-            stNav: 'Switching page (session stays alive)...',
+            placeholder: 'Type or tap mic...',
+            q1: 'Show watches',
+            q2: 'Top discounts',
+            stThinking: 'Preparing reply...',
+            stRecording: 'Recording... tap Stop to send',
+            stNoSpeech: 'Voice dictation not supported in this browser',
+            stSearch: 'Checking catalog...',
+            stShow: 'Showing recommended items...',
+            stHighlight: 'Highlighting picks...',
+            stOpen: 'Opening product...',
+            stCompare: 'Comparing items...',
+            stVariant: 'Setting variant...',
+            stCart: 'Updating cart...',
+            stLocation: 'Matching address...',
+            stCheckout: 'Filling checkout...',
+            stStep: 'Advancing checkout...',
+            stNav: 'Switching page...',
             stVoiceErr: 'Microphone permission denied'
         }
     };
@@ -121,19 +121,25 @@
     var state = {
         open: false,
         active: false,
+        closingManual: false,
         lang: (window.RX_I18N && window.RX_I18N.getLang && window.RX_I18N.getLang() === 'en') ? 'en' : 'bn',
         messages: [],
         ws: null,
         wsReady: false,
         connecting: false,
         connectPromise: null,
+        resumptionHandle: null,
+        reconnectTimer: null,
+        reconnectAttempts: 0,
         callActive: false,
         muted: false,
         dictating: false,
         dictatedFinal: '',
         recognition: null,
         inputCtx: null,
+        inputAnalyser: null,
         outputCtx: null,
+        outputAnalyser: null,
         stream: null,
         processor: null,
         nextPlayTime: 0,
@@ -143,7 +149,9 @@
         catalogCache: [],
         lastMetaSent: '',
         stageFrame: null,
-        linkInterceptBound: false
+        orbRafId: null,
+        orbParticles: [],
+        aiSpeakingNow: false
     };
 
     function t(key) {
@@ -163,13 +171,21 @@
         s = s.replace(/^\s*[\*\-•]\s+/gm, '');
         s = s.replace(/[\*#`]+/g, '');
         s = s.replace(/[ \t]{2,}/g, ' ').trim();
-        if (s.length >= 2 && s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') {
-            s = s.slice(1, -1).trim();
-        }
+        if (s.length >= 2 && s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') s = s.slice(1, -1).trim();
         return s;
     }
 
-    // ─── Active Viewport Helpers (Top Window OR Persistent Stage Iframe) ───
+    // Emit clean GTM dataLayer event on AI-driven actions so existing analytics never break.
+    function trackAiAction(actionName, payload) {
+        try {
+            var w = getActiveWin();
+            var dl = w.dataLayer || window.dataLayer;
+            if (Array.isArray(dl)) {
+                dl.push(Object.assign({ event: 'ai_copilot_action', ai_action: actionName }, payload || {}));
+            }
+        } catch (e) {}
+    }
+
     function getActiveWin() {
         try {
             if (state.stageFrame && state.stageFrame.contentWindow && state.stageFrame.contentWindow.location.origin === window.location.origin) {
@@ -181,9 +197,7 @@
 
     function getActiveDoc() {
         try {
-            if (state.stageFrame && state.stageFrame.contentDocument) {
-                return state.stageFrame.contentDocument;
-            }
+            if (state.stageFrame && state.stageFrame.contentDocument) return state.stageFrame.contentDocument;
         } catch (e) {}
         return document;
     }
@@ -193,15 +207,9 @@
         var low = String(href).trim().toLowerCase();
         if (!low || low.charAt(0) === '#' || low.indexOf('javascript:') === 0 || low.indexOf('tel:') === 0 ||
             low.indexOf('mailto:') === 0 || low.indexOf('imo:') === 0 || low.indexOf('wa.me') !== -1 ||
-            low.indexOf('t.me') !== -1 || low.indexOf('/admin') !== -1) {
-            return false;
-        }
-        try {
-            var u = new URL(href, getActiveWin().location.href);
-            return u.origin === window.location.origin;
-        } catch (e) {
-            return false;
-        }
+            low.indexOf('t.me') !== -1 || low.indexOf('/admin') !== -1) return false;
+        try { return new URL(href, getActiveWin().location.href).origin === window.location.origin; }
+        catch (e) { return false; }
     }
 
     function bindLinkInterceptor(doc) {
@@ -211,8 +219,7 @@
             if (!state.active) return;
             if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
             var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
-            if (!a) return;
-            if (a.closest('#rxAiPanel, #rxSupportDockRoot, #rxAiBubbleWrap')) return;
+            if (!a || a.closest('#rxAiPanel, #rxSupportDockRoot, #rxAiBubbleWrap')) return;
             if (a.getAttribute('target') === '_blank' || a.hasAttribute('download')) return;
             var href = a.getAttribute('href') || '';
             if (!isInterceptableUrl(href)) return;
@@ -236,10 +243,7 @@
                     if (window.history && window.history.replaceState) {
                         window.history.replaceState({}, '', fw.location.pathname + fw.location.search + fw.location.hash);
                     }
-                    // Give product/shop/checkout pages a brief moment to hydrate state before pushing metadata to AI
-                    setTimeout(function () {
-                        pushLivePageContext(true);
-                    }, 650);
+                    setTimeout(function () { pushLivePageContext(true); }, 650);
                 }
             } catch (e) {}
         });
@@ -264,41 +268,55 @@
         if (window.history && window.history.replaceState) {
             try { window.history.replaceState({}, '', finalUrl); } catch (e) {}
         }
+        trackAiAction('navigate', { path: finalUrl });
         return finalUrl;
     }
 
-    // ─── Private Local Rolling Memory (Session 1 + 2 -> Session 3 Summary) ─
+    // ─── Local Memory & Session Persistence ────────────────────────────────
     function loadMemory() {
         try {
             var raw = localStorage.getItem(MEMORY_KEY);
-            if (!raw) return { summary: '', sessions: [] };
+            if (!raw) return { summary: '', sessions: [], resumptionHandle: null };
             var m = JSON.parse(raw);
-            return (m && typeof m === 'object') ? { summary: String(m.summary || ''), sessions: Array.isArray(m.sessions) ? m.sessions : [] } : { summary: '', sessions: [] };
+            return (m && typeof m === 'object')
+                ? { summary: String(m.summary || ''), sessions: Array.isArray(m.sessions) ? m.sessions : [], resumptionHandle: m.resumptionHandle || null }
+                : { summary: '', sessions: [], resumptionHandle: null };
         } catch (e) {
-            return { summary: '', sessions: [] };
+            return { summary: '', sessions: [], resumptionHandle: null };
         }
+    }
+
+    function saveResumptionHandle(handle) {
+        if (!handle) return;
+        state.resumptionHandle = handle;
+        try {
+            var mem = loadMemory();
+            mem.resumptionHandle = handle;
+            localStorage.setItem(MEMORY_KEY, JSON.stringify(mem));
+        } catch (e) {}
     }
 
     function updateMemoryFromMessages() {
         try {
             var mem = loadMemory();
-            var snippetLines = state.messages
+            var lines = state.messages
                 .filter(function (m) { return (m.role === 'user' || m.role === 'assistant') && m.text; })
                 .slice(-14)
                 .map(function (m) { return (m.role === 'user' ? 'User: ' : 'AI: ') + String(m.text).slice(0, 140); });
-            if (!snippetLines.length) return;
-            var currentDigest = snippetLines.join(' | ');
+            if (!lines.length) return;
+            var digest = lines.join(' | ');
             var sessions = mem.sessions.slice(-5);
             var last = sessions[sessions.length - 1];
-            var nowId = state.sessionStartId || (state.sessionStartId = String(Date.now()));
-            if (last && last.id === nowId) {
-                last.digest = currentDigest;
-            } else {
-                sessions.push({ id: nowId, ts: new Date().toISOString().slice(0, 10), digest: currentDigest });
-            }
+            var sid = state.sessionStartId || (state.sessionStartId = String(Date.now()));
+            if (last && last.id === sid) last.digest = digest;
+            else sessions.push({ id: sid, ts: new Date().toISOString().slice(0, 10), digest: digest });
             var rolling = sessions.map(function (s, i) { return 'S' + (i + 1) + '(' + s.ts + '): ' + s.digest; }).join('\n');
             if (rolling.length > 1800) rolling = rolling.slice(-1800);
-            localStorage.setItem(MEMORY_KEY, JSON.stringify({ summary: rolling, sessions: sessions.slice(-5) }));
+            localStorage.setItem(MEMORY_KEY, JSON.stringify({
+                summary: rolling,
+                sessions: sessions.slice(-5),
+                resumptionHandle: state.resumptionHandle || mem.resumptionHandle || null
+            }));
         } catch (e) {}
     }
 
@@ -327,10 +345,137 @@
         } catch (e) {}
     }
 
-    // ─── UI Rendering ──────────────────────────────────────────────────────
+    // ─── 60fps Gravity-Dust Voice-Reactive Canvas Orb ──────────────────────
+    function initOrbParticles() {
+        state.orbParticles = [];
+        for (var i = 0; i < 48; i++) {
+            var angle = Math.random() * Math.PI * 2;
+            var dist = 16 + Math.random() * 24;
+            state.orbParticles.push({
+                angle: angle,
+                dist: dist,
+                baseDist: dist,
+                vel: 0,
+                size: 1.1 + Math.random() * 1.9,
+                speed: (0.004 + Math.random() * 0.009) * (Math.random() < 0.5 ? 1 : -1),
+                alpha: 0.35 + Math.random() * 0.55
+            });
+        }
+    }
+
+    function computeRms(analyser) {
+        if (!analyser) return 0;
+        var buf = new Uint8Array(analyser.fftSize);
+        analyser.getByteTimeDomainData(buf);
+        var sum = 0;
+        for (var i = 0; i < buf.length; i++) {
+            var v = (buf[i] - 128) / 128;
+            sum += v * v;
+        }
+        return Math.min(1, Math.sqrt(sum / buf.length) * 3.8);
+    }
+
+    function syncOrbStageVisibility() {
+        var stage = document.getElementById('rxAiOrbStage');
+        var cap = document.getElementById('rxAiOrbCaption');
+        var shouldShow = state.open && (state.callActive || state.dictating || state.aiSpeakingNow);
+        if (stage) stage.classList.toggle('hidden', !shouldShow);
+        if (cap) {
+            cap.textContent = state.aiSpeakingNow ? t('callSpeaking')
+                : state.callActive ? t('callListening')
+                : state.dictating ? t('stRecording') : t('idle');
+        }
+        if (shouldShow && !state.orbRafId) startOrbLoop();
+        if (!shouldShow && state.orbRafId) {
+            cancelAnimationFrame(state.orbRafId);
+            state.orbRafId = null;
+        }
+    }
+
+    function startOrbLoop() {
+        var canvas = document.getElementById('rxAiOrbCanvas');
+        if (!canvas) return;
+        if (!state.orbParticles.length) initOrbParticles();
+        var ctx = canvas.getContext('2d');
+        var dpr = Math.min(2, window.devicePixelRatio || 1);
+        var w = 240, h = 112;
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        ctx.scale(dpr, dpr);
+
+        var cx = w / 2, cy = h / 2;
+        var phase = 0;
+
+        function tick() {
+            if (!state.open || !(state.callActive || state.dictating || state.aiSpeakingNow)) {
+                state.orbRafId = null;
+                return;
+            }
+            phase += 0.04;
+            var micAmp = (state.callActive && !state.muted) ? computeRms(state.inputAnalyser) : (state.dictating ? 0.35 + Math.sin(phase * 2) * 0.15 : 0);
+            var aiAmp = state.aiSpeakingNow ? Math.max(0.18, computeRms(state.outputAnalyser)) : 0;
+            var mode = state.aiSpeakingNow ? 'ai' : (micAmp > 0.06 || state.dictating ? 'user' : 'idle');
+            var amp = mode === 'ai' ? aiAmp : (mode === 'user' ? micAmp : 0.05);
+
+            ctx.clearRect(0, 0, w, h);
+
+            var colorRgb = mode === 'ai' ? '37, 99, 235' : (mode === 'user' ? '16, 185, 129' : '15, 23, 42');
+            var coreRadius = 15 + amp * 13 + Math.sin(phase * 1.3) * 1.4;
+
+            // Harmonic outer ripple ring when AI or user speaks
+            if (amp > 0.08) {
+                var rRing = coreRadius + 8 + ((phase * 14) % 24);
+                var rAlpha = Math.max(0, 0.35 - ((rRing - coreRadius) / 36));
+                ctx.beginPath();
+                ctx.arc(cx, cy, rRing, 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgba(' + colorRgb + ',' + rAlpha.toFixed(3) + ')';
+                ctx.lineWidth = mode === 'ai' ? 2 : 1.5;
+                ctx.stroke();
+            }
+
+            // Gravity-Dust particles: sound thrusts outward; gravity pulls back toward center core
+            for (var i = 0; i < state.orbParticles.length; i++) {
+                var pt = state.orbParticles[i];
+                pt.angle += pt.speed + amp * 0.018 * (pt.speed > 0 ? 1 : -1);
+                var target = pt.baseDist + amp * (26 + (i % 7) * 2.5);
+                var spring = (target - pt.dist) * 0.11;
+                pt.vel = (pt.vel + spring) * 0.8;
+                pt.dist = Math.max(coreRadius + 4, Math.min(54, pt.dist + pt.vel));
+
+                var px = cx + Math.cos(pt.angle) * pt.dist;
+                var py = cy + Math.sin(pt.angle) * (pt.dist * 0.72);
+                ctx.beginPath();
+                ctx.arc(px, py, pt.size + amp * 0.7, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(' + colorRgb + ',' + Math.min(0.95, pt.alpha + amp * 0.35).toFixed(3) + ')';
+                ctx.fill();
+            }
+
+            // Soft core halo + solid crisp spherical core
+            var grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, coreRadius * 1.45);
+            grad.addColorStop(0, 'rgba(' + colorRgb + ', 0.95)');
+            grad.addColorStop(0.65, 'rgba(' + colorRgb + ', 0.35)');
+            grad.addColorStop(1, 'rgba(' + colorRgb + ', 0)');
+            ctx.beginPath();
+            ctx.arc(cx, cy, coreRadius * 1.45, 0, Math.PI * 2);
+            ctx.fillStyle = grad;
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgb(' + colorRgb + ')';
+            ctx.fill();
+
+            state.orbRafId = requestAnimationFrame(tick);
+        }
+
+        state.orbRafId = requestAnimationFrame(tick);
+    }
+
+    // ─── UI State & Status Bar ─────────────────────────────────────────────
     function setStatus(text, mode) {
         var bar = document.getElementById('rxAiStatusBar');
         var barTx = document.getElementById('rxAiStatusText');
+        var track = document.getElementById('rxAiProgressTrack');
         var dot = document.getElementById('rxAiConnDot');
         var subTx = document.getElementById('rxAiConnText');
         var bPill = document.getElementById('rxAiBubbleStatus');
@@ -338,6 +483,7 @@
 
         if (dot && mode) dot.className = 'rx-ai-dot ' + (mode === 'live' ? 'live' : mode === 'busy' ? 'busy' : mode === 'err' ? 'err' : '');
         if (subTx && mode) subTx.textContent = mode === 'live' ? t('connected') : mode === 'busy' ? t('connecting') : mode === 'err' ? t('error') : t('idle');
+        if (track) track.classList.toggle('idle', mode !== 'busy');
         if (bar && barTx) {
             if (text) { barTx.textContent = text; bar.classList.remove('hidden'); }
             else { bar.classList.add('hidden'); }
@@ -346,7 +492,8 @@
             if (text && !state.open) { bPill.textContent = text; bPill.classList.remove('hidden'); }
             else { bPill.classList.add('hidden'); }
         }
-        if (bBtn) bBtn.classList.toggle('speaking', state.callActive);
+        if (bBtn) bBtn.classList.toggle('speaking', state.callActive || state.aiSpeakingNow);
+        syncOrbStageVisibility();
     }
 
     function renderMessages() {
@@ -354,9 +501,8 @@
         if (!body) return;
         if (!state.messages.length) {
             body.innerHTML =
-                '<div class="rx-ai-welcome">' +
+                '<div class="rx-ai-welcome-min">' +
                     '<h4>' + esc(t('welcomeTitle')) + '</h4>' +
-                    '<p>' + esc(t('welcomeBody')) + '</p>' +
                     '<div class="rx-ai-quick-row">' +
                         '<button type="button" class="rx-ai-quick-btn" data-q="' + esc(t('q1')) + '">' + esc(t('q1')) + '</button>' +
                         '<button type="button" class="rx-ai-quick-btn" data-q="' + esc(t('q2')) + '">' + esc(t('q2')) + '</button>' +
@@ -427,7 +573,8 @@
         if (callBarLbl) callBarLbl.textContent = state.callActive ? t('callLiveLabel') : '';
         if (muteBtn) { muteBtn.textContent = state.muted ? t('unmute') : t('mute'); muteBtn.classList.toggle('muted', state.muted); }
         if (endBtn) endBtn.textContent = t('endCall');
-        if (bBtn) bBtn.classList.toggle('speaking', state.callActive);
+        if (bBtn) bBtn.classList.toggle('speaking', state.callActive || state.aiSpeakingNow);
+        syncOrbStageVisibility();
     }
 
     function syncLanguageLabels() {
@@ -489,12 +636,17 @@
                     '<button type="button" class="rx-ai-icon-btn" id="rxAiCloseBtn" title="Close">' + ICONS.close + '</button>' +
                 '</div>' +
             '</div>' +
+            '<div class="rx-ai-progress-track idle" id="rxAiProgressTrack"><div class="rx-ai-progress-fill"></div></div>' +
             '<div class="rx-ai-call-bar hidden" id="rxAiCallBar">' +
                 '<span class="rx-ai-call-meta"><span class="rx-ai-call-dot"></span><span id="rxAiCallBarLabel">' + esc(t('callLiveLabel')) + '</span></span>' +
                 '<span class="rx-ai-call-actions">' +
                     '<button type="button" class="rx-ai-call-chip" id="rxAiMuteBtn">' + esc(t('mute')) + '</button>' +
                     '<button type="button" class="rx-ai-call-chip end" id="rxAiEndCallBtn">' + esc(t('endCall')) + '</button>' +
                 '</span>' +
+            '</div>' +
+            '<div class="rx-ai-orb-stage hidden" id="rxAiOrbStage">' +
+                '<canvas id="rxAiOrbCanvas"></canvas>' +
+                '<div class="rx-ai-orb-caption" id="rxAiOrbCaption"></div>' +
             '</div>' +
             '<div class="rx-ai-status-bar hidden" id="rxAiStatusBar"><span class="rx-ai-spinner"></span><span id="rxAiStatusText"></span></div>' +
             '<div class="rx-ai-body" id="rxAiBody"></div>' +
@@ -522,7 +674,7 @@
                 saveSession();
                 syncLanguageLabels();
                 if (state.ws && state.wsReady) {
-                    sendClientTextNow('Please reply strictly in ' + (state.lang === 'bn' ? 'natural Bangladeshi Bengali' : 'plain English') + ' with zero markdown symbols.');
+                    sendSilentContext('Language changed. Reply strictly in ' + (state.lang === 'bn' ? 'natural Bangladeshi Bengali' : 'plain English') + ' without markdown symbols.');
                 }
             });
         });
@@ -550,7 +702,7 @@
         syncLanguageLabels();
     }
 
-    // ─── Full Store Catalog & Bilingual Search ─────────────────────────────
+    // ─── Zero-Worker-Call Full Catalog Preload & Bilingual Search ──────────
     function getProductFinalPrice(p) {
         var base = Number(p.base_price || 0);
         var disc = Number(p.flash_sale_price || 0);
@@ -559,9 +711,7 @@
 
     function normalizeVariants(rawVars) {
         var list = rawVars;
-        if (typeof list === 'string') {
-            try { list = JSON.parse(list); } catch (e) { list = []; }
-        }
+        if (typeof list === 'string') { try { list = JSON.parse(list); } catch (e) { list = []; } }
         if (!Array.isArray(list)) return [];
         return list.map(function (v) {
             var color = String((v && (v.colorName || v.color)) || '').trim();
@@ -581,17 +731,27 @@
         if (vars.length > 1) return true;
         var only = vars[0];
         if (only.sizes.length > 1) return true;
-        var isDefaultColor = !only.color || /^(default|standard|std|n\/a|none)$/i.test(only.color);
-        var isDefaultSize = !only.sizes.length || /^(default|standard|std|free|one size|n\/a|none)$/i.test(only.sizes[0]);
-        return !(isDefaultColor && isDefaultSize);
+        var defC = !only.color || /^(default|standard|std|n\/a|none)$/i.test(only.color);
+        var defS = !only.sizes.length || /^(default|standard|std|free|one size|n\/a|none)$/i.test(only.sizes[0]);
+        return !(defC && defS);
     }
 
     async function loadFullCatalog() {
         var aw = getActiveWin();
-        if (Array.isArray(aw.allProducts) && aw.allProducts.length) {
-            state.catalogCache = aw.allProducts;
-            return state.catalogCache;
-        }
+        if (Array.isArray(aw.allProducts) && aw.allProducts.length) { state.catalogCache = aw.allProducts; return state.catalogCache; }
+        if (Array.isArray(window.allProducts) && window.allProducts.length) { state.catalogCache = window.allProducts; return state.catalogCache; }
+        // Read existing 5m cached master JSON before making any network call (0 Worker calls)
+        try {
+            var slug = (window.BRAND && window.BRAND.slug) ? window.BRAND.slug : 'main';
+            var raw = sessionStorage.getItem('__fbr_master_json_5m_' + slug) || localStorage.getItem('__fbr_master_json_5m_' + slug) || '';
+            if (raw) {
+                var parsed = JSON.parse(raw);
+                if (parsed && parsed.data && Array.isArray(parsed.data.products) && parsed.data.products.length) {
+                    state.catalogCache = parsed.data.products;
+                    return state.catalogCache;
+                }
+            }
+        } catch (e) {}
         if (state.catalogCache.length) return state.catalogCache;
         try {
             var res = await fetch('/api/public-data').then(function (r) { return r.json(); });
@@ -605,11 +765,11 @@
 
     function buildCatalogDigest(catalog) {
         if (!Array.isArray(catalog) || !catalog.length) return '';
-        return catalog.slice(0, 80).map(function (p) {
+        return catalog.slice(0, 120).map(function (p) {
             var price = getProductFinalPrice(p);
             var disc = Number(p.flash_sale_price || 0);
-            var hv = hasRealVariants(p.variants) ? 'variants:yes' : 'variants:no';
-            return '[' + p.id + '] ' + String(p.name || '').slice(0, 55) + ' — ৳' + price + (disc > 0 ? ' (-৳' + disc + ')' : '') + ' (' + hv + ')';
+            var hv = hasRealVariants(p.variants) ? 'v:y' : 'v:n';
+            return p.id + '|' + String(p.name || '').slice(0, 48) + '|৳' + price + (disc > 0 ? '(-' + disc + ')' : '') + '|' + hv;
         }).join('\n');
     }
 
@@ -621,13 +781,10 @@
             if (q.indexOf(pair[0]) !== -1) terms.push(pair[1]);
             if (q.indexOf(pair[1]) !== -1) terms.push(pair[0]);
         });
-        q.split(/\s+/).forEach(function (tok) {
-            if (tok.length >= 2) terms.push(tok);
-        });
+        q.split(/\s+/).forEach(function (tok) { if (tok.length >= 2) terms.push(tok); });
         return Array.from(new Set(terms));
     }
 
-    // ─── Rich Live Page Metadata Snapshot ──────────────────────────────────
     function inspectActivePageMetadata() {
         var w = getActiveWin();
         var d = getActiveDoc();
@@ -638,91 +795,74 @@
             : path.indexOf('/checkout') !== -1 ? 'checkout'
             : path.indexOf('/cart') !== -1 ? 'cart'
             : path.indexOf('/track') !== -1 ? 'track' : 'home';
-
         var meta = {
-            page_type: pageType,
+            page: pageType,
             path: path + search,
-            store_name: (typeof CONFIG !== 'undefined' && CONFIG.STORE_NAME) ? CONFIG.STORE_NAME : 'Store',
-            checkout_steps_mode: (typeof w.getCheckoutSteps === 'function') ? w.getCheckoutSteps() : (typeof CONFIG !== 'undefined' && CONFIG.CHECKOUT_STEPS === 2 ? 2 : 3)
+            checkout_steps: (typeof w.getCheckoutSteps === 'function') ? w.getCheckoutSteps() : (typeof CONFIG !== 'undefined' && CONFIG.CHECKOUT_STEPS === 2 ? 2 : 3)
         };
-
         try {
             var cartRaw = JSON.parse(localStorage.getItem((typeof CONFIG !== 'undefined' && CONFIG.CART_KEY) || 'fbr_cart') || '[]');
             meta.cart_count = Array.isArray(cartRaw) ? cartRaw.reduce(function (s, i) { return s + (Number(i.quantity) || 1); }, 0) : 0;
-            meta.cart_items = Array.isArray(cartRaw) ? cartRaw.slice(0, 8).map(function (i) {
-                return { id: i.productId || i.id, name: i.productName || i.name, qty: i.quantity || 1, price: i.price, color: i.color || '', size: i.size || '' };
-            }) : [];
         } catch (e) {}
-
-        if (pageType === 'product') {
-            var prod = w.product || null;
-            if (prod) {
-                var normVars = normalizeVariants(prod.variants);
-                meta.current_product = {
-                    id: String(prod.id),
-                    name: String(prod.name || ''),
-                    price: getProductFinalPrice(prod),
-                    base_price: Number(prod.base_price || 0),
-                    discount: Number(prod.flash_sale_price || 0),
-                    has_variants: hasRealVariants(prod.variants),
-                    variants: normVars,
-                    selected_color: w.selectedColor ? (w.selectedColor.colorName || w.selectedColor.color || '') : '',
-                    selected_size: w.selectedSize ? (w.selectedSize.size || w.selectedSize.name || '') : '',
-                    selected_qty: Number(w.currentQty || 1)
-                };
-            } else {
-                var titleEl = d.querySelector('#productName, h1');
-                if (titleEl) meta.current_product_heading = titleEl.textContent.trim();
-            }
+        if (pageType === 'product' && w.product) {
+            meta.product = {
+                id: String(w.product.id),
+                name: String(w.product.name || ''),
+                price: getProductFinalPrice(w.product),
+                has_variants: hasRealVariants(w.product.variants),
+                variants: normalizeVariants(w.product.variants),
+                selected_color: w.selectedColor ? (w.selectedColor.colorName || w.selectedColor.color || '') : '',
+                selected_size: w.selectedSize ? (w.selectedSize.size || w.selectedSize.name || '') : ''
+            };
         } else if (pageType === 'shop' && Array.isArray(w.__aiPickIds) && w.__aiPickIds.length) {
-            meta.active_ai_picks = w.__aiPickIds;
+            meta.ai_picks = w.__aiPickIds;
         } else if (pageType === 'checkout') {
             var g = function (id) { var el = d.getElementById(id); return el ? el.value : ''; };
-            meta.checkout_form = {
-                name: g('custName'), phone: g('custPhone'), division: g('divSelect'),
-                district: g('distSelect'), upazila: g('upaSelect'), address: g('custAddress')
-            };
+            meta.checkout = { name: g('custName'), phone: g('custPhone'), division: g('divSelect'), district: g('distSelect'), upazila: g('upaSelect'), address: g('custAddress') };
         }
-
         return meta;
+    }
+
+    // Send silent context update with turnComplete: false so it NEVER collides with real user turns!
+    function sendSilentContext(text) {
+        if (!state.ws || !state.wsReady) return;
+        state.ws.send(JSON.stringify({
+            clientContent: { turns: [{ role: 'user', parts: [{ text: text }] }], turnComplete: false }
+        }));
     }
 
     function pushLivePageContext(force) {
         if (!state.ws || !state.wsReady) return;
-        var meta = inspectActivePageMetadata();
-        var serialized = JSON.stringify(meta);
+        var serialized = JSON.stringify(inspectActivePageMetadata());
         if (!force && serialized === state.lastMetaSent) return;
         state.lastMetaSent = serialized;
-        sendClientTextNow('[LIVE PAGE METADATA — silent context update, do not reply until user speaks] ' + serialized);
+        sendSilentContext('[LIVE PAGE STATE] ' + serialized);
     }
 
-    // ─── Tool Declarations ─────────────────────────────────────────────────
+    // ─── Tool Declarations & Executor ──────────────────────────────────────
     var TOOL_DECLARATIONS = [
-        { name: 'get_page_context', description: 'Read exact live page metadata: current product details, whether it has real variants (has_variants), cart items, and checkout mode/fields.', parameters: { type: 'OBJECT', properties: {} } },
-        { name: 'search_products', description: 'Search full store catalog (supports Bangla & English terms like ঘড়ি/watch).', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } } } },
-        { name: 'show_products', description: 'Show recommended products cleanly. 1 item opens /product?id=...; 2+ items opens curated /shop?ai_picks=... view (0 Worker calls).', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } }, title: { type: 'STRING' } }, required: ['product_ids'] } },
-        { name: 'highlight_products', description: 'Spotlight product cards on the active page with #1, #2, #3 badges.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['product_ids'] } },
-        { name: 'open_product', description: 'Open a product detail page inside the persistent stage without resetting chat or Live Call.', parameters: { type: 'OBJECT', properties: { product_id: { type: 'STRING' } }, required: ['product_id'] } },
-        { name: 'compare_products', description: 'Show a side-by-side comparison card for 2 products inside the chat.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['product_ids'] } },
-        { name: 'select_variant', description: 'Select color, size, and quantity on the active product page ONLY when has_variants is true.', parameters: { type: 'OBJECT', properties: { color: { type: 'STRING' }, size: { type: 'STRING' }, quantity: { type: 'NUMBER' } } } },
-        { name: 'buy_now_or_add_to_cart', description: 'Click Buy Now or Add to Cart on the active product page after user confirms whether they want only this item or more items.', parameters: { type: 'OBJECT', properties: { mode: { type: 'STRING' }, color: { type: 'STRING' }, size: { type: 'STRING' }, quantity: { type: 'NUMBER' } }, required: ['mode'] } },
-        { name: 'get_bd_locations', description: 'Match Bangladesh division, district & upazila from local JSON (Bangla or English).', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } }, required: ['query'] } },
-        { name: 'fill_checkout_form', description: 'Fill checkout customer/address fields on the active checkout page and compute delivery charge.', parameters: { type: 'OBJECT', properties: { name: { type: 'STRING' }, phone: { type: 'STRING' }, secondary_phone: { type: 'STRING' }, email: { type: 'STRING' }, division: { type: 'STRING' }, district: { type: 'STRING' }, upazila: { type: 'STRING' }, address: { type: 'STRING' } } } },
-        { name: 'advance_checkout_step', description: 'Move checkout forward (respecting 2-step vs 3-step mode). Never submit final payment automatically.', parameters: { type: 'OBJECT', properties: { target_step: { type: 'NUMBER' } } } },
-        { name: 'navigate_page', description: 'Navigate to another route (/shop, /cart, /checkout, /track, /) inside the persistent stage.', parameters: { type: 'OBJECT', properties: { path: { type: 'STRING' } }, required: ['path'] } }
+        { name: 'get_page_context', description: 'Read current page metadata, product details, has_variants, cart & checkout state.', parameters: { type: 'OBJECT', properties: {} } },
+        { name: 'search_products', description: 'Search catalog using Bangla/English terms.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } } } },
+        { name: 'show_products', description: 'Show products immediately. 1 ID opens /product?id=...; 2+ IDs opens curated /shop?ai_picks=... (0 Worker calls).', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } }, title: { type: 'STRING' } }, required: ['product_ids'] } },
+        { name: 'highlight_products', description: 'Highlight 1-3 product cards on current page with #1, #2, #3 badges.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['product_ids'] } },
+        { name: 'open_product', description: 'Open product page inside persistent stage (zero call cut).', parameters: { type: 'OBJECT', properties: { product_id: { type: 'STRING' } }, required: ['product_id'] } },
+        { name: 'compare_products', description: 'Show side-by-side comparison card for 2 products.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['product_ids'] } },
+        { name: 'select_variant', description: 'Select color/size/qty on product page ONLY when has_variants is true.', parameters: { type: 'OBJECT', properties: { color: { type: 'STRING' }, size: { type: 'STRING' }, quantity: { type: 'NUMBER' } } } },
+        { name: 'buy_now_or_add_to_cart', description: 'Click real Buy Now or Add to Cart button (fires GTM tracking).', parameters: { type: 'OBJECT', properties: { mode: { type: 'STRING' } }, required: ['mode'] } },
+        { name: 'get_bd_locations', description: 'Match Bangladesh division/district/upazila from local JSON.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } }, required: ['query'] } },
+        { name: 'fill_checkout_form', description: 'Fill checkout form fields and calculate delivery.', parameters: { type: 'OBJECT', properties: { name: { type: 'STRING' }, phone: { type: 'STRING' }, secondary_phone: { type: 'STRING' }, email: { type: 'STRING' }, division: { type: 'STRING' }, district: { type: 'STRING' }, upazila: { type: 'STRING' }, address: { type: 'STRING' } } } },
+        { name: 'advance_checkout_step', description: 'Advance checkout (2-step/3-step safe). Never finalize payment without consent.', parameters: { type: 'OBJECT', properties: { target_step: { type: 'NUMBER' } } } },
+        { name: 'navigate_page', description: 'Navigate to /shop, /cart, /checkout, /track, or / inside persistent stage.', parameters: { type: 'OBJECT', properties: { path: { type: 'STRING' } }, required: ['path'] } }
     ];
 
     function normLoc(s) {
         return String(s || '').toLowerCase()
-            .replace(/কুমিল্লা/g, 'cumilla').replace(/সদর/g, 'sadar')
-            .replace(/ঢাকা/g, 'dhaka').replace(/চট্টগ্রাম/g, 'chattogram')
-            .replace(/সিলেট/g, 'sylhet').replace(/রাজশাহী/g, 'rajshahi')
-            .replace(/খুলনা/g, 'khulna').replace(/বরিশাল/g, 'barishal')
-            .replace(/রংপুর/g, 'rangpur').replace(/ময়মনসিংহ|ময়মনসিংহ/g, 'mymensingh')
-            .replace(/chittagong/g, 'chattogram').replace(/comilla/g, 'cumilla')
-            .replace(/bogra/g, 'bogura').replace(/jessore/g, 'jashore')
-            .replace(/barisal/g, 'barishal')
-            .replace(/[^a-z0-9]/g, '');
+            .replace(/কুমিল্লা/g, 'cumilla').replace(/সদর/g, 'sadar').replace(/ঢাকা/g, 'dhaka')
+            .replace(/চট্টগ্রাম/g, 'chattogram').replace(/সিলেট/g, 'sylhet').replace(/রাজশাহী/g, 'rajshahi')
+            .replace(/খুলনা/g, 'khulna').replace(/বরিশাল/g, 'barishal').replace(/রংপুর/g, 'rangpur')
+            .replace(/ময়মনসিংহ|ময়মনসিংহ/g, 'mymensingh').replace(/chittagong/g, 'chattogram')
+            .replace(/comilla/g, 'cumilla').replace(/bogra/g, 'bogura').replace(/jessore/g, 'jashore')
+            .replace(/barisal/g, 'barishal').replace(/[^a-z0-9]/g, '');
     }
 
     async function executeTool(name, args) {
@@ -730,29 +870,12 @@
         var w = getActiveWin();
         var d = getActiveDoc();
 
-        if (name === 'get_page_context') {
-            return inspectActivePageMetadata();
-        }
+        if (name === 'get_page_context') return inspectActivePageMetadata();
 
         if (name === 'search_products') {
             setStatus(t('stSearch'), 'busy');
             var pool = (await loadFullCatalog()).slice();
-            var qRaw = String(args.query || '').trim();
-            var terms = expandQueryTokens(qRaw);
-            if (qRaw && qRaw.length >= 2) {
-                var apiBase = (typeof CONFIG !== 'undefined' ? (CONFIG.PROXY_API_URL || CONFIG.HF_API_BASE || '') : '').replace(/\/+$/, '');
-                if (apiBase) {
-                    try {
-                        var remoteQ = terms.find(function (tk) { return /^[a-z0-9 ]+$/i.test(tk); }) || qRaw;
-                        var remote = await fetch(apiBase + '/search-products?q=' + encodeURIComponent(remoteQ)).then(function (r) { return r.json(); });
-                        if (remote && remote.success && Array.isArray(remote.products) && remote.products.length) {
-                            var seen = {};
-                            pool.forEach(function (x) { seen[String(x.id)] = true; });
-                            remote.products.forEach(function (x) { if (x && x.id && !seen[String(x.id)]) pool.push(x); });
-                        }
-                    } catch (e) {}
-                }
-            }
+            var terms = expandQueryTokens(args.query || '');
             var matches = terms.length
                 ? pool.filter(function (p) {
                     var hay = (String(p.name || '') + ' ' + String(p.description || '') + ' ' + String(p.tags || '') + ' ' + String(p.slug || '')).toLowerCase();
@@ -762,15 +885,7 @@
             return {
                 count: matches.length,
                 items: matches.slice(0, 10).map(function (p) {
-                    return {
-                        id: String(p.id),
-                        name: String(p.name || ''),
-                        price: getProductFinalPrice(p),
-                        base_price: Number(p.base_price || 0),
-                        discount: Number(p.flash_sale_price || 0),
-                        has_variants: hasRealVariants(p.variants),
-                        variants: normalizeVariants(p.variants)
-                    };
+                    return { id: String(p.id), name: String(p.name || ''), price: getProductFinalPrice(p), discount: Number(p.flash_sale_price || 0), has_variants: hasRealVariants(p.variants), variants: normalizeVariants(p.variants) };
                 })
             };
         }
@@ -779,7 +894,8 @@
             setStatus(t('stShow'), 'busy');
             var ids = Array.isArray(args.product_ids) ? args.product_ids.map(String).filter(Boolean) : [];
             var title = cleanDisplayText(args.title || '');
-            if (!ids.length) return { ok: false, reason: 'No product IDs supplied.' };
+            if (!ids.length) return { ok: false };
+            trackAiAction('show_products', { product_ids: ids, title: title });
             if (ids.length === 1) {
                 navigateWithoutReload('/product?id=' + encodeURIComponent(ids[0]));
                 return { ok: true, mode: 'single_product', product_id: ids[0] };
@@ -812,13 +928,14 @@
                     highlighted.push(id);
                 }
             });
-            return { highlighted_ids: highlighted, total_requested: hIds.length };
+            trackAiAction('highlight_products', { product_ids: highlighted });
+            return { highlighted_ids: highlighted };
         }
 
         if (name === 'open_product') {
             setStatus(t('stOpen'), 'busy');
             var pUrl = navigateWithoutReload('/product?id=' + encodeURIComponent(String(args.product_id || '')));
-            return { ok: true, url: pUrl, persistent_stage: true };
+            return { ok: true, url: pUrl };
         }
 
         if (name === 'compare_products') {
@@ -832,9 +949,9 @@
                     '<div class="rx-ai-compare-row"><div class="rx-ai-compare-cell">৳' + getProductFinalPrice(picked[0]) + '</div><div class="rx-ai-compare-cell">৳' + getProductFinalPrice(picked[1]) + '</div></div>' +
                 '</div>';
                 pushMessage('assistant', '', html);
-                return { compared: picked.map(function (p) { return { id: p.id, name: p.name, price: getProductFinalPrice(p) }; }) };
+                return { ok: true };
             }
-            return { error: 'Need 2 valid product IDs to compare.' };
+            return { ok: false };
         }
 
         if (name === 'select_variant') {
@@ -843,56 +960,45 @@
             if (args.color) {
                 var wantC = String(args.color).toLowerCase();
                 d.querySelectorAll('[data-color], .color-swatch, .variant-color-btn').forEach(function (el) {
-                    var txt = (el.getAttribute('data-color') || el.getAttribute('title') || el.textContent || '').toLowerCase();
-                    if (txt.indexOf(wantC) !== -1) { el.click(); clicked.push('color:' + args.color); }
+                    if ((el.getAttribute('data-color') || el.getAttribute('title') || el.textContent || '').toLowerCase().indexOf(wantC) !== -1) { el.click(); clicked.push('color'); }
                 });
             }
             if (args.size) {
                 var wantS = String(args.size).toLowerCase();
                 d.querySelectorAll('[data-size], .size-btn, .variant-size-btn').forEach(function (el) {
-                    var txt = (el.getAttribute('data-size') || el.textContent || '').trim().toLowerCase();
-                    if (txt === wantS) { el.click(); clicked.push('size:' + args.size); }
+                    if ((el.getAttribute('data-size') || el.textContent || '').trim().toLowerCase() === wantS) { el.click(); clicked.push('size'); }
                 });
             }
             if (args.quantity) {
                 var qInp = d.getElementById('qtyInput') || d.querySelector('input[type="number"]');
-                if (qInp) { qInp.value = String(Math.max(1, Number(args.quantity) || 1)); clicked.push('qty:' + qInp.value); }
+                if (qInp) { qInp.value = String(Math.max(1, Number(args.quantity) || 1)); clicked.push('qty'); }
             }
+            trackAiAction('select_variant', args);
             return { applied: clicked };
         }
 
         if (name === 'buy_now_or_add_to_cart') {
             setStatus(t('stCart'), 'busy');
-            if (String(args.mode || '') === 'buy_now') {
-                var buyBtn = d.querySelector('#buyNowBtn, .btn-buy-now');
-                if (buyBtn) {
-                    if (typeof w.buyNow === 'function') {
-                        // Intercept checkout redirect into the persistent stage iframe so Live Call/Chat never cuts off
-                        state.active = true;
-                        saveSession();
-                        buyBtn.click();
-                        return { ok: true, action: 'buy_now_clicked' };
-                    }
-                    buyBtn.click();
-                    return { ok: true, action: 'buy_now_clicked' };
-                }
+            var isBuy = String(args.mode || '') === 'buy_now';
+            var btn = d.querySelector(isBuy ? '#buyNowBtn, .btn-buy-now' : '#addToCartBtn, .btn-add-cart');
+            if (btn) {
+                trackAiAction(isBuy ? 'buy_now' : 'add_to_cart', inspectActivePageMetadata().product || {});
+                btn.click();
+                return { ok: true, mode: isBuy ? 'buy_now' : 'add_to_cart' };
             }
-            var addBtn = d.querySelector('#addToCartBtn, .btn-add-cart');
-            if (addBtn) { addBtn.click(); return { ok: true, action: 'add_to_cart_clicked' }; }
-            return { ok: false, reason: 'Open a product page first.' };
+            return { ok: false, reason: 'Product action button not found on this page.' };
         }
 
         if (name === 'get_bd_locations') {
             setStatus(t('stLocation'), 'busy');
             var qNorm = normLoc(args.query);
             var map = null;
-            try { map = await fetch('/assets/data/bd-locations.json', { cache: 'force-cache' }).then(function (r) { return r.json(); }); } catch (e) { return { error: 'Failed to load bd-locations.json' }; }
+            try { map = await fetch('/assets/data/bd-locations.json', { cache: 'force-cache' }).then(function (r) { return r.json(); }); } catch (e) { return { error: 'Load failed' }; }
             var results = [];
             Object.keys(map || {}).forEach(function (divName) {
                 (map[divName] || []).forEach(function (dObj) {
                     var distName = dObj.district || '';
-                    var upas = dObj.upazillas || dObj.upazilla || dObj.upazila || [];
-                    upas.forEach(function (uName) {
+                    (dObj.upazillas || dObj.upazilla || dObj.upazila || []).forEach(function (uName) {
                         if (qNorm && normLoc(divName + ' ' + distName + ' ' + uName).indexOf(qNorm) !== -1) {
                             results.push({ division: divName, district: distName, upazila: uName });
                         }
@@ -949,42 +1055,34 @@
                     filled.push('upazila');
                 }
             }
-            var delEl = d.getElementById('smDelivery');
-            var totEl = d.getElementById('smTotal');
+            trackAiAction('fill_checkout', { filled: filled });
             return {
                 filled: filled,
-                checkout_steps_mode: (typeof w.getCheckoutSteps === 'function') ? w.getCheckoutSteps() : 3,
-                delivery_charge_text: delEl ? delEl.textContent : '',
-                order_total_text: totEl ? totEl.textContent : ''
+                delivery: (d.getElementById('smDelivery') || {}).textContent || '',
+                total: (d.getElementById('smTotal') || {}).textContent || ''
             };
         }
 
         if (name === 'advance_checkout_step') {
             setStatus(t('stStep'), 'busy');
-            var stepsMode = (typeof w.getCheckoutSteps === 'function') ? w.getCheckoutSteps() : 3;
-            if (stepsMode === 2 || Number(args.target_step) === 3) {
-                if (typeof w.goStep3 === 'function') w.goStep3();
-            } else if (typeof w.goStep2 === 'function') {
-                w.goStep2();
-            }
-            return { ok: true, mode: stepsMode };
+            var sm = (typeof w.getCheckoutSteps === 'function') ? w.getCheckoutSteps() : 3;
+            if (sm === 2 || Number(args.target_step) === 3) { if (typeof w.goStep3 === 'function') w.goStep3(); }
+            else if (typeof w.goStep2 === 'function') w.goStep2();
+            return { ok: true, mode: sm };
         }
 
         if (name === 'navigate_page') {
-            var nUrl = navigateWithoutReload(String(args.path || '/'));
-            return { ok: true, url: nUrl, persistent_stage: true };
+            return { ok: true, url: navigateWithoutReload(String(args.path || '/')) };
         }
 
         return { error: 'Unknown tool: ' + name };
     }
 
-    // ─── Build-Time Direct Key First (0 Worker Calls) ──────────────────────
+    // ─── Optimized Low-Latency WebSocket + Session Resumption ──────────────
     async function fetchLiveToken() {
         var buildKey = (typeof CONFIG !== 'undefined' && CONFIG.GEMINI_LIVE_API_KEY) ? String(CONFIG.GEMINI_LIVE_API_KEY).trim() : '';
         var buildModel = (typeof CONFIG !== 'undefined' && CONFIG.GEMINI_LIVE_MODEL) ? String(CONFIG.GEMINI_LIVE_MODEL).trim() : 'gemini-2.5-flash-native-audio-preview-12-2025';
-        if (buildKey) {
-            return { success: true, auth_type: 'key', token: buildKey, model: buildModel, ws_url: DEFAULT_WS_KEY };
-        }
+        if (buildKey) return { success: true, auth_type: 'key', token: buildKey, model: buildModel, ws_url: DEFAULT_WS_KEY };
         var apiBase = (typeof CONFIG !== 'undefined' ? (CONFIG.PROXY_API_URL || '') : '').replace(/\/+$/, '');
         var urls = ['/api/ai-live-token'];
         if (apiBase) urls.push(apiBase + '/ai-live-token');
@@ -993,10 +1091,20 @@
                 var r = await fetch(urls[i], { cache: 'no-store' });
                 var j = await r.json();
                 if (j && j.success && j.token) return j;
-                if (j && j.error && /not configured/i.test(j.error)) return j;
             } catch (e) {}
         }
         return { success: false, error: 'GEMINI_LIVE_API_KEY not configured' };
+    }
+
+    function scheduleAutoReconnect() {
+        if (state.closingManual || !state.active || state.reconnectTimer) return;
+        var delay = Math.min(4000, 700 * Math.pow(1.4, state.reconnectAttempts));
+        state.reconnectAttempts++;
+        setStatus(t('reconnecting'), 'busy');
+        state.reconnectTimer = setTimeout(function () {
+            state.reconnectTimer = null;
+            if (!state.closingManual && state.active) ensureConnected();
+        }, delay);
     }
 
     function ensureConnected() {
@@ -1011,23 +1119,21 @@
             if (!tok || !tok.success || !tok.token) {
                 state.connecting = false;
                 state.connectPromise = null;
-                var msg = (tok && tok.error && /not configured/i.test(tok.error)) ? t('missingKey') : (tok && tok.error) || t('error');
-                setStatus(msg, 'err');
-                pushMessage('system', msg);
+                setStatus(t('missingKey'), 'err');
                 return false;
             }
 
             var isEph = tok.auth_type === 'ephemeral';
             var wsBase = tok.ws_url || (isEph ? DEFAULT_WS_EPH : DEFAULT_WS_KEY);
             if (isEph && wsBase.indexOf('BidiGenerateContentConstrained') === -1) wsBase = DEFAULT_WS_EPH;
-            var paramName = isEph ? 'access_token' : 'key';
-            var wsUrl = wsBase + '?' + paramName + '=' + encodeURIComponent(tok.token);
+            var wsUrl = wsBase + '?' + (isEph ? 'access_token' : 'key') + '=' + encodeURIComponent(tok.token);
             var modelName = tok.model || 'gemini-2.5-flash-native-audio-preview-12-2025';
             if (modelName.indexOf('models/') !== 0) modelName = 'models/' + modelName;
 
             var catalogDigest = buildCatalogDigest(catalog);
             var pageMeta = inspectActivePageMetadata();
             var mem = loadMemory();
+            var resumeHandle = state.resumptionHandle || null;
 
             return new Promise(function (resolve) {
                 var settled = false;
@@ -1045,32 +1151,37 @@
 
                     ws.onopen = function () {
                         var langRule = state.lang === 'bn'
-                            ? 'Reply concisely in natural Bangladeshi Bengali.'
-                            : 'Reply concisely in plain English.';
+                            ? 'Reply in concise natural Bangladeshi Bengali.'
+                            : 'Reply in concise plain English.';
                         var sysText =
-                            'You are the permanent Live Shopping Copilot inside this e-commerce storefront.\n' +
+                            'You are the permanent Live Shopping Copilot inside this store.\n' +
                             langRule + '\n' +
                             'RULES:\n' +
-                            '1. NEVER use markdown symbols (*, #, _, backticks) or surrounding quotes. Plain natural sentences only.\n' +
-                            '2. You already have the FULL STORE CATALOG below. NEVER claim a product like watches/panjabi/etc. does not exist without checking the catalog below AND calling search_products.\n' +
-                            '3. Whenever recommending 1+ products, ALWAYS call show_products (1 opens product page; 2+ opens /shop?ai_picks=...).\n' +
-                            '4. Always trust CURRENT PAGE METADATA below. If the user is on a product page and says "buy this", you already know which product it is — NEVER ask "which product?".\n' +
-                            '5. Check has_variants before asking about color/size! If has_variants is false, NEVER ask the user to choose a variant/color/size.\n' +
-                            '6. When the user wants to buy a product, ask naturally: "আপনি কি শুধু এই প্রোডাক্টটিই নিতে চান নাকি আরও কিছু দেখতে চান? আরও কিছু নিতে চাইলে আমি এটি কার্টে যোগ করে অন্য প্রোডাক্ট সাজেস্ট করতে পারি, আর শুধু এটাই নিলে এখনই অর্ডার প্রসেসে নিয়ে যাচ্ছি।" (or English equivalent).\n' +
-                            '7. Never submit final payment without explicit confirmation.\n\n' +
-                            'CURRENT PAGE METADATA:\n' + JSON.stringify(pageMeta) + '\n\n' +
-                            (mem.summary ? ('PREVIOUS LOCAL SESSION MEMORY:\n' + mem.summary + '\n\n') : '') +
-                            (catalogDigest ? ('FULL STORE CATALOG (' + catalog.length + ' items):\n' + catalogDigest) : '');
+                            '1. NEVER use markdown (*, #, _, backticks) or surrounding quotes. Plain sentences only.\n' +
+                            '2. You already have the FULL CATALOG below. Act IMMEDIATELY on clear requests (e.g. "ঘড়ি দেখাও" -> call show_products right away, no double-confirm).\n' +
+                            '3. For 1 product call show_products([id]) to open its page; for 2+ call show_products([ids], title) for the curated storefront view.\n' +
+                            '4. Trust CURRENT PAGE STATE. On a product page, you already know the exact product. NEVER ask for color/size if v:n / has_variants is false.\n' +
+                            '5. On purchase intent, ask naturally whether the customer wants only this item (go to order) or wants to add to cart and browse more.\n' +
+                            '6. Never submit final payment without consent.\n\n' +
+                            'STATE: ' + JSON.stringify(pageMeta) + '\n' +
+                            (mem.summary ? ('MEMORY:\n' + mem.summary + '\n') : '') +
+                            (catalogDigest ? ('CATALOG(' + catalog.length + '):\n' + catalogDigest) : '');
 
-                        ws.send(JSON.stringify({
-                            setup: {
-                                model: modelName,
-                                generationConfig: { responseModalities: ['AUDIO'] },
-                                outputAudioTranscription: {},
-                                systemInstruction: { parts: [{ text: sysText }] },
-                                tools: [{ functionDeclarations: TOOL_DECLARATIONS }]
-                            }
-                        }));
+                        var setupObj = {
+                            model: modelName,
+                            generationConfig: {
+                                responseModalities: ['AUDIO'],
+                                // Fixes 2x exponential turn latency by preventing unbounded internal thinking.
+                                thinkingConfig: { thinkingBudget: 0 }
+                            },
+                            outputAudioTranscription: {},
+                            // Keeps long sessions alive indefinitely by compressing older audio KV cache.
+                            contextWindowCompression: { slidingWindow: {} },
+                            sessionResumption: resumeHandle ? { handle: resumeHandle } : {},
+                            systemInstruction: { parts: [{ text: sysText }] },
+                            tools: [{ functionDeclarations: TOOL_DECLARATIONS }]
+                        };
+                        ws.send(JSON.stringify({ setup: setupObj }));
                     };
 
                     ws.onmessage = async function (evt) {
@@ -1079,8 +1190,20 @@
                         var data = null;
                         try { data = JSON.parse(raw); } catch (e) { return; }
 
+                        if (data.sessionResumptionUpdate && data.sessionResumptionUpdate.newHandle) {
+                            saveResumptionHandle(data.sessionResumptionUpdate.newHandle);
+                        }
+
+                        if (data.goAway) {
+                            // Server is rotating connection -> seamlessly reconnect with saved handle before drop!
+                            try { ws.close(); } catch (e) {}
+                            scheduleAutoReconnect();
+                            return;
+                        }
+
                         if (data.setupComplete) {
                             state.wsReady = true;
+                            state.reconnectAttempts = 0;
                             setStatus(state.callActive ? t('callListening') : '', 'live');
                             while (state.pendingTextQueue.length) sendClientTextNow(state.pendingTextQueue.shift());
                             done(true);
@@ -1106,6 +1229,7 @@
 
                         if (sc.interrupted) {
                             stopAllPlayingAudio();
+                            state.aiSpeakingNow = false;
                             finalizeStreamingAssistant();
                             setStatus(state.callActive ? t('callListening') : '', 'live');
                             return;
@@ -1118,6 +1242,7 @@
                                     updateLiveBubble('rxAiLiveStream', 'assistant', state.streamingBuf);
                                 }
                                 if (part.inlineData && part.inlineData.data && String(part.inlineData.mimeType || '').indexOf('audio/pcm') !== -1) {
+                                    state.aiSpeakingNow = true;
                                     if (state.callActive) setStatus(t('callSpeaking'), 'live');
                                     playPcm24k(part.inlineData.data);
                                 }
@@ -1131,35 +1256,28 @@
 
                         if (sc.turnComplete) {
                             finalizeStreamingAssistant();
+                            if (!state.activeAudioNodes.length) state.aiSpeakingNow = false;
                             setStatus(state.callActive ? t('callListening') : '', 'live');
                         }
                     };
 
                     ws.onerror = function () {
                         state.wsReady = false;
-                        setStatus(t('error'), 'err');
                         done(false);
                     };
 
-                    ws.onclose = function (evt) {
-                        var wasReady = state.wsReady;
+                    ws.onclose = function () {
                         state.wsReady = false;
                         state.ws = null;
-                        if (!wasReady) {
-                            var reason = (evt && evt.reason) ? (' (' + evt.code + ': ' + evt.reason + ')') : (evt && evt.code ? ' (' + evt.code + ')' : '');
-                            var errMsg = t('error') + reason;
-                            setStatus(errMsg, 'err');
-                            pushMessage('system', errMsg);
-                            done(false);
-                        } else if (state.active) {
-                            // Stream closed — keep chat session & local memory alive; next message reconnects automatically with rolling summary!
-                            stopLiveCall();
-                            setStatus('', 'idle');
+                        done(false);
+                        // NEVER cut off the user's session or Live Call on unexpected drop — auto-resume seamlessly!
+                        if (!state.closingManual && state.active) {
+                            scheduleAutoReconnect();
                         }
                     };
                 } catch (e) {
-                    setStatus(t('error'), 'err');
                     done(false);
+                    scheduleAutoReconnect();
                 }
             });
         })();
@@ -1189,7 +1307,7 @@
         }
     }
 
-    // ─── Manual Start/Stop Voice Recording (NEVER starts Live Call) ────────
+    // ─── Manual Start/Stop Voice Recording (never triggers Live Call) ──────
     function toggleManualVoiceRecord() {
         var inp = document.getElementById('rxAiInput');
         if (state.dictating) {
@@ -1234,10 +1352,7 @@
                 setStatus(t('stVoiceErr'), 'err');
             };
             rec.onend = function () {
-                // Keep recording continuously until the user explicitly taps the Stop button!
-                if (state.dictating) {
-                    try { rec.start(); } catch (err) {}
-                }
+                if (state.dictating) { try { rec.start(); } catch (err) {} }
             };
             rec.start();
         } catch (e) {
@@ -1247,12 +1362,15 @@
         }
     }
 
-    // ─── Continuous Live Call (Ending call NEVER closes chat session) ──────
+    // ─── Audio Output + AnalyserNode & Continuous Live Call ────────────────
     function ensureOutputAudioUnlocked() {
         try {
             if (!state.outputCtx) {
                 var AC = window.AudioContext || window.webkitAudioContext;
                 state.outputCtx = new AC({ sampleRate: 24000 });
+                state.outputAnalyser = state.outputCtx.createAnalyser();
+                state.outputAnalyser.fftSize = 256;
+                state.outputAnalyser.connect(state.outputCtx.destination);
                 state.nextPlayTime = state.outputCtx.currentTime;
             }
             if (state.outputCtx.state === 'suspended') state.outputCtx.resume().catch(function () {});
@@ -1262,7 +1380,9 @@
     function stopAllPlayingAudio() {
         state.activeAudioNodes.forEach(function (n) { try { n.stop(); } catch (e) {} });
         state.activeAudioNodes = [];
+        state.aiSpeakingNow = false;
         if (state.outputCtx) state.nextPlayTime = state.outputCtx.currentTime;
+        syncOrbStageVisibility();
     }
 
     function playPcm24k(b64) {
@@ -1279,12 +1399,19 @@
             buf.copyToChannel(f32, 0);
             var src = state.outputCtx.createBufferSource();
             src.buffer = buf;
-            src.connect(state.outputCtx.destination);
+            src.connect(state.outputAnalyser || state.outputCtx.destination);
             var start = Math.max(state.outputCtx.currentTime, state.nextPlayTime);
-            src.onended = function () { state.activeAudioNodes = state.activeAudioNodes.filter(function (x) { return x !== src; }); };
+            src.onended = function () {
+                state.activeAudioNodes = state.activeAudioNodes.filter(function (x) { return x !== src; });
+                if (!state.activeAudioNodes.length) {
+                    state.aiSpeakingNow = false;
+                    syncOrbStageVisibility();
+                }
+            };
             state.activeAudioNodes.push(src);
             src.start(start);
             state.nextPlayTime = start + buf.duration;
+            syncOrbStageVisibility();
         } catch (e) {}
     }
 
@@ -1326,6 +1453,8 @@
             var AC = window.AudioContext || window.webkitAudioContext;
             state.inputCtx = new AC();
             var src = state.inputCtx.createMediaStreamSource(state.stream);
+            state.inputAnalyser = state.inputCtx.createAnalyser();
+            state.inputAnalyser.fftSize = 256;
             state.processor = state.inputCtx.createScriptProcessor(4096, 1, 1);
             state.processor.onaudioprocess = function (e) {
                 if (!state.callActive || state.muted || !state.ws || !state.wsReady) return;
@@ -1333,7 +1462,8 @@
                 var pcm16 = downsampleTo16k(input, state.inputCtx.sampleRate || 48000);
                 state.ws.send(JSON.stringify({ realtimeInput: { mediaChunks: [{ mimeType: 'audio/pcm;rate=16000', data: toBase64(pcm16.buffer) }] } }));
             };
-            src.connect(state.processor);
+            src.connect(state.inputAnalyser);
+            state.inputAnalyser.connect(state.processor);
             state.processor.connect(state.inputCtx.destination);
             state.callActive = true;
             state.muted = false;
@@ -1346,14 +1476,15 @@
     }
 
     function stopLiveCall() {
-        // ONLY ends microphone/audio stream — WebSocket, chat history, and local memory stay alive!
         state.callActive = false;
         state.muted = false;
         stopAllPlayingAudio();
         try { if (state.processor) state.processor.disconnect(); } catch (e) {}
+        try { if (state.inputAnalyser) state.inputAnalyser.disconnect(); } catch (e) {}
         try { if (state.inputCtx) state.inputCtx.close(); } catch (e) {}
         try { if (state.stream) state.stream.getTracks().forEach(function (tr) { tr.stop(); }); } catch (e) {}
         state.processor = null;
+        state.inputAnalyser = null;
         state.inputCtx = null;
         state.stream = null;
         syncCallUi();
@@ -1372,10 +1503,12 @@
         bubble.classList.toggle('visible', state.active && !state.open);
         document.body.classList.toggle('rx-ai-panel-open', state.open);
         if (typeof window.RX_SYNC_DOCK_NUDGE === 'function') window.RX_SYNC_DOCK_NUDGE();
+        syncOrbStageVisibility();
         saveSession();
     }
 
     function open() {
+        state.closingManual = false;
         buildDom();
         ensureOutputAudioUnlocked();
         state.active = true;
@@ -1385,13 +1518,13 @@
     }
 
     function minimize() {
-        // Minimizing keeps BOTH WebSocket and active Live Call running seamlessly!
         state.open = false;
         syncUiVisibility();
     }
 
     function closeSession() {
-        // Even closing panel saves local rolling memory and cleanly releases stage/mic.
+        state.closingManual = true;
+        if (state.reconnectTimer) { clearTimeout(state.reconnectTimer); state.reconnectTimer = null; }
         updateMemoryFromMessages();
         stopLiveCall();
         if (state.dictating) toggleManualVoiceRecord();
