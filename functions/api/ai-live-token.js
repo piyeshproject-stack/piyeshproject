@@ -11,7 +11,8 @@
  *   through Cloudflare Workers.
  */
 
-const WS_BASE = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+const WS_EPHEMERAL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained";
+const WS_KEY = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 const DEFAULT_LIVE_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025";
 
 const JSON_HEADERS = {
@@ -63,7 +64,8 @@ async function handleLiveTokenRequest(context) {
                     auth_type: "ephemeral",
                     token: ephToken,
                     model,
-                    ws_url: WS_BASE
+                    // Ephemeral auth tokens MUST connect to v1alpha BidiGenerateContentConstrained (v1beta returns 1008).
+                    ws_url: WS_EPHEMERAL
                 }), { status: 200, headers: JSON_HEADERS });
             }
         }
@@ -77,7 +79,7 @@ async function handleLiveTokenRequest(context) {
         auth_type: "key",
         token: apiKey,
         model,
-        ws_url: WS_BASE
+        ws_url: WS_KEY
     }), { status: 200, headers: JSON_HEADERS });
 }
 
