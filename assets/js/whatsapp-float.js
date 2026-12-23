@@ -10,11 +10,13 @@
  */
 (function () {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    // Skip mounting inside the persistent AI stage iframe so only the top window shows the dock/panel.
+    if (window.self !== window.top) return;
     var path = (window.location.pathname || '').toLowerCase();
     if (path.indexOf('/admin') !== -1) return;
 
-    var AI_CSS_URL = '/assets/css/ai-live-copilot.css?v=20261224c';
-    var AI_JS_URL = '/assets/js/ai-live-copilot.js?v=20261224c';
+    var AI_CSS_URL = '/assets/css/ai-live-copilot.css?v=20261224d';
+    var AI_JS_URL = '/assets/js/ai-live-copilot.js?v=20261224d';
     var NUDGE_DISMISS_KEY = '__rx_dock_nudge_dismissed';
     var aiLoading = false;
     var dockOpen = false;

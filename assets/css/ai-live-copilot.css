@@ -492,6 +492,33 @@
     box-shadow: 0 6px 14px rgba(15, 23, 42, 0.28);
 }
 
+/* Persistent Zero-Cut Storefront Stage (keeps WebSocket & Live Call alive across page changes) */
+.rx-ai-live-stage {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100dvh;
+    border: 0;
+    z-index: 9970;
+    background: #ffffff;
+    transition: width 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (min-width: 769px) {
+    body.rx-ai-panel-open .rx-ai-live-stage {
+        width: calc(100vw - 400px);
+    }
+}
+body.rx-ai-stage-active {
+    overflow: hidden !important;
+}
+
+.rx-ai-act-btn.recording {
+    background: #dc2626;
+    color: #ffffff;
+    animation: rxAiPulse 1s ease-in-out infinite;
+}
+
 @keyframes rxAiSpin { to { transform: rotate(360deg); } }
 @keyframes rxAiPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
 @keyframes rxAiFadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
