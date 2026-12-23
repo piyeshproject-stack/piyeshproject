@@ -54,6 +54,10 @@ if (rawProxyUrl && !rawProxyUrl.startsWith('http://') && !rawProxyUrl.startsWith
     rawProxyUrl = 'https://' + rawProxyUrl;
 }
 
+// ── Build-Time Gemini Live AI Config (0 Worker calls on AI sessions as requested) ──
+const rawGeminiLiveKey = (process.env.GEMINI_LIVE_API_KEY || process.env.GEMINI_API_KEY || '').toString().trim();
+const rawGeminiLiveModel = (process.env.GEMINI_LIVE_MODEL || 'gemini-2.5-flash-native-audio-preview-12-2025').toString().trim();
+
 const configJs = `// ============================================================
 // Auto-generated during Cloudflare Build
 // ============================================================
@@ -108,7 +112,11 @@ var CONFIG = {
     // ── Feature Flags (Cloudflare Env Var: FEATURE_FLAGS) ─────
     FEATURE_FLAGS_RAW: '${s(rawFeatureFlags)}',
     FLAG_STUDIO_PIN:   '${s(flagStudioPin)}',
-    FEATURES:          ${JSON.stringify(parsedFeatureResult.flags)}
+    FEATURES:          ${JSON.stringify(parsedFeatureResult.flags)},
+
+    // ── Gemini Live AI (Baked at build time for 0 Worker calls) ──
+    GEMINI_LIVE_API_KEY: '${s(rawGeminiLiveKey)}',
+    GEMINI_LIVE_MODEL:   '${s(rawGeminiLiveModel)}'
 };
 
 window.hasFeature = function(code) {

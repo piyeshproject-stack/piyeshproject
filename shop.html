@@ -501,6 +501,15 @@
                 </div>
             </div>
 
+            <!-- AI Curated Picks Banner (only visible when ?ai_picks=... is active; 0 Worker calls, 0 cache) -->
+            <div id="aiPicksBanner" style="display:none;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 16px;margin-bottom:14px;border-radius:14px;background:#0f172a;color:#fff;box-shadow:0 8px 24px rgba(15,23,42,0.14);">
+                <div>
+                    <div id="aiPicksTitle" style="font-size:14px;font-weight:800;letter-spacing:-0.01em;">AI Recommended Picks</div>
+                    <div id="aiPicksSub" style="font-size:12px;opacity:0.8;">Curated selections from your assistant</div>
+                </div>
+                <button type="button" onclick="clearAiPicks()" style="border:1px solid rgba(255,255,255,0.28);background:rgba(255,255,255,0.12);color:#fff;padding:7px 14px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;">Show All Products</button>
+            </div>
+
             <!-- Responsive Product Grid -->
             <div class="shop-wide-grid" id="productsGrid"></div>
 
@@ -706,6 +715,17 @@ document.addEventListener('DOMContentLoaded', function() {
     setTimeout(function() { var pl = document.getElementById('pageLoader'); if (pl) pl.style.display = 'none'; }, 4000);
 
     var urlParams = new URLSearchParams(window.location.search);
+    var rawAiPicks = urlParams.get('ai_picks') || '';
+    if (rawAiPicks) {
+        window.__aiPickIds = rawAiPicks.split(',').map(function(x) { return x.trim(); }).filter(Boolean);
+        window.__aiPickTitle = urlParams.get('ai_title') || '';
+        if (!window.__aiPickTitle) {
+            try {
+                var savedPicks = JSON.parse(sessionStorage.getItem('__rx_ai_picks') || 'null');
+                if (savedPicks && savedPicks.title) window.__aiPickTitle = savedPicks.title;
+            } catch (e) {}
+        }
+    }
     var urlCat = urlParams.get('cat') || urlParams.get('category') || urlParams.get('c');
     if (urlCat) activeCatId = String(urlCat);
     
@@ -1114,7 +1134,56 @@ function showMaintenancePage(msg) {
     document.body.innerHTML = '<style>*{margin:0;padding:0;box-sizing:border-box;}body{background:#0a0a0f;color:#f0f0f0;font-family:Inter,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;flex-direction:column;text-align:center;padding:24px;}.icon{font-size:72px;margin-bottom:24px;animation:float 3s ease-in-out infinite;}@keyframes float{0%,100%{transform:translateY(0);}50%{transform:translateY(-12px);}}.title{font-size:28px;font-weight:800;margin-bottom:12px;}.msg{font-size:15px;color:#888;max-width:420px;line-height:1.8;margin-bottom:28px;}.badge{display:inline-flex;align-items:center;gap:8px;padding:8px 20px;border-radius:30px;font-size:12px;font-weight:700;background:rgba(255,77,77,0.08);color:#ff6b6b;border:1px solid rgba(255,77,77,0.2);}.dot{width:8px;height:8px;border-radius:50%;background:#ff4d4d;animation:pulse 1.5s ease-in-out infinite;}@keyframes pulse{0%,100%{opacity:1;transform:scale(1);}50%{opacity:0.3;transform:scale(0.6);}}</style><div class="icon">\ud83d\udd27</div><div class="title">Site Under Maintenance</div><div class="msg">' + (msg||'\u0986\u09ae\u09b0\u09be \u09b6\u09c0\u0998\u09cd\u09b0\u0987 \u09ab\u09bf\u09b0\u09c7 \u0986\u09b8\u099b\u09bf\u0964') + '</div><div class="badge"><div class="dot"></div> Maintenance Mode Active</div>';
 }
 
+function clearAiPicks() {
+    window.__aiPickIds = [];
+    window.__aiPickTitle = '';
+    try { sessionStorage.removeItem('__rx_ai_picks'); } catch (e) {}
+    var b = document.getElementById('aiPicksBanner');
+    if (b) b.style.display = 'none';
+    if (window.history && window.history.replaceState) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+    }
+    applyFilters();
+}
+window.RX_APPLY_AI_PICKS = function(ids, title) {
+    window.__aiPickIds = Array.isArray(ids) ? ids.map(String).filter(Boolean) : [];
+    window.__aiPickTitle = String(title || '').trim();
+    applyFilters();
+    var b = document.getElementById('aiPicksBanner');
+    if (b) b.scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
+
 function applyFilters() {
+    var picks = Array.isArray(window.__aiPickIds) ? window.__aiPickIds : [];
+    var pickBanner = document.getElementById('aiPicksBanner');
+    if (picks.length > 0) {
+        filteredProducts = picks.map(function(pid) {
+            return allProducts.find(function(p) { return String(p.id) === String(pid); });
+        }).filter(Boolean);
+        if (pickBanner) {
+            pickBanner.style.display = 'flex';
+            var pTitle = document.getElementById('aiPicksTitle');
+            var pSub = document.getElementById('aiPicksSub');
+            var isBn = window.RX_I18N && window.RX_I18N.getLang && window.RX_I18N.getLang() === 'bn';
+            if (pTitle) pTitle.textContent = window.__aiPickTitle || (isBn ? 'AI বাছাইকৃত প্রোডাক্ট' : 'AI Recommended Picks');
+            if (pSub) pSub.textContent = filteredProducts.length + (isBn ? ' টি প্রোডাক্ট বাছাই করা হয়েছে — নম্বর দিয়ে বলুন' : ' items selected — pick by number');
+        }
+        shopCurrentPage = 1;
+        document.getElementById('resultCount').textContent = filteredProducts.length + ' AI pick' + (filteredProducts.length !== 1 ? 's' : '');
+        document.getElementById('emptyState').style.display = filteredProducts.length ? 'none' : 'block';
+        document.getElementById('productsGrid').style.display = filteredProducts.length ? 'grid' : 'none';
+        if (filteredProducts.length) {
+            document.getElementById('productsGrid').innerHTML = filteredProducts.map(function(p, idx) {
+                return productCardHtml(p, idx + 1);
+            }).join('');
+            if (typeof lucide !== 'undefined') lucide.createIcons();
+        }
+        updateLoadMoreBtn();
+        return;
+    } else if (pickBanner) {
+        pickBanner.style.display = 'none';
+    }
+
     var q      = (document.getElementById('searchInput').value || '').toLowerCase().trim();
     var min    = parseInt(document.getElementById('minPrice').value) || 0;
     var max    = parseInt(document.getElementById('maxPrice').value) || Infinity;
@@ -1201,7 +1270,7 @@ function updateLoadMoreBtn() {
     }
 }
 
-function productCardHtml(p) {
+function productCardHtml(p, aiRank) {
     var variants = p.variants || [];
     var rawImg = '';
     if (p.gallery_images && p.gallery_images.length) rawImg = p.gallery_images[0];
@@ -1217,9 +1286,13 @@ function productCardHtml(p) {
         var pct = p.base_price > 0 ? Math.round((p.flash_sale_price / p.base_price) * 100) : 0;
         badgeSaleHtml = '<span class="product-badge badge-sale">৳' + p.flash_sale_price + ' ছাড় (-' + pct + '%)</span>';
     }
+    var aiRankBadge = aiRank
+        ? '<span style="position:absolute;top:8px;right:8px;z-index:5;background:#0f172a;color:#fff;font-size:11px;font-weight:800;padding:3px 8px;border-radius:7px;box-shadow:0 4px 10px rgba(15,23,42,0.28);">#' + aiRank + '</span>'
+        : '';
 
     return '<a href="/product?id=' + p.id + '" class="product-card">' +
         '<div class="product-img-wrap">' +
+            aiRankBadge +
             (img ? '<img src="' + img + '"' + (typeof window.RX_SLIDES_ATTR === 'function' ? window.RX_SLIDES_ATTR(p) : '') + ' alt="' + p.name + '" loading="lazy">' : '<div style="height:200px;background:linear-gradient(135deg,#f0f0f5,#e0e0ea);display:flex;align-items:center;justify-content:center;font-size:40px;"><i data-lucide="shopping-bag" class="lucide-icon icon-pulse"></i></div>') +
             '<div class="product-badges">' +
                 badgeSaleHtml +

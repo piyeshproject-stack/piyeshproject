@@ -1,18 +1,21 @@
 /**
- * RANONEX Live AI Copilot — Direct Gemini Live WebSocket (BidiGenerateContentConstrained / BidiGenerateContent)
+ * RANONEX Live AI Copilot — Direct Gemini Live WebSocket
  *
- * Fixes & capabilities:
- * - Connects ephemeral tokens to v1alpha BidiGenerateContentConstrained (fixes 1008 Permission denied).
- * - Enables outputAudioTranscription & inputAudioTranscription so every voice turn also shows crisp text bubbles.
- * - Real server-side VAD barge-in: serverContent.interrupted stops queued audio immediately when user speaks.
- * - Dedicated Live Call button + Live Call Bar (Mute/Unmute & End Call) right in the panel.
- * - Minimized AI session orb mounts inside #rxDockAiSlot so expanding the Support Dock smoothly pushes it upward.
+ * Key behavior:
+ * - Reads CONFIG.GEMINI_LIVE_API_KEY baked at build time so AI sessions make 0 Cloudflare Worker calls.
+ *   (Falls back to /api/ai-live-token only if build-time key is empty.)
+ * - Composer Mic button (#rxAiVoiceBtn): ONE-SHOT voice dictation via SpeechRecognition -> sends 1 clean message.
+ * - Header Live Call button (#rxAiCallBtn): continuous bidirectional 16kHz/24kHz call with server-side VAD;
+ *   keeps UI clean showing live action status ("শুনছি...", "উত্তর বলছে...") instead of noisy raw transcripts.
+ * - Strips markdown/quote noise (*, #, backticks, surrounding quotes) from displayed text.
+ * - show_products tool: 1 item opens /product?id=..., 2+ items opens clean /shop?ai_picks=... (0 Worker calls, 0 cache).
  */
 (function (window) {
     'use strict';
     if (window.RXAiCopilot) return;
 
     var SESSION_KEY = '__rx_ai_session';
+    var PICKS_KEY = '__rx_ai_picks';
     var DEFAULT_WS_KEY = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
     var DEFAULT_WS_EPH = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained';
 
@@ -29,63 +32,71 @@
         bn: {
             title: 'লাইভ AI',
             idle: 'প্রস্তুত',
-            connecting: 'সিকিউর লাইভ সেশনে সংযুক্ত হচ্ছে...',
-            connected: 'সরাসরি সংযুক্ত',
+            connecting: 'সংযুক্ত হচ্ছে...',
+            connected: 'সংযুক্ত',
             error: 'সংযোগ ব্যর্থ হয়েছে',
-            missingKey: 'AI লাইভ কী সেট করা হয়নি (GEMINI_LIVE_API_KEY)',
+            missingKey: 'GEMINI_LIVE_API_KEY সেট করা হয়নি',
             liveCall: 'লাইভ কল',
             endCall: 'কল শেষ',
             mute: 'মিউট',
             unmute: 'আনমিউট',
-            callLiveLabel: 'লাইভ কল চালু — সরাসরি কথা বলুন',
+            callLiveLabel: 'লাইভ কল চালু',
+            callListening: 'শুনছি... সরাসরি কথা বলুন',
+            callSpeaking: 'উত্তর বলছে...',
             welcomeTitle: 'কীভাবে সাহায্য করতে পারি?',
-            welcomeBody: 'প্রোডাক্ট খোঁজা, তুলনা, পেজে হাইলাইট করা, সাইজ/কালার বেছে নেওয়া বা চেকআউট ফর্ম পূরণ — লিখে বা সরাসরি লাইভ কলে বলুন।',
-            placeholder: 'লিখুন বা লাইভ কলে কথা বলুন...',
+            welcomeBody: 'প্রোডাক্ট খোঁজা, তুলনা, পেজে দেখানো বা চেকআউট ফর্ম পূরণ — লিখে, মাইকে ১ বার বলে, অথবা লাইভ কলে কথা বলুন।',
+            placeholder: 'লিখুন বা মাইকে বলুন...',
             q1: 'সেরা ডিসকাউন্ট প্রোডাক্ট দেখাও',
             q2: 'কার্ট ও চেকআউটে সাহায্য করো',
             stThinking: 'উত্তর তৈরি হচ্ছে...',
+            stDictating: 'ভয়েস শোনা হচ্ছে... শেষ হলেই পাঠানো হবে',
+            stNoSpeech: 'এই ব্রাউজারে ওয়ান-শট ভয়েস সাপোর্ট নেই',
             stSearch: 'স্টোর ক্যাটালগে প্রোডাক্ট খোঁজা হচ্ছে...',
-            stHighlight: 'নির্বাচিত প্রোডাক্টগুলো পেজে হাইলাইট করা হচ্ছে...',
+            stShow: 'সাজেস্ট করা প্রোডাক্টগুলো দেখানো হচ্ছে...',
+            stHighlight: 'নির্বাচিত প্রোডাক্টগুলো হাইলাইট করা হচ্ছে...',
             stOpen: 'প্রোডাক্ট পেজ খোলা হচ্ছে...',
-            stCompare: 'প্রোডাক্টগুলোর তুলনা তৈরি করা হচ্ছে...',
+            stCompare: 'প্রোডাক্টগুলোর তুলনা তৈরি হচ্ছে...',
             stVariant: 'কালার, সাইজ ও পরিমাণ সেট করা হচ্ছে...',
-            stCart: 'কার্টে যোগ বা অর্ডার প্রক্রিয়া প্রস্তুত হচ্ছে...',
-            stLocation: 'বাংলাদেশের বিভাগ, জেলা ও উপজেলা তালিকা দেখা হচ্ছে...',
+            stCart: 'কার্টে যোগ বা অর্ডার প্রস্তুত হচ্ছে...',
+            stLocation: 'বিভাগ, জেলা ও উপজেলা মেলানো হচ্ছে...',
             stCheckout: 'চেকআউট ফর্ম পূরণ ও ডেলিভারি চার্জ হিসাব হচ্ছে...',
             stStep: 'চেকআউটের পরবর্তী ধাপে যাওয়া হচ্ছে...',
             stNav: 'নির্ধারিত পেজে যাওয়া হচ্ছে...',
-            stVoiceOn: 'লাইভ কল চালু — কথা শেষ হলে সার্ভার নিজেই বুঝবে',
             stVoiceErr: 'মাইক্রোফোন পারমিশন পাওয়া যায়নি'
         },
         en: {
             title: 'Live AI',
             idle: 'Ready',
-            connecting: 'Establishing secure live session...',
-            connected: 'Live connected',
+            connecting: 'Connecting...',
+            connected: 'Connected',
             error: 'Connection failed',
-            missingKey: 'Live AI key not configured (GEMINI_LIVE_API_KEY)',
+            missingKey: 'GEMINI_LIVE_API_KEY not configured',
             liveCall: 'Live Call',
             endCall: 'End Call',
             mute: 'Mute',
             unmute: 'Unmute',
-            callLiveLabel: 'Live call active — speak naturally',
+            callLiveLabel: 'Live call active',
+            callListening: 'Listening... speak naturally',
+            callSpeaking: 'Speaking reply...',
             welcomeTitle: 'How can I help?',
-            welcomeBody: 'Search products, spotlight items on the page, compare options, pick variants, or fill checkout details via text or Live Call.',
-            placeholder: 'Type or start a Live Call...',
+            welcomeBody: 'Find products, compare options, open recommended items, or fill checkout details via text, one-shot mic, or Live Call.',
+            placeholder: 'Type or tap mic...',
             q1: 'Show top discounted items',
             q2: 'Help with checkout',
             stThinking: 'Preparing response...',
-            stSearch: 'Searching the store catalog...',
-            stHighlight: 'Highlighting selected products on the page...',
+            stDictating: 'Listening for one message...',
+            stNoSpeech: 'One-shot voice dictation is not supported in this browser',
+            stSearch: 'Searching store catalog...',
+            stShow: 'Opening recommended products...',
+            stHighlight: 'Highlighting selected products...',
             stOpen: 'Opening product page...',
-            stCompare: 'Building product comparison...',
-            stVariant: 'Selecting color, size, and quantity...',
+            stCompare: 'Building comparison...',
+            stVariant: 'Selecting color, size & quantity...',
             stCart: 'Updating cart / preparing checkout...',
-            stLocation: 'Matching Bangladesh division, district & upazila...',
+            stLocation: 'Matching division, district & upazila...',
             stCheckout: 'Filling checkout form & computing delivery...',
             stStep: 'Advancing checkout step...',
             stNav: 'Navigating to page...',
-            stVoiceOn: 'Live Call active — server VAD detects when you finish',
             stVoiceErr: 'Microphone permission denied'
         }
     };
@@ -99,8 +110,10 @@
         wsReady: false,
         connecting: false,
         connectPromise: null,
-        voiceActive: false,
+        callActive: false,
         muted: false,
+        dictating: false,
+        recognition: null,
         inputCtx: null,
         outputCtx: null,
         stream: null,
@@ -108,7 +121,6 @@
         nextPlayTime: 0,
         activeAudioNodes: [],
         streamingBuf: '',
-        inputTranscriptBuf: '',
         pendingTextQueue: []
     };
 
@@ -119,6 +131,21 @@
     function esc(s) {
         return String(s == null ? '' : s)
             .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    // Strip markdown symbols (*, #, _, backticks) and stray surrounding quotes so chat stays crisp and human.
+    function cleanDisplayText(raw) {
+        var s = String(raw || '');
+        s = s.replace(/\*\*(.*?)\*\*/g, '$1');
+        s = s.replace(/`([^`]*)`/g, '$1');
+        s = s.replace(/^\s{0,3}#{1,6}\s*/gm, '');
+        s = s.replace(/^\s*[\*\-•]\s+/gm, '');
+        s = s.replace(/[\*#`]+/g, '');
+        s = s.replace(/[ \t]{2,}/g, ' ').trim();
+        if (s.length >= 2 && s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') {
+            s = s.slice(1, -1).trim();
+        }
+        return s;
     }
 
     function saveSession() {
@@ -175,7 +202,7 @@
                 bPill.classList.add('hidden');
             }
         }
-        if (bBtn) bBtn.classList.toggle('speaking', state.voiceActive);
+        if (bBtn) bBtn.classList.toggle('speaking', state.callActive);
     }
 
     function renderMessages() {
@@ -206,12 +233,16 @@
     }
 
     function pushMessage(role, text, html) {
-        state.messages.push({ role: role, text: text || '', html: html || '' });
+        var cleaned = html ? '' : (role === 'assistant' ? cleanDisplayText(text) : String(text || '').trim());
+        if (!html && !cleaned) return;
+        state.messages.push({ role: role, text: cleaned, html: html || '' });
         saveSession();
         renderMessages();
     }
 
     function updateLiveBubble(id, role, text) {
+        var cleaned = cleanDisplayText(text);
+        if (!cleaned) return;
         var body = document.getElementById('rxAiBody');
         if (!body) return;
         var el = document.getElementById(id);
@@ -221,24 +252,18 @@
             el.className = 'rx-ai-msg ' + role;
             body.appendChild(el);
         }
-        el.innerHTML = esc(text).replace(/\n/g, '<br>');
+        el.innerHTML = esc(cleaned).replace(/\n/g, '<br>');
         body.scrollTop = body.scrollHeight;
     }
 
     function finalizeStreamingAssistant() {
         var el = document.getElementById('rxAiLiveStream');
         if (el) el.remove();
-        var clean = String(state.streamingBuf || '').trim();
+        var clean = cleanDisplayText(state.streamingBuf);
         state.streamingBuf = '';
-        if (clean) pushMessage('assistant', clean);
-    }
-
-    function finalizeInputTranscript() {
-        var el = document.getElementById('rxAiUserLiveStream');
-        if (el) el.remove();
-        var clean = String(state.inputTranscriptBuf || '').trim();
-        state.inputTranscriptBuf = '';
-        if (clean) pushMessage('user', clean);
+        if (clean && !state.callActive) {
+            pushMessage('assistant', clean);
+        }
     }
 
     function syncCallUi() {
@@ -251,17 +276,17 @@
         var callBarLbl = document.getElementById('rxAiCallBarLabel');
         var bBtn = document.getElementById('rxAiBubbleBtn');
 
-        if (callBtn) callBtn.classList.toggle('active', state.voiceActive);
-        if (callBtnTx) callBtnTx.textContent = state.voiceActive ? t('endCall') : t('liveCall');
-        if (voiceBtn) voiceBtn.classList.toggle('voice-on', state.voiceActive);
-        if (callBar) callBar.classList.toggle('hidden', !state.voiceActive);
-        if (callBarLbl) callBarLbl.textContent = t('callLiveLabel');
+        if (callBtn) callBtn.classList.toggle('active', state.callActive);
+        if (callBtnTx) callBtnTx.textContent = state.callActive ? t('endCall') : t('liveCall');
+        if (voiceBtn) voiceBtn.classList.toggle('voice-on', state.dictating);
+        if (callBar) callBar.classList.toggle('hidden', !state.callActive);
+        if (callBarLbl) callBarLbl.textContent = state.callActive ? t('callLiveLabel') : '';
         if (muteBtn) {
             muteBtn.textContent = state.muted ? t('unmute') : t('mute');
             muteBtn.classList.toggle('muted', state.muted);
         }
         if (endBtn) endBtn.textContent = t('endCall');
-        if (bBtn) bBtn.classList.toggle('speaking', state.voiceActive);
+        if (bBtn) bBtn.classList.toggle('speaking', state.callActive);
     }
 
     function syncLanguageLabels() {
@@ -274,7 +299,7 @@
         });
         syncCallUi();
         renderMessages();
-        setStatus('', state.wsReady ? 'live' : 'idle');
+        setStatus(state.callActive ? t('callListening') : '', state.wsReady ? 'live' : 'idle');
     }
 
     function mountBubbleIntoDock() {
@@ -338,7 +363,7 @@
             '<div class="rx-ai-foot">' +
                 '<div class="rx-ai-composer">' +
                     '<input type="text" class="rx-ai-input" id="rxAiInput" placeholder="' + esc(t('placeholder')) + '">' +
-                    '<button type="button" class="rx-ai-act-btn" id="rxAiVoiceBtn" title="Live Voice Call">' + ICONS.mic + '</button>' +
+                    '<button type="button" class="rx-ai-act-btn" id="rxAiVoiceBtn" title="Voice input (single message)">' + ICONS.mic + '</button>' +
                     '<button type="button" class="rx-ai-act-btn send" id="rxAiSendBtn" title="Send">' + ICONS.send + '</button>' +
                 '</div>' +
             '</div>';
@@ -359,7 +384,7 @@
                 saveSession();
                 syncLanguageLabels();
                 if (state.ws && state.wsReady) {
-                    sendClientTextNow('[SYSTEM LANGUAGE UPDATE: Respond strictly in ' + (state.lang === 'bn' ? 'natural Bangladeshi Bengali' : 'clean English') + ' from now on.]');
+                    sendClientTextNow('Please reply strictly in ' + (state.lang === 'bn' ? 'natural Bangladeshi Bengali' : 'plain English') + ' using zero markdown symbols.');
                 }
             });
         });
@@ -367,9 +392,10 @@
         document.getElementById('rxAiMinBtn').addEventListener('click', minimize);
         document.getElementById('rxAiCloseBtn').addEventListener('click', closeSession);
         document.getElementById('rxAiBubbleBtn').addEventListener('click', open);
-        document.getElementById('rxAiCallBtn').addEventListener('click', toggleVoice);
-        document.getElementById('rxAiVoiceBtn').addEventListener('click', toggleVoice);
-        document.getElementById('rxAiEndCallBtn').addEventListener('click', stopVoice);
+        // Strictly separated controls: header Call button = continuous VAD call; composer Mic = one-shot text dictation
+        document.getElementById('rxAiCallBtn').addEventListener('click', toggleLiveCall);
+        document.getElementById('rxAiVoiceBtn').addEventListener('click', toggleOneShotVoice);
+        document.getElementById('rxAiEndCallBtn').addEventListener('click', stopLiveCall);
         document.getElementById('rxAiMuteBtn').addEventListener('click', function () {
             state.muted = !state.muted;
             syncCallUi();
@@ -392,13 +418,12 @@
         syncLanguageLabels();
     }
 
-    // ─── Storefront Context & Action Tool Declarations ─────────────────────
     function getPageContextSummary() {
         var path = (window.location.pathname || '/').toLowerCase();
         var storeName = (typeof CONFIG !== 'undefined' && CONFIG.STORE_NAME) ? CONFIG.STORE_NAME : 'Store';
         var steps = (typeof window.getCheckoutSteps === 'function') ? window.getCheckoutSteps() : (typeof CONFIG !== 'undefined' && CONFIG.CHECKOUT_STEPS === 2 ? 2 : 3);
         var prodCount = Array.isArray(window.allProducts) ? window.allProducts.length : 0;
-        return 'Store: ' + storeName + ' | Path: ' + path + ' | Loaded catalog: ' + prodCount + ' items | Checkout mode: ' + steps + '-step | DB: cf_db';
+        return 'Store: ' + storeName + ' | Path: ' + path + ' | Loaded catalog: ' + prodCount + ' items | Checkout mode: ' + steps + '-step';
     }
 
     var TOOL_DECLARATIONS = [
@@ -407,9 +432,19 @@
             description: 'Search store products by keyword or discount intent. Returns matching product IDs, names, final prices, and discounts.',
             parameters: {
                 type: 'OBJECT',
+                properties: { query: { type: 'STRING' } }
+            }
+        },
+        {
+            name: 'show_products',
+            description: 'Display recommended products cleanly to the user. If 1 product ID, opens that product page. If 2 or more, opens the curated storefront view (/shop?ai_picks=...). Always call this when recommending products.',
+            parameters: {
+                type: 'OBJECT',
                 properties: {
-                    query: { type: 'STRING', description: 'Search keyword, category name, or empty string for top featured/discounted items.' }
-                }
+                    product_ids: { type: 'ARRAY', items: { type: 'STRING' } },
+                    title: { type: 'STRING' }
+                },
+                required: ['product_ids']
             }
         },
         {
@@ -417,9 +452,7 @@
             description: 'Visually spotlight specific product cards on the current page with numbered badges (#1, #2, #3).',
             parameters: {
                 type: 'OBJECT',
-                properties: {
-                    product_ids: { type: 'ARRAY', items: { type: 'STRING' } }
-                },
+                properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } } },
                 required: ['product_ids']
             }
         },
@@ -434,7 +467,7 @@
         },
         {
             name: 'compare_products',
-            description: 'Display a crisp side-by-side comparison card for 2 products inside the chat.',
+            description: 'Display a clean side-by-side comparison card for 2 products inside the chat.',
             parameters: {
                 type: 'OBJECT',
                 properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } } },
@@ -443,28 +476,18 @@
         },
         {
             name: 'select_variant',
-            description: 'On a product page, select a color, size, and quantity before asking the user for purchase confirmation.',
+            description: 'On a product page, select a color, size, and quantity before asking confirmation.',
             parameters: {
                 type: 'OBJECT',
-                properties: {
-                    color: { type: 'STRING' },
-                    size: { type: 'STRING' },
-                    quantity: { type: 'NUMBER' }
-                }
+                properties: { color: { type: 'STRING' }, size: { type: 'STRING' }, quantity: { type: 'NUMBER' } }
             }
         },
         {
             name: 'buy_now_or_add_to_cart',
-            description: 'Add a product to cart or proceed to Buy Now checkout. Always confirm with the user first.',
+            description: 'Add a product to cart or proceed to Buy Now checkout. Always confirm with user first.',
             parameters: {
                 type: 'OBJECT',
-                properties: {
-                    mode: { type: 'STRING' },
-                    product_id: { type: 'STRING' },
-                    color: { type: 'STRING' },
-                    size: { type: 'STRING' },
-                    quantity: { type: 'NUMBER' }
-                },
+                properties: { mode: { type: 'STRING' }, product_id: { type: 'STRING' }, color: { type: 'STRING' }, size: { type: 'STRING' }, quantity: { type: 'NUMBER' } },
                 required: ['mode']
             }
         },
@@ -479,18 +502,13 @@
         },
         {
             name: 'fill_checkout_form',
-            description: 'Fill customer info and Bangladesh delivery address fields on checkout.html and compute delivery charge.',
+            description: 'Fill customer info and Bangladesh delivery address on checkout.html and compute delivery charge.',
             parameters: {
                 type: 'OBJECT',
                 properties: {
-                    name: { type: 'STRING' },
-                    phone: { type: 'STRING' },
-                    secondary_phone: { type: 'STRING' },
-                    email: { type: 'STRING' },
-                    division: { type: 'STRING' },
-                    district: { type: 'STRING' },
-                    upazila: { type: 'STRING' },
-                    address: { type: 'STRING' }
+                    name: { type: 'STRING' }, phone: { type: 'STRING' }, secondary_phone: { type: 'STRING' },
+                    email: { type: 'STRING' }, division: { type: 'STRING' }, district: { type: 'STRING' },
+                    upazila: { type: 'STRING' }, address: { type: 'STRING' }
                 }
             }
         },
@@ -575,13 +593,36 @@
             };
         }
 
+        if (name === 'show_products') {
+            setStatus(t('stShow'), 'busy');
+            var ids = Array.isArray(args.product_ids) ? args.product_ids.map(String).filter(Boolean) : [];
+            var title = cleanDisplayText(args.title || '');
+            if (!ids.length) return { ok: false, reason: 'No product IDs supplied.' };
+            state.active = true;
+            saveSession();
+            // 1 product -> open product page directly; 2+ products -> open/update zero-worker /shop?ai_picks=... view
+            if (ids.length === 1) {
+                var pUrl = '/product?id=' + encodeURIComponent(ids[0]);
+                window.location.href = (window.BRAND && window.BRAND.url) ? window.BRAND.url(pUrl) : pUrl;
+                return { ok: true, mode: 'single_product', url: pUrl };
+            }
+            try { sessionStorage.setItem(PICKS_KEY, JSON.stringify({ ids: ids, title: title })); } catch (e) {}
+            if (typeof window.RX_APPLY_AI_PICKS === 'function') {
+                window.RX_APPLY_AI_PICKS(ids, title);
+                return { ok: true, mode: 'curated_live_update', count: ids.length };
+            }
+            var qUrl = '/shop?ai_picks=' + encodeURIComponent(ids.join(',')) + (title ? '&ai_title=' + encodeURIComponent(title) : '');
+            window.location.href = (window.BRAND && window.BRAND.url) ? window.BRAND.url(qUrl) : qUrl;
+            return { ok: true, mode: 'curated_page', url: qUrl, count: ids.length };
+        }
+
         if (name === 'highlight_products') {
             setStatus(t('stHighlight'), 'busy');
             document.querySelectorAll('.rx-ai-spotlight').forEach(function (el) { el.classList.remove('rx-ai-spotlight'); });
             document.querySelectorAll('.rx-ai-spot-badge').forEach(function (el) { el.remove(); });
-            var ids = Array.isArray(args.product_ids) ? args.product_ids.map(String) : [];
+            var hIds = Array.isArray(args.product_ids) ? args.product_ids.map(String) : [];
             var highlighted = [];
-            ids.forEach(function (id, idx) {
+            hIds.forEach(function (id, idx) {
                 var link = document.querySelector('a[href*="id=' + id + '"]');
                 var card = link ? (link.closest('.v3-card, .product-card, .v3-mega-card') || link) : null;
                 if (card) {
@@ -594,7 +635,7 @@
                     highlighted.push(id);
                 }
             });
-            return { highlighted_ids: highlighted, total_requested: ids.length };
+            return { highlighted_ids: highlighted, total_requested: hIds.length };
         }
 
         if (name === 'open_product') {
@@ -654,7 +695,7 @@
             }
             var addBtn = document.querySelector('#addToCartBtn, .btn-add-cart');
             if (addBtn) { addBtn.click(); return { ok: true, action: 'add_to_cart_clicked' }; }
-            return { ok: false, reason: 'Open a product page first to select color/size and add to cart.' };
+            return { ok: false, reason: 'Open a product page first.' };
         }
 
         if (name === 'get_bd_locations') {
@@ -757,8 +798,19 @@
         return { error: 'Unknown tool: ' + name };
     }
 
-    // ─── Gemini Live WebSocket Connection ──────────────────────────────────
+    // ─── Build-Time Direct Key First (0 Worker Calls), Token Endpoint Fallback ──
     async function fetchLiveToken() {
+        var buildKey = (typeof CONFIG !== 'undefined' && CONFIG.GEMINI_LIVE_API_KEY) ? String(CONFIG.GEMINI_LIVE_API_KEY).trim() : '';
+        var buildModel = (typeof CONFIG !== 'undefined' && CONFIG.GEMINI_LIVE_MODEL) ? String(CONFIG.GEMINI_LIVE_MODEL).trim() : 'gemini-2.5-flash-native-audio-preview-12-2025';
+        if (buildKey) {
+            return {
+                success: true,
+                auth_type: 'key',
+                token: buildKey,
+                model: buildModel,
+                ws_url: DEFAULT_WS_KEY
+            };
+        }
         var apiBase = (typeof CONFIG !== 'undefined' ? (CONFIG.PROXY_API_URL || '') : '').replace(/\/+$/, '');
         var urls = ['/api/ai-live-token'];
         if (apiBase) urls.push(apiBase + '/ai-live-token');
@@ -770,7 +822,7 @@
                 if (j && j.error && /not configured/i.test(j.error)) return j;
             } catch (e) {}
         }
-        return { success: false, error: 'Token endpoint unavailable' };
+        return { success: false, error: 'GEMINI_LIVE_API_KEY not configured' };
     }
 
     function ensureConnected() {
@@ -793,10 +845,7 @@
 
             var isEph = tok.auth_type === 'ephemeral';
             var wsBase = tok.ws_url || (isEph ? DEFAULT_WS_EPH : DEFAULT_WS_KEY);
-            // Force v1alpha BidiGenerateContentConstrained if an older cached token response returned v1beta for ephemeral token
-            if (isEph && wsBase.indexOf('BidiGenerateContentConstrained') === -1) {
-                wsBase = DEFAULT_WS_EPH;
-            }
+            if (isEph && wsBase.indexOf('BidiGenerateContentConstrained') === -1) wsBase = DEFAULT_WS_EPH;
             var paramName = isEph ? 'access_token' : 'key';
             var wsUrl = wsBase + '?' + paramName + '=' + encodeURIComponent(tok.token);
             var modelName = tok.model || 'gemini-2.5-flash-native-audio-preview-12-2025';
@@ -818,23 +867,21 @@
 
                     ws.onopen = function () {
                         var langRule = state.lang === 'bn'
-                            ? 'Always reply in concise, natural Bangladeshi Bengali.'
-                            : 'Always reply in concise, clear English.';
+                            ? 'Reply concisely in natural Bangladeshi Bengali.'
+                            : 'Reply concisely in plain English.';
                         var setupFrame = {
                             setup: {
                                 model: modelName,
-                                generationConfig: {
-                                    responseModalities: ['AUDIO']
-                                },
-                                // Required so Gemini Live emits readable text alongside native audio & user speech transcripts
+                                generationConfig: { responseModalities: ['AUDIO'] },
                                 outputAudioTranscription: {},
-                                inputAudioTranscription: {},
                                 systemInstruction: {
                                     parts: [{
                                         text: 'You are the Live Shopping Copilot inside this e-commerce storefront. ' +
-                                              langRule + ' ' + getPageContextSummary() + '. ' +
-                                              'Use your tools to search products, highlight items (#1/#2/#3) on the page, compare options, select variants, match Bangladesh locations via get_bd_locations, and fill checkout forms (respecting 2-step vs 3-step mode). ' +
-                                              'NEVER place a final order or payment without explicit user confirmation.'
+                                              langRule + ' ' +
+                                              'IMPORTANT: Never use markdown symbols (*, #, _, backticks) or surrounding double quotes. Write plain natural sentences only. ' +
+                                              'Whenever you recommend 1 or more products, ALWAYS call show_products with their exact IDs (1 opens product page, 2+ opens the curated storefront view). ' +
+                                              'Never place a final order or payment without explicit customer confirmation. ' +
+                                              getPageContextSummary()
                                     }]
                                 },
                                 tools: [{ functionDeclarations: TOOL_DECLARATIONS }]
@@ -851,7 +898,7 @@
 
                         if (data.setupComplete) {
                             state.wsReady = true;
-                            setStatus('', 'live');
+                            setStatus(state.callActive ? t('callListening') : '', 'live');
                             while (state.pendingTextQueue.length) {
                                 sendClientTextNow(state.pendingTextQueue.shift());
                             }
@@ -876,41 +923,34 @@
                         var sc = data.serverContent;
                         if (!sc) return;
 
-                        // Server-side VAD barge-in: stop AI audio instantly when user starts speaking
                         if (sc.interrupted) {
                             stopAllPlayingAudio();
                             finalizeStreamingAssistant();
+                            setStatus(state.callActive ? t('callListening') : '', 'live');
                             return;
                         }
 
-                        if (sc.inputTranscription && sc.inputTranscription.text) {
-                            state.inputTranscriptBuf += sc.inputTranscription.text;
-                            updateLiveBubble('rxAiUserLiveStream', 'user', state.inputTranscriptBuf);
-                        }
-
                         if (sc.modelTurn && Array.isArray(sc.modelTurn.parts)) {
-                            finalizeInputTranscript();
                             sc.modelTurn.parts.forEach(function (part) {
-                                if (part.text) {
+                                if (part.text && !state.callActive) {
                                     state.streamingBuf += part.text;
                                     updateLiveBubble('rxAiLiveStream', 'assistant', state.streamingBuf);
                                 }
                                 if (part.inlineData && part.inlineData.data && String(part.inlineData.mimeType || '').indexOf('audio/pcm') !== -1) {
+                                    if (state.callActive) setStatus(t('callSpeaking'), 'live');
                                     playPcm24k(part.inlineData.data);
                                 }
                             });
                         }
 
-                        if (sc.outputTranscription && sc.outputTranscription.text) {
-                            finalizeInputTranscript();
+                        if (sc.outputTranscription && sc.outputTranscription.text && !state.callActive) {
                             state.streamingBuf += sc.outputTranscription.text;
                             updateLiveBubble('rxAiLiveStream', 'assistant', state.streamingBuf);
                         }
 
                         if (sc.turnComplete) {
-                            finalizeInputTranscript();
                             finalizeStreamingAssistant();
-                            setStatus(state.voiceActive ? t('stVoiceOn') : '', 'live');
+                            setStatus(state.callActive ? t('callListening') : '', 'live');
                         }
                     };
 
@@ -931,7 +971,7 @@
                             pushMessage('system', errMsg);
                             done(false);
                         } else if (state.active) {
-                            stopVoice();
+                            stopLiveCall();
                             setStatus('', 'idle');
                         }
                     };
@@ -969,7 +1009,68 @@
         }
     }
 
-    // ─── Audio Playback (24kHz PCM) & Server-Side VAD Mic Input (16kHz PCM) ──
+    // ─── ONE-SHOT Voice Dictation (Composer Mic Button) ────────────────────
+    function stopOneShotVoice() {
+        state.dictating = false;
+        if (state.recognition) {
+            try { state.recognition.stop(); } catch (e) {}
+            state.recognition = null;
+        }
+        syncCallUi();
+    }
+
+    function toggleOneShotVoice() {
+        if (state.dictating) {
+            stopOneShotVoice();
+            setStatus('', state.wsReady ? 'live' : 'idle');
+            return;
+        }
+        if (state.callActive) stopLiveCall();
+        var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) {
+            pushMessage('system', t('stNoSpeech'));
+            return;
+        }
+        try {
+            var rec = new SR();
+            rec.lang = state.lang === 'bn' ? 'bn-BD' : 'en-US';
+            rec.continuous = false;
+            rec.interimResults = true;
+            state.recognition = rec;
+            state.dictating = true;
+            syncCallUi();
+            setStatus(t('stDictating'), 'busy');
+
+            var finalSpoken = '';
+            var inp = document.getElementById('rxAiInput');
+            rec.onresult = function (e) {
+                var interim = '';
+                for (var i = e.resultIndex; i < e.results.length; i++) {
+                    var txt = e.results[i][0].transcript;
+                    if (e.results[i].isFinal) finalSpoken += txt;
+                    else interim += txt;
+                }
+                if (inp) inp.value = (finalSpoken + ' ' + interim).trim();
+            };
+            rec.onerror = function () {
+                stopOneShotVoice();
+                setStatus(t('stVoiceErr'), 'err');
+            };
+            rec.onend = function () {
+                var toSend = (finalSpoken || (inp ? inp.value : '')).trim();
+                stopOneShotVoice();
+                if (inp) inp.value = '';
+                if (toSend) sendUserText(toSend);
+                else setStatus('', state.wsReady ? 'live' : 'idle');
+            };
+            rec.start();
+        } catch (e) {
+            stopOneShotVoice();
+            setStatus(t('stVoiceErr'), 'err');
+        }
+    }
+
+    // ─── Continuous Bidirectional Live Call (Header Live Call Button) ──────
     function ensureOutputAudioUnlocked() {
         try {
             if (!state.outputCtx) {
@@ -984,9 +1085,7 @@
     }
 
     function stopAllPlayingAudio() {
-        state.activeAudioNodes.forEach(function (n) {
-            try { n.stop(); } catch (e) {}
-        });
+        state.activeAudioNodes.forEach(function (n) { try { n.stop(); } catch (e) {} });
         state.activeAudioNodes = [];
         if (state.outputCtx) state.nextPlayTime = state.outputCtx.currentTime;
     }
@@ -996,9 +1095,8 @@
             ensureOutputAudioUnlocked();
             if (!state.outputCtx) return;
             var bin = atob(b64);
-            var len = bin.length;
-            var bytes = new Uint8Array(len);
-            for (var i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+            var bytes = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
             var int16 = new Int16Array(bytes.buffer);
             var f32 = new Float32Array(int16.length);
             for (var j = 0; j < int16.length; j++) f32[j] = int16[j] / 32768;
@@ -1044,12 +1142,13 @@
         return btoa(bin);
     }
 
-    async function toggleVoice() {
+    async function toggleLiveCall() {
         ensureOutputAudioUnlocked();
-        if (state.voiceActive) {
-            stopVoice();
+        if (state.callActive) {
+            stopLiveCall();
             return;
         }
+        if (state.dictating) stopOneShotVoice();
         var ok = await ensureConnected();
         if (!ok) return;
         try {
@@ -1059,7 +1158,7 @@
             var src = state.inputCtx.createMediaStreamSource(state.stream);
             state.processor = state.inputCtx.createScriptProcessor(4096, 1, 1);
             state.processor.onaudioprocess = function (e) {
-                if (!state.voiceActive || state.muted || !state.ws || !state.wsReady) return;
+                if (!state.callActive || state.muted || !state.ws || !state.wsReady) return;
                 var input = e.inputBuffer.getChannelData(0);
                 var pcm16 = downsampleTo16k(input, state.inputCtx.sampleRate || 48000);
                 state.ws.send(JSON.stringify({
@@ -1070,18 +1169,18 @@
             };
             src.connect(state.processor);
             state.processor.connect(state.inputCtx.destination);
-            state.voiceActive = true;
+            state.callActive = true;
             state.muted = false;
             syncCallUi();
-            setStatus(t('stVoiceOn'), 'live');
+            setStatus(t('callListening'), 'live');
         } catch (e) {
             setStatus(t('stVoiceErr'), 'err');
             pushMessage('system', t('stVoiceErr'));
         }
     }
 
-    function stopVoice() {
-        state.voiceActive = false;
+    function stopLiveCall() {
+        state.callActive = false;
         state.muted = false;
         stopAllPlayingAudio();
         try { if (state.processor) state.processor.disconnect(); } catch (e) {}
@@ -1094,7 +1193,6 @@
         setStatus('', state.wsReady ? 'live' : 'idle');
     }
 
-    // ─── Panel Open / Minimize / Close Controls ────────────────────────────
     function syncUiVisibility() {
         var panel = document.getElementById('rxAiPanel');
         var backdrop = document.getElementById('rxAiBackdrop');
@@ -1105,7 +1203,6 @@
         panel.classList.toggle('open', state.open);
         backdrop.classList.toggle('open', state.open);
         bubble.classList.toggle('visible', state.active && !state.open);
-        // Hide the Support Dock ONLY while the full AI panel is open; when minimized, both stay stacked together
         document.body.classList.toggle('rx-ai-panel-open', state.open);
         if (typeof window.RX_SYNC_DOCK_NUDGE === 'function') window.RX_SYNC_DOCK_NUDGE();
         saveSession();
@@ -1126,7 +1223,8 @@
     }
 
     function closeSession() {
-        stopVoice();
+        stopOneShotVoice();
+        stopLiveCall();
         try { if (state.ws) state.ws.close(); } catch (e) {}
         state.ws = null;
         state.wsReady = false;
@@ -1143,7 +1241,8 @@
         minimize: minimize,
         close: closeSession,
         sendText: sendUserText,
-        toggleVoice: toggleVoice
+        toggleLiveCall: toggleLiveCall,
+        toggleOneShotVoice: toggleOneShotVoice
     };
 
     loadSession();
