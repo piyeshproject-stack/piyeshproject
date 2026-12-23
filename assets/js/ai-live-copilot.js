@@ -378,36 +378,82 @@
     function syncOrbStageVisibility() {
         var stage = document.getElementById('rxAiOrbStage');
         var cap = document.getElementById('rxAiOrbCaption');
-        var shouldShow = state.open && (state.callActive || state.dictating || state.aiSpeakingNow);
-        if (stage) stage.classList.toggle('hidden', !shouldShow);
+        var showPanelOrb = state.open && (state.callActive || state.dictating || state.aiSpeakingNow);
+        var showBubbleOrb = state.active && !state.open;
+        if (stage) stage.classList.toggle('hidden', !showPanelOrb);
         if (cap) {
             cap.textContent = state.aiSpeakingNow ? t('callSpeaking')
                 : state.callActive ? t('callListening')
                 : state.dictating ? t('stRecording') : t('idle');
         }
-        if (shouldShow && !state.orbRafId) startOrbLoop();
-        if (!shouldShow && state.orbRafId) {
+        if ((showPanelOrb || showBubbleOrb) && !state.orbRafId) startOrbLoop();
+        if (!showPanelOrb && !showBubbleOrb && state.orbRafId) {
             cancelAnimationFrame(state.orbRafId);
             state.orbRafId = null;
         }
     }
 
-    function startOrbLoop() {
-        var canvas = document.getElementById('rxAiOrbCanvas');
+    function drawGravityOrb(canvas, logicalW, logicalH, maxDist, baseCore, amp, mode, phase) {
         if (!canvas) return;
-        if (!state.orbParticles.length) initOrbParticles();
         var ctx = canvas.getContext('2d');
         var dpr = Math.min(2, window.devicePixelRatio || 1);
-        var w = 240, h = 112;
-        canvas.width = w * dpr;
-        canvas.height = h * dpr;
-        ctx.scale(dpr, dpr);
+        if (canvas.width !== logicalW * dpr || canvas.height !== logicalH * dpr) {
+            canvas.width = logicalW * dpr;
+            canvas.height = logicalH * dpr;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, logicalW, logicalH);
 
-        var cx = w / 2, cy = h / 2;
+        var cx = logicalW / 2;
+        var cy = logicalH / 2;
+        var colorRgb = mode === 'ai' ? '37, 99, 235' : (mode === 'user' ? '16, 185, 129' : '15, 23, 42');
+        var coreRadius = baseCore + amp * (baseCore * 0.62) + Math.sin(phase * 1.3) * (baseCore * 0.08);
+        var scale = maxDist / 54;
+
+        if (amp > 0.07 || mode !== 'idle') {
+            var rRing = coreRadius + (4 * scale) + ((phase * 11 * scale) % (18 * scale));
+            var rAlpha = Math.max(0, 0.36 - ((rRing - coreRadius) / (26 * scale)));
+            ctx.beginPath();
+            ctx.arc(cx, cy, rRing, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(' + colorRgb + ',' + rAlpha.toFixed(3) + ')';
+            ctx.lineWidth = mode === 'ai' ? 1.8 : 1.3;
+            ctx.stroke();
+        }
+
+        for (var i = 0; i < state.orbParticles.length; i++) {
+            var pt = state.orbParticles[i];
+            var pDist = Math.max(coreRadius + 2, Math.min(maxDist, pt.dist * scale));
+            var px = cx + Math.cos(pt.angle) * pDist;
+            var py = cy + Math.sin(pt.angle) * (pDist * (logicalW === logicalH ? 0.94 : 0.72));
+            ctx.beginPath();
+            ctx.arc(px, py, Math.max(0.85, (pt.size + amp * 0.65) * Math.min(1, scale + 0.25)), 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(' + colorRgb + ',' + Math.min(0.95, pt.alpha + amp * 0.35).toFixed(3) + ')';
+            ctx.fill();
+        }
+
+        var grad = ctx.createRadialGradient(cx, cy, 1, cx, cy, coreRadius * 1.55);
+        grad.addColorStop(0, 'rgba(' + colorRgb + ', 0.95)');
+        grad.addColorStop(0.65, 'rgba(' + colorRgb + ', 0.32)');
+        grad.addColorStop(1, 'rgba(' + colorRgb + ', 0)');
+        ctx.beginPath();
+        ctx.arc(cx, cy, coreRadius * 1.55, 0, Math.PI * 2);
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgb(' + colorRgb + ')';
+        ctx.fill();
+    }
+
+    function startOrbLoop() {
+        if (!state.orbParticles.length) initOrbParticles();
         var phase = 0;
 
         function tick() {
-            if (!state.open || !(state.callActive || state.dictating || state.aiSpeakingNow)) {
+            var showPanelOrb = state.open && (state.callActive || state.dictating || state.aiSpeakingNow);
+            var showBubbleOrb = state.active && !state.open;
+            if (!showPanelOrb && !showBubbleOrb) {
                 state.orbRafId = null;
                 return;
             }
@@ -415,55 +461,24 @@
             var micAmp = (state.callActive && !state.muted) ? computeRms(state.inputAnalyser) : (state.dictating ? 0.35 + Math.sin(phase * 2) * 0.15 : 0);
             var aiAmp = state.aiSpeakingNow ? Math.max(0.18, computeRms(state.outputAnalyser)) : 0;
             var mode = state.aiSpeakingNow ? 'ai' : (micAmp > 0.06 || state.dictating ? 'user' : 'idle');
-            var amp = mode === 'ai' ? aiAmp : (mode === 'user' ? micAmp : 0.05);
+            var amp = mode === 'ai' ? aiAmp : (mode === 'user' ? micAmp : 0.06);
 
-            ctx.clearRect(0, 0, w, h);
-
-            var colorRgb = mode === 'ai' ? '37, 99, 235' : (mode === 'user' ? '16, 185, 129' : '15, 23, 42');
-            var coreRadius = 15 + amp * 13 + Math.sin(phase * 1.3) * 1.4;
-
-            // Harmonic outer ripple ring when AI or user speaks
-            if (amp > 0.08) {
-                var rRing = coreRadius + 8 + ((phase * 14) % 24);
-                var rAlpha = Math.max(0, 0.35 - ((rRing - coreRadius) / 36));
-                ctx.beginPath();
-                ctx.arc(cx, cy, rRing, 0, Math.PI * 2);
-                ctx.strokeStyle = 'rgba(' + colorRgb + ',' + rAlpha.toFixed(3) + ')';
-                ctx.lineWidth = mode === 'ai' ? 2 : 1.5;
-                ctx.stroke();
-            }
-
-            // Gravity-Dust particles: sound thrusts outward; gravity pulls back toward center core
+            // Step shared gravity-dust physics once per frame
             for (var i = 0; i < state.orbParticles.length; i++) {
                 var pt = state.orbParticles[i];
                 pt.angle += pt.speed + amp * 0.018 * (pt.speed > 0 ? 1 : -1);
                 var target = pt.baseDist + amp * (26 + (i % 7) * 2.5);
                 var spring = (target - pt.dist) * 0.11;
                 pt.vel = (pt.vel + spring) * 0.8;
-                pt.dist = Math.max(coreRadius + 4, Math.min(54, pt.dist + pt.vel));
-
-                var px = cx + Math.cos(pt.angle) * pt.dist;
-                var py = cy + Math.sin(pt.angle) * (pt.dist * 0.72);
-                ctx.beginPath();
-                ctx.arc(px, py, pt.size + amp * 0.7, 0, Math.PI * 2);
-                ctx.fillStyle = 'rgba(' + colorRgb + ',' + Math.min(0.95, pt.alpha + amp * 0.35).toFixed(3) + ')';
-                ctx.fill();
+                pt.dist = Math.max(18, Math.min(54, pt.dist + pt.vel));
             }
 
-            // Soft core halo + solid crisp spherical core
-            var grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, coreRadius * 1.45);
-            grad.addColorStop(0, 'rgba(' + colorRgb + ', 0.95)');
-            grad.addColorStop(0.65, 'rgba(' + colorRgb + ', 0.35)');
-            grad.addColorStop(1, 'rgba(' + colorRgb + ', 0)');
-            ctx.beginPath();
-            ctx.arc(cx, cy, coreRadius * 1.45, 0, Math.PI * 2);
-            ctx.fillStyle = grad;
-            ctx.fill();
-
-            ctx.beginPath();
-            ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
-            ctx.fillStyle = 'rgb(' + colorRgb + ')';
-            ctx.fill();
+            if (showPanelOrb) {
+                drawGravityOrb(document.getElementById('rxAiOrbCanvas'), 240, 112, 54, 15, amp, mode, phase);
+            }
+            if (showBubbleOrb) {
+                drawGravityOrb(document.getElementById('rxAiBubbleOrbCanvas'), 58, 58, 25, 7.5, amp, mode, phase);
+            }
 
             state.orbRafId = requestAnimationFrame(tick);
         }
@@ -664,7 +679,7 @@
         bubbleWrap.className = 'rx-ai-bubble-wrap';
         bubbleWrap.innerHTML =
             '<div class="rx-ai-bubble-status hidden" id="rxAiBubbleStatus"></div>' +
-            '<button type="button" class="rx-ai-bubble-btn" id="rxAiBubbleBtn" aria-label="Open AI Session">' + ICONS.spark + '</button>';
+            '<button type="button" class="rx-ai-bubble-btn" id="rxAiBubbleBtn" aria-label="Open AI Session"><canvas id="rxAiBubbleOrbCanvas"></canvas></button>';
         document.body.appendChild(bubbleWrap);
         mountBubbleIntoDock();
 

@@ -447,20 +447,29 @@
 }
 .rx-ai-bubble-status.hidden { display: none; }
 .rx-ai-bubble-btn {
-    width: 52px;
-    height: 52px;
-    border-radius: 16px;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    background: #0f172a;
-    color: #ffffff;
+    width: 58px;
+    height: 58px;
+    padding: 0;
+    border-radius: 50%;
+    border: 1.5px solid #cbd5e1;
+    background: #ffffff;
+    color: #0f172a;
     display: grid;
     place-items: center;
     cursor: pointer;
-    box-shadow: 0 14px 32px rgba(15, 23, 42, 0.28);
-    transition: transform 0.18s ease;
+    overflow: hidden;
+    box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
+    transition: transform 0.18s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
+.rx-ai-bubble-btn:hover { transform: scale(1.05); border-color: #94a3b8; }
 .rx-ai-bubble-btn:active { transform: scale(0.94); }
-.rx-ai-bubble-btn.speaking { box-shadow: 0 0 0 5px rgba(22, 163, 74, 0.22), 0 14px 32px rgba(15, 23, 42, 0.28); }
+.rx-ai-bubble-btn.speaking { border-color: #10b981; box-shadow: 0 0 0 5px rgba(16, 185, 129, 0.18), 0 14px 32px rgba(15, 23, 42, 0.18); }
+#rxAiBubbleOrbCanvas {
+    width: 58px;
+    height: 58px;
+    display: block;
+    pointer-events: none;
+}
 
 /* Live Storefront Spotlight Highlight driven by AI highlight_products command */
 .rx-ai-spotlight {
