@@ -1,7 +1,7 @@
 import {
   BarChart3, Boxes, Code2, FileSpreadsheet, FolderTree, Gauge, Gift, IdCard, Image, LayoutGrid,
   MessageSquareHeart, Package, Palette, Radar, Settings, ShieldAlert, ShieldCheck,
-  ShoppingBag, Store, Tags, Truck, UserCheck, Users, type LucideIcon,
+  ShoppingBag, Store, Tags, Truck, UserCheck, Users, Video, type LucideIcon,
 } from "lucide-react";
 
 export interface NavItem {
@@ -34,6 +34,7 @@ export const NAV: NavGroup[] = [
     { path: "/sections", en: "Home sections", bn: "হোম সেকশন", icon: LayoutGrid, desc: "Product rows on your homepage", module: "sections", feature: "hsec" },
     { path: "/promos", en: "Promo codes", bn: "প্রোমো কোড", icon: Tags, desc: "Coupons and repeat-customer rewards", module: "promos", feature: "prm" },
     { path: "/reviews", en: "Reviews", bn: "রিভিউ", icon: MessageSquareHeart, desc: "Approve what customers say", badge: "reviews", module: "reviews", feature: "rev" },
+    { path: "/video-reviews", en: "Video Reviews", bn: "ভিডিও রিভিউ", icon: Video, desc: "Customer review videos with SEO", module: "reviews", feature: "rev" },
     { path: "/tracking", en: "Tracking", bn: "ট্র্যাকিং", icon: Radar, desc: "Meta Pixel, GA4, GTM, Clarity", module: "settings", feature: "pxl" },
   ] },
   { en: "Store setup", bn: "স্টোর সেটআপ", items: [

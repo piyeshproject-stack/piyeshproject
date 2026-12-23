@@ -15,10 +15,18 @@
     <script src="/assets/js/config.js?v=1794570029121"></script>
     <script src="/assets/js/brand-context.js"></script>
     <script src="/assets/js/i18n.js?v=1797283500000"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="/assets/js/supabase-init.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/appwrite@16"></script>
-    <script src="/assets/js/appwrite-init.js"></script>
+    <script>
+        (function() {
+            var prov = (typeof CONFIG !== 'undefined' && CONFIG.DB_PROVIDER) ? CONFIG.DB_PROVIDER : '';
+            if (prov === 'supabase') {
+                document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"><\/script>');
+                document.write('<script src="/assets/js/supabase-init.js"><\/script>');
+            } else if (prov === 'appwrite') {
+                document.write('<script src="https://cdn.jsdelivr.net/npm/appwrite@16"><\/script>');
+                document.write('<script src="/assets/js/appwrite-init.js"><\/script>');
+            }
+        })();
+    </script>
     <style>
         body { background: linear-gradient(135deg, #f0f4ff, #e8ecf5); min-height: 100vh; }
         .track-wrap { max-width: 560px; margin: 0 auto; padding: 20px; }
@@ -360,7 +368,7 @@ function resetTrack() {
     <script src="/assets/js/offline-handler.js"></script>
     <!-- Shared Custom Right Click / Long-Press Menu -->
     <script src="/assets/js/context-menu.js"></script>
-    <script src="/assets/js/whatsapp-float.js"></script>
+    <script src="/assets/js/whatsapp-float.js?v=20261224"></script>
 </body>
 </html>
 

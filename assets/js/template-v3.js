@@ -13,10 +13,13 @@
         searchQuery: '',
         visibleLimit: 12,
         flashInterval: null,
+        couponTickerInterval: null,
+        couponTickerIdx: 0,
         boundLangListener: false
     };
     var preservedFooterEl = null;
     var preservedFooterHtml = '';
+    var currentVideosList = Array.isArray(window.__v3CustomerVideos) ? window.__v3CustomerVideos : [];
 
     // Detach #mainFooter before replacing wrap.innerHTML so re-renders and language switches never destroy it.
     function rescueFooterBeforeRender(wrap) {
@@ -68,7 +71,8 @@
         play: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>',
         pkg: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"></path><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"></path></svg>',
         folder: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>',
-        cartPlus: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"></circle><circle cx="20" cy="21" r="1"></circle><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path></svg>'
+        cartPlus: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"></circle><circle cx="20" cy="21" r="1"></circle><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path></svg>',
+        video: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="15" height="14" rx="2"></rect><polygon points="22 7 17 12 22 17 22 7"></polygon></svg>'
     };
 
     function esc(str) {
@@ -85,7 +89,7 @@
         var lnk = document.createElement('link');
         lnk.id = 'v3ExactCss';
         lnk.rel = 'stylesheet';
-        lnk.href = '/assets/css/template-v3.css?v=20261208';
+        lnk.href = '/assets/css/template-v3.css?v=20261224';
         document.head.appendChild(lnk);
     }
 
@@ -496,17 +500,27 @@
             ? window.RX_I18N.renderToggleButtonHtml('')
             : '';
 
-        // Full-Width Animated Offer Strip
+        // Full-Width Animated Offer Strip (compact vertical-sliding coupon ticker + permanent Customer Videos tile)
         var promos = (promosAllowed && Array.isArray(state.publicPromos)) ? state.publicPromos.filter(function(p) { return p && p.code; }) : [];
-        var firstPromo = promos[0] || null;
-        var pCode = firstPromo ? String(firstPromo.code).toUpperCase() : '';
-        var pInfo = (firstPromo && typeof window.formatVaultPromo === 'function') ? window.formatVaultPromo(firstPromo) : null;
+        var promoCodes = promos.map(function(p) { return String(p.code).toUpperCase(); });
+        state.activePromoCodes = promoCodes;
 
         var offerStripHtml = '<div class="v3-oc-bar">';
-        if (firstPromo) {
-            offerStripHtml += '<button type="button" class="v3-oc-pill-coin" onclick="window.__v3QuickCopyPromo(\'' + esc(pCode) + '\', this)">' +
+        if (promos.length > 0) {
+            var tickerItemsHtml = promos.map(function(p) {
+                var code = String(p.code).toUpperCase();
+                var pInfo = (typeof window.formatVaultPromo === 'function') ? window.formatVaultPromo(p) : null;
+                var headText = pInfo && pInfo.headline ? (' · ' + pInfo.headline) : '';
+                return '<span class="v3-oc-ticker-item">' +
+                    '<b>' + esc(code + headText) + '</b>' +
+                    '<small>' + esc(tr('copy_code', 'Copy Code')) + (promos.length > 1 ? ' (' + promos.length + ')' : '') + ' ›</small>' +
+                '</span>';
+            }).join('');
+            offerStripHtml += '<button type="button" class="v3-oc-pill-coin" onclick="window.__v3CopyActiveTickerPromo(this)">' +
                 '<span class="v3-oc-pill-ic">' + IC.ticket + '</span>' +
-                '<span class="v3-oc-pill-tx"><b>' + esc(pCode) + ' · ' + esc(pInfo ? pInfo.headline : '') + '</b><small>' + esc(tr('copy_code', 'Copy Code')) + ' ›</small></span>' +
+                '<span class="v3-oc-ticker-viewport"><span class="v3-oc-pill-tx v3-oc-ticker-track" id="v3CouponTickerTrack">' +
+                    tickerItemsHtml +
+                '</span></span>' +
             '</button>';
         } else {
             offerStripHtml += '<a class="v3-oc-pill-coin" href="/shop" style="text-decoration:none;">' +
@@ -515,6 +529,7 @@
             '</a>';
         }
         var tiles = [
+            { scrollVideos: true, icon: IC.video, label: tr('customer_videos', 'Customer Videos'), cls: 'v3-oc-tile-video' },
             { tab: 'flash', icon: IC.flame, label: tr('flash_deals', 'Flash Deals'), live: flashEnabled },
             { tab: 'best-price', icon: IC.tag, label: tr('best_price', 'Best Price') },
             { tab: 'new', icon: IC.sparkles, label: tr('new_arrivals', 'New Arrivals') },
@@ -523,13 +538,18 @@
             { href: trackAllowed ? '/track' : '/shop', icon: IC.pkg, label: trackAllowed ? tr('track_order', 'Track Order') : tr('shop', 'Shop') }
         ];
         tiles.forEach(function(tl) {
-            if (tl.tab) {
-                offerStripHtml += '<button type="button" class="v3-oc-tile" onclick="window.__v3SelectTab(\'' + tl.tab + '\', true)">' +
+            var extraCls = tl.cls ? (' ' + tl.cls) : '';
+            if (tl.scrollVideos) {
+                offerStripHtml += '<button type="button" class="v3-oc-tile' + extraCls + '" onclick="window.__v3ScrollToVideos()">' +
+                    '<span class="v3-oc-tile-ic">' + tl.icon + '</span>' +
+                    '<small>' + esc(tl.label) + '</small></button>';
+            } else if (tl.tab) {
+                offerStripHtml += '<button type="button" class="v3-oc-tile' + extraCls + '" onclick="window.__v3SelectTab(\'' + tl.tab + '\', true)">' +
                     '<span class="v3-oc-tile-ic">' + tl.icon + '</span>' +
                     (tl.live ? '<span class="v3-oc-live">' + esc(tr('live_badge', 'LIVE')) + '</span>' : '') +
                     '<small>' + esc(tl.label) + '</small></button>';
             } else {
-                offerStripHtml += '<a class="v3-oc-tile" href="' + esc(tl.href) + '">' +
+                offerStripHtml += '<a class="v3-oc-tile' + extraCls + '" href="' + esc(tl.href) + '">' +
                     '<span class="v3-oc-tile-ic">' + tl.icon + '</span>' +
                     '<small>' + esc(tl.label) + '</small></a>';
             }
@@ -702,6 +722,7 @@
                 '</div>' +
 
                 '<section><div class="v3-grid" id="v3ProductsGrid"></div></section>' +
+                '<section class="v3-videos-sec" id="v3CustomerVideos"></section>' +
             '</div>' +
 
             buildMobileNavHtml(flashEnabled, trackAllowed, isLoggedIn, authHref);
@@ -744,6 +765,24 @@
             };
             tickMega();
             state.flashInterval = setInterval(tickMega, 1000);
+        }
+
+        if (state.couponTickerInterval) {
+            clearInterval(state.couponTickerInterval);
+            state.couponTickerInterval = null;
+        }
+        state.couponTickerIdx = 0;
+        if (promos.length > 1) {
+            state.couponTickerInterval = setInterval(function() {
+                var track = document.getElementById('v3CouponTickerTrack');
+                if (!track) return;
+                state.couponTickerIdx = (state.couponTickerIdx + 1) % promos.length;
+                track.style.transform = 'translateY(-' + (state.couponTickerIdx * 34) + 'px)';
+            }, 3200);
+        }
+
+        if (typeof window.__v3RenderCustomerVideos === 'function') {
+            window.__v3RenderCustomerVideos(window.__v3CustomerVideos || currentVideosList || []);
         }
 
         attachFooterAfterRender(wrap);
@@ -881,6 +920,151 @@
         }
     };
 
+    window.__v3CopyActiveTickerPromo = function(btnEl) {
+        var codes = Array.isArray(state.activePromoCodes) ? state.activePromoCodes : [];
+        if (!codes.length) return;
+        var idx = Number(state.couponTickerIdx || 0) % codes.length;
+        window.__v3QuickCopyPromo(codes[idx], btnEl);
+    };
+
+    window.__v3ScrollToVideos = function() {
+        var el = document.getElementById('v3CustomerVideos');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+
+    function parseVideoMeta(rawUrl) {
+        var u = String(rawUrl || '').trim();
+        var yt = u.match(/(?:youtube\.com\/(?:watch\?.*?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i);
+        if (yt) {
+            return {
+                kind: 'iframe',
+                thumb: 'https://i.ytimg.com/vi/' + yt[1] + '/hqdefault.jpg',
+                embedUrl: 'https://www.youtube.com/embed/' + yt[1] + '?autoplay=1&rel=0',
+                contentUrl: u
+            };
+        }
+        var vimeo = u.match(/vimeo\.com\/(?:video\/)?(\d+)/i);
+        if (vimeo) {
+            return {
+                kind: 'iframe',
+                thumb: '',
+                embedUrl: 'https://player.vimeo.com/video/' + vimeo[1] + '?autoplay=1',
+                contentUrl: u
+            };
+        }
+        if (/facebook\.com|fb\.watch/i.test(u)) {
+            return {
+                kind: 'iframe',
+                thumb: '',
+                embedUrl: 'https://www.facebook.com/plugins/video.php?show_text=0&href=' + encodeURIComponent(u),
+                contentUrl: u
+            };
+        }
+        if (/\.(mp4|webm|ogg|mov)(\?|$)/i.test(u)) {
+            return { kind: 'video', thumb: '', embedUrl: u, contentUrl: u };
+        }
+        return { kind: 'link', thumb: '', embedUrl: u, contentUrl: u };
+    }
+
+    function updateVideosJsonLd(videos) {
+        var existing = document.getElementById('rxVideoReviewsJsonLd');
+        if (!Array.isArray(videos) || videos.length === 0) {
+            if (existing) existing.remove();
+            return;
+        }
+        var storeName = (typeof CONFIG !== 'undefined' && CONFIG.STORE_NAME) ? CONFIG.STORE_NAME : 'Store';
+        var itemList = videos.map(function(v, idx) {
+            var meta = parseVideoMeta(v.video_url || v.videoUrl);
+            var obj = {
+                '@type': 'VideoObject',
+                name: String(v.title || (storeName + ' Customer Review')),
+                description: String(v.title || '') + ' — ' + storeName,
+                uploadDate: String(v.created_at || v.createdAt || new Date().toISOString())
+            };
+            if (meta.thumb) obj.thumbnailUrl = [meta.thumb];
+            if (meta.kind === 'iframe' && meta.embedUrl) obj.embedUrl = meta.embedUrl;
+            if (meta.contentUrl) obj.contentUrl = meta.contentUrl;
+            return { '@type': 'ListItem', position: idx + 1, item: obj };
+        });
+        var payload = {
+            '@context': 'https://schema.org',
+            '@type': 'ItemList',
+            name: storeName + ' Customer Video Reviews',
+            itemListElement: itemList
+        };
+        if (!existing) {
+            existing = document.createElement('script');
+            existing.id = 'rxVideoReviewsJsonLd';
+            existing.type = 'application/ld+json';
+            document.head.appendChild(existing);
+        }
+        existing.textContent = JSON.stringify(payload);
+    }
+
+    window.__v3RenderCustomerVideos = function(videos) {
+        var list = Array.isArray(videos) ? videos : [];
+        currentVideosList = list;
+        window.__v3CustomerVideos = list;
+        updateVideosJsonLd(list);
+
+        var sec = document.getElementById('v3CustomerVideos');
+        if (!sec) return;
+        var headHtml = '<div class="v3-sec-head"><h3>' + IC.video + '<span>' + esc(tr('customer_videos', 'Customer Videos')) + '</span></h3></div>';
+        if (list.length === 0) {
+            sec.innerHTML = headHtml +
+                '<div class="v3-videos-empty">' +
+                    '<span class="v3-videos-empty-ic">' + IC.video + '</span>' +
+                    '<span>' + esc(tr('no_videos_yet', 'Currently no video published yet')) + '</span>' +
+                '</div>';
+            return;
+        }
+        var cardsHtml = list.map(function(v, idx) {
+            var meta = parseVideoMeta(v.video_url || v.videoUrl);
+            var title = String(v.title || tr('watch_video', 'Watch Video'));
+            var thumbHtml = meta.thumb
+                ? '<img src="' + esc(meta.thumb) + '" alt="' + esc(title) + '" loading="lazy">'
+                : '<div class="v3-video-fallback-bg">' + IC.video + '</div>';
+            return '<button type="button" class="v3-video-card" onclick="window.__v3OpenVideoModal(' + idx + ')">' +
+                '<div class="v3-video-thumb">' + thumbHtml + '<span class="v3-video-play">' + IC.play + '</span></div>' +
+                '<div class="v3-video-title">' + esc(title) + '</div>' +
+            '</button>';
+        }).join('');
+        sec.innerHTML = headHtml + '<div class="v3-videos-grid">' + cardsHtml + '</div>';
+    };
+
+    window.__v3OpenVideoModal = function(idx) {
+        var v = currentVideosList[idx];
+        if (!v) return;
+        var meta = parseVideoMeta(v.video_url || v.videoUrl);
+        if (meta.kind === 'link') {
+            window.open(meta.contentUrl, '_blank', 'noopener,noreferrer');
+            return;
+        }
+        window.__v3CloseVideoModal();
+        var title = String(v.title || tr('customer_videos', 'Customer Videos'));
+        var mediaHtml = meta.kind === 'video'
+            ? '<video src="' + esc(meta.embedUrl) + '" controls autoplay playsinline></video>'
+            : '<iframe src="' + esc(meta.embedUrl) + '" title="' + esc(title) + '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>';
+        var modal = document.createElement('div');
+        modal.id = 'v3VideoModal';
+        modal.className = 'v3-video-modal';
+        modal.innerHTML =
+            '<div class="v3-video-modal-box" onclick="event.stopPropagation()">' +
+                '<div class="v3-video-modal-head">' +
+                    '<span class="v3-video-modal-title">' + esc(title) + '</span>' +
+                    '<button type="button" class="v3-video-modal-close" aria-label="Close" onclick="window.__v3CloseVideoModal()">&times;</button>' +
+                '</div>' +
+                '<div class="v3-video-frame-wrap">' + mediaHtml + '</div>' +
+            '</div>';
+        modal.addEventListener('click', window.__v3CloseVideoModal);
+        document.body.appendChild(modal);
+    };
+
+    window.__v3CloseVideoModal = function() {
+        var m = document.getElementById('v3VideoModal');
+        if (m) m.remove();
+    };
+
     window.refreshV3Products = function() {
         if (!document.getElementById('v3-theme-wrapper')) return;
         renderV3Shell();
@@ -940,6 +1124,24 @@
             buildMobileNavHtml(flashEnabled, trackAllowed, isLoggedIn, authHref);
 
         syncV3CartBadge();
+        if (state.couponTickerInterval) {
+            clearInterval(state.couponTickerInterval);
+            state.couponTickerInterval = null;
+        }
+        state.couponTickerIdx = 0;
+        if (promos.length > 1) {
+            state.couponTickerInterval = setInterval(function() {
+                var track = document.getElementById('v3CouponTickerTrack');
+                if (!track) return;
+                state.couponTickerIdx = (state.couponTickerIdx + 1) % promos.length;
+                track.style.transform = 'translateY(-' + (state.couponTickerIdx * 34) + 'px)';
+            }, 3200);
+        }
+
+        if (typeof window.__v3RenderCustomerVideos === 'function') {
+            window.__v3RenderCustomerVideos(window.__v3CustomerVideos || currentVideosList || []);
+        }
+
         attachFooterAfterRender(wrap);
         if (window.RX_SEARCH_TICKER && typeof window.RX_SEARCH_TICKER.attach === 'function') {
             var v3SiBoot = document.getElementById('v3SearchInput');

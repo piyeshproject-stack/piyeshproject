@@ -17,10 +17,18 @@
     <script src="/assets/js/brand-context.js"></script>
     <script src="/assets/js/i18n.js?v=1796704203501"></script>
     <script src="/assets/js/seo-helper.js" defer></script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="/assets/js/supabase-init.js" defer></script>
-    <script src="https://cdn.jsdelivr.net/npm/appwrite@16" defer></script>
-    <script src="/assets/js/appwrite-init.js" defer></script>
+    <script>
+        (function() {
+            var prov = (typeof CONFIG !== 'undefined' && CONFIG.DB_PROVIDER) ? CONFIG.DB_PROVIDER : '';
+            if (prov === 'supabase') {
+                document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer><\/script>');
+                document.write('<script src="/assets/js/supabase-init.js" defer><\/script>');
+            } else if (prov === 'appwrite') {
+                document.write('<script src="https://cdn.jsdelivr.net/npm/appwrite@16" defer><\/script>');
+                document.write('<script src="/assets/js/appwrite-init.js" defer><\/script>');
+            }
+        })();
+    </script>
     <link rel="stylesheet" href="/assets/css/ai-components.css?v=3.9.2" media="print" onload="this.media='all'">
     <script src="/assets/js/ai-config.js?v=3.9.2" defer></script>
     <script src="/assets/js/ai-product-chat.js?v=3.9.2" defer></script>
@@ -1355,7 +1363,7 @@ function resetFilters() {
 </nav>
 
 <script src="/assets/js/tracking.js"></script>
-<script src="/assets/js/whatsapp-float.js"></script>
+<script src="/assets/js/whatsapp-float.js?v=20261224"></script>
 <script src="/assets/js/quick-variant-modal.js"></script>
 <script src="/assets/js/search-ticker.js" defer></script>
 <script>

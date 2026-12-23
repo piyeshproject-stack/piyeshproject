@@ -74,11 +74,16 @@ function initV2Theme(banners, cats, homeSects) {
         document.body.appendChild(v2Wrap);
     }
     
+    // Detach existing footer before renderFullV2Page overwrites v2Wrap.innerHTML
+    if (footer && footer.parentNode === v2Wrap) {
+        v2Wrap.removeChild(footer);
+    }
+
     renderFullV2Page(v2Wrap, banners, cats, homeSects);
 
     // Show the real site footer at the bottom of the V2 page
     if (footer) {
-        footer.style.display = '';
+        footer.style.display = 'block';
         footer.style.marginTop = '0';
         v2Wrap.appendChild(footer);
     }
@@ -162,7 +167,7 @@ function renderFullV2Page(container, paramBanners, cats, homeSects) {
         return `
         <a href="/product?id=${p.id}" class="product-card-hover group shadow-md hover:shadow-lg rounded-lg transition-all duration-300 relative block bg-white overflow-hidden flex flex-col h-full border border-gray-100">
             <div class="relative h-[160px] md:h-[250px] w-full overflow-hidden shrink-0 v2-img-box">
-                <img src="${img}" alt="${p.name}" loading="lazy" decoding="async" width="300" height="300" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
+                <img src="${img}"${(typeof window.RX_SLIDES_ATTR === 'function' ? window.RX_SLIDES_ATTR(p) : '')} alt="${p.name}" loading="lazy" decoding="async" width="300" height="300" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
                 
                 <!-- Top Right Favorite -->
                 <button aria-label="Add to Wishlist" class="absolute top-2 right-2 w-7 h-7 md:w-8 md:h-8 rounded-full bg-white/90 backdrop-blur shadow flex items-center justify-center hover:bg-white transition ${favColor} z-10" onclick="toggleFavorite(event, '${p.id}', '${p.name.replace(/'/g, "\\'")}', '${p.sale_price || p.price}', '${img}')">

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, ArrowRight, CheckCircle2, Clock, DollarSign, MessageSquareHeart, Package, Plus, ShoppingBag, Sparkles, Tag, Timer, TrendingUp, Wallet, Zap } from "lucide-react";
+import { AlertTriangle, ArrowRight, Calculator, CheckCircle2, Clock, DollarSign, MessageSquareHeart, Package, Plus, ShoppingBag, Sparkles, Tag, Timer, TrendingUp, Wallet, Zap } from "lucide-react";
 import { useStore } from "../store";
 import { go } from "../router";
 import { Badge, Button, Card, CardHead, Chips, Empty, PayBadge, Stat, StatusBadge, Th, Td, STATUS_HEX, Thumb } from "../components/ui";
@@ -10,11 +10,54 @@ import { cn } from "../utils/cn";
 import type { Status } from "../types";
 
 const DAY = 86400000;
+const PROFIT_CFG_KEY = "rx_profit_config";
+
+interface ProfitConfig {
+  packagingPerOrder: number;
+  extraCostPerUnit: number;
+  marketingSpend: number;
+  returnLossPerCancel: number;
+  deliveredOnly: boolean;
+  includeProductCost: boolean;
+  includePackaging: boolean;
+  includeMarketing: boolean;
+  includeReturnLoss: boolean;
+  includePromoDiscount: boolean;
+}
+
+const DEFAULT_PROFIT_CFG: ProfitConfig = {
+  packagingPerOrder: 20,
+  extraCostPerUnit: 0,
+  marketingSpend: 0,
+  returnLossPerCancel: 100,
+  deliveredOnly: false,
+  includeProductCost: true,
+  includePackaging: true,
+  includeMarketing: true,
+  includeReturnLoss: false,
+  includePromoDiscount: true,
+};
+
 export function Dashboard() {
   const { orders, products, reviews, promos, customers, settings, authUser, hasPerm, t, toast, log } = useStore();
   const [range, setRange] = useState<"7" | "14" | "30">("7");
   const [report, setReport] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [profitCfg, setProfitCfg] = useState<ProfitConfig>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(PROFIT_CFG_KEY) || "null");
+      return saved && typeof saved === "object" ? { ...DEFAULT_PROFIT_CFG, ...saved } : DEFAULT_PROFIT_CFG;
+    } catch {
+      return DEFAULT_PROFIT_CFG;
+    }
+  });
+  const updateProfitCfg = (patch: Partial<ProfitConfig>) => {
+    setProfitCfg((prev) => {
+      const next = { ...prev, ...patch };
+      try { localStorage.setItem(PROFIT_CFG_KEY, JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
 
   const d = useMemo(() => {
     const all = orders.items;
@@ -52,6 +95,110 @@ export function Dashboard() {
       return { x: dateShort(dt.toISOString()), y: d.valid.filter((o) => localDay(new Date(o.date)) === k).reduce((s, o) => s + o.grand, 0) };
     });
   }, [d.valid, range]);
+
+  // ── Live Profit & Cost Intelligence (selected 7d / 14d / 30d window) ──────
+  const profit = useMemo(() => {
+    const daysMs = Number(range) * DAY;
+    const inRange = orders.items.filter((o) => {
+      const ts = new Date(o.date).getTime();
+      return Number.isFinite(ts) && Date.now() - ts <= daysMs;
+    });
+    const baseOrders = profitCfg.deliveredOnly
+      ? inRange.filter((o) => o.status === "Delivered")
+      : inRange.filter(isValid);
+    const cancelledOrders = inRange.filter((o) => o.status === "Cancelled");
+
+    const findProduct = (item: { productId?: string; sku?: string; name?: string }) =>
+      products.items.find((p) => (item.productId && p.id === item.productId) || (item.sku && p.sku === item.sku)) ||
+      products.items.find((p) => item.name && p.name.toLowerCase() === item.name.toLowerCase());
+
+    let grossSales = 0;
+    let promoDiscountTotal = 0;
+    let productCostTotal = 0;
+    let totalUnits = 0;
+
+    const prodMap = new Map<string, {
+      key: string;
+      name: string;
+      sku: string;
+      units: number;
+      revenue: number;
+      costPerUnit: number;
+      totalCost: number;
+    }>();
+
+    for (const o of baseOrders) {
+      grossSales += o.subtotal || o.items.reduce((s, i) => s + i.price * i.qty, 0);
+      promoDiscountTotal += Number(o.promoDiscount || 0);
+      for (const it of o.items) {
+        const qty = Math.max(1, Number(it.qty || 1));
+        const unitSell = Number(it.price || 0);
+        const prod = findProduct(it);
+        const unitCost = Number(prod?.cost || 0);
+        totalUnits += qty;
+        productCostTotal += unitCost * qty;
+
+        const key = prod?.id || it.productId || it.sku || it.name;
+        const cur = prodMap.get(key) || {
+          key,
+          name: it.name || prod?.name || "Product",
+          sku: prod?.sku || it.sku || "—",
+          units: 0,
+          revenue: 0,
+          costPerUnit: unitCost,
+          totalCost: 0,
+        };
+        cur.units += qty;
+        cur.revenue += unitSell * qty;
+        cur.totalCost += unitCost * qty;
+        prodMap.set(key, cur);
+      }
+    }
+
+    const afterDiscountRev = profitCfg.includePromoDiscount ? Math.max(0, grossSales - promoDiscountTotal) : grossSales;
+    const extraUnitTotal = profitCfg.includePackaging ? totalUnits * Math.max(0, profitCfg.extraCostPerUnit) : 0;
+    const packagingTotal = profitCfg.includePackaging ? baseOrders.length * Math.max(0, profitCfg.packagingPerOrder) : 0;
+    const marketingTotal = profitCfg.includeMarketing ? Math.max(0, profitCfg.marketingSpend) : 0;
+    const returnLossTotal = profitCfg.includeReturnLoss ? cancelledOrders.length * Math.max(0, profitCfg.returnLossPerCancel) : 0;
+    const effectiveProductCost = profitCfg.includeProductCost ? productCostTotal : 0;
+
+    const grossProfit = afterDiscountRev - effectiveProductCost;
+    const totalCosts = effectiveProductCost + packagingTotal + extraUnitTotal + marketingTotal + returnLossTotal;
+    const netProfit = afterDiscountRev - totalCosts;
+    const roundedNetProfit = Math.round(netProfit / 10) * 10;
+    const grossMargin = afterDiscountRev > 0 ? (grossProfit / afterDiscountRev) * 100 : 0;
+    const netMargin = afterDiscountRev > 0 ? (netProfit / afterDiscountRev) * 100 : 0;
+
+    const rows = [...prodMap.values()].map((r) => {
+      const avgSell = r.units > 0 ? r.revenue / r.units : 0;
+      const effUnitCost = (profitCfg.includeProductCost ? r.costPerUnit : 0) + (profitCfg.includePackaging ? Math.max(0, profitCfg.extraCostPerUnit) : 0);
+      const profitPerUnit = avgSell - effUnitCost;
+      const totalNet = profitPerUnit * r.units;
+      const margin = avgSell > 0 ? (profitPerUnit / avgSell) * 100 : 0;
+      return { ...r, avgSell, effUnitCost, profitPerUnit, totalNet, roundedNet: Math.round(totalNet), margin };
+    }).sort((a, b) => b.totalNet - a.totalNet);
+
+    return {
+      orderCount: baseOrders.length,
+      cancelledCount: cancelledOrders.length,
+      totalUnits,
+      grossSales,
+      promoDiscountTotal,
+      afterDiscountRev,
+      effectiveProductCost,
+      packagingTotal,
+      extraUnitTotal,
+      marketingTotal,
+      returnLossTotal,
+      totalCosts,
+      grossProfit,
+      netProfit,
+      roundedNetProfit,
+      grossMargin,
+      netMargin,
+      rows,
+    };
+  }, [orders.items, products.items, range, profitCfg]);
 
   const hour = new Date().getHours();
   const greet = hour < 12 ? t("Good morning", "শুভ সকাল") : hour < 17 ? t("Good afternoon", "শুভ অপরাহ্ন") : t("Good evening", "শুভ সন্ধ্যা");
@@ -101,28 +248,28 @@ export function Dashboard() {
   const total30 = Object.values(d.statusCount).reduce((a, b) => a + b, 0) || 1;
 
   return (
-    <div className="space-y-6">
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-indigo-600 to-violet-700 p-6 text-white shadow-xl shadow-indigo-600/20 sm:p-8">
+    <div className="space-y-4 sm:space-y-6">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-600 via-indigo-600 to-violet-700 p-4 text-white shadow-xl shadow-indigo-600/20 sm:rounded-3xl sm:p-8">
         <div className="absolute -right-10 -top-10 h-56 w-56 rounded-full bg-white/10 blur-2xl" />
         <div className="absolute -bottom-16 -left-10 h-48 w-48 rounded-full bg-violet-400/25 blur-3xl" />
         <div className="absolute right-28 top-10 hidden h-24 w-24 rounded-full border border-white/15 sm:block" />
-        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative flex flex-col gap-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
           <div>
-            <p className="text-sm text-indigo-200">{new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</p>
-            <h1 className="mt-1 text-3xl font-bold tracking-tight">{greet}, {authUser?.email ? authUser.email.split("@")[0] : "Admin"} 👋</h1>
-            <p className="mt-2 max-w-lg text-indigo-100">
+            <p className="text-xs text-indigo-200 sm:text-sm">{new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</p>
+            <h1 className="mt-1 text-xl font-bold tracking-tight sm:text-3xl">{greet}, {authUser?.email ? authUser.email.split("@")[0] : "Admin"} 👋</h1>
+            <p className="mt-1.5 max-w-lg text-xs text-indigo-100 sm:mt-2 sm:text-sm">
               {d.tOrders.length > 0 ? t(`You have ${d.tOrders.length} new orders worth ${money(d.tRev)} today.`, `আজ ${d.tOrders.length}টি অর্ডার এসেছে, মোট ${money(d.tRev)}।`) : t("No orders yet today — a good time to post on Facebook!", "আজ এখনো অর্ডার আসেনি — ফেসবুকে পোস্ট দেওয়ার ভালো সময়!")}
               {actions.length > 0 && " " + t(`${actions.length} things need your attention.`, `${actions.length}টি বিষয়ে আপনার নজর দরকার।`)}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button size="lg" className="border-0 bg-white text-indigo-700 hover:bg-indigo-50" icon={<ShoppingBag size={16} />} onClick={() => go("/orders?status=Pending")}>{t("Process orders", "অর্ডার প্রসেস করুন")}</Button>
-            <Button size="lg" className="border border-white/30 bg-white/10 text-white hover:bg-white/20" icon={<Plus size={16} />} onClick={() => go("/products?new=1")}>{t("Add product", "প্রোডাক্ট যোগ করুন")}</Button>
+            <Button size="md" className="border-0 bg-white text-indigo-700 hover:bg-indigo-50 sm:h-11 sm:px-5" icon={<ShoppingBag size={16} />} onClick={() => go("/orders?status=Pending")}>{t("Process orders", "অর্ডার প্রসেস করুন")}</Button>
+            <Button size="md" className="border border-white/30 bg-white/10 text-white hover:bg-white/20 sm:h-11 sm:px-5" icon={<Plus size={16} />} onClick={() => go("/products?new=1")}>{t("Add product", "প্রোডাক্ট যোগ করুন")}</Button>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-4 lg:gap-4">
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-4">
         <Stat label={t("Today's orders", "আজকের অর্ডার")} value={d.tOrders.length} delta={delta(d.tOrders.length, d.yOrders.length)} sub="vs yesterday" icon={<ShoppingBag size={20} />} />
         <Stat label={t("Today's revenue", "আজকের বিক্রি")} value={money(d.tRev)} delta={delta(d.tRev, d.yRev)} sub="vs yesterday" icon={<DollarSign size={20} />} tone="green" />
         <Stat label={t("Pending orders", "পেন্ডিং অর্ডার")} value={d.pending.length} sub={d.stale.length ? `${d.stale.length} waiting 24h+` : "all fresh"} icon={<Timer size={20} />} tone="amber" goodUp={false} />
@@ -161,6 +308,109 @@ export function Dashboard() {
         )}
       </div>
 
+      {/* Profit & Cost Intelligence Section */}
+      <Card>
+        <CardHead
+          title={<span className="flex items-center gap-2"><Calculator size={18} className="text-emerald-600" /> {t("Profit & Cost Intelligence", "প্রফিট, কস্ট ও নেট লাভের হিসাব")}</span>}
+          sub={`${profit.orderCount} ${profitCfg.deliveredOnly ? "delivered" : "valid"} orders · ${profit.totalUnits} units sold · Last ${range} days`}
+          right={<Chips options={[{ id: "7", label: "7D" }, { id: "14", label: "14D" }, { id: "30", label: "30D" }]} value={range} onChange={setRange} />}
+        />
+        <div className="space-y-4 px-5 pb-5">
+          {/* Interactive Cost Inputs & Include/Exclude Toggles */}
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-3">
+            <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+              <label className="block text-[11px]">
+                <span className="font-semibold text-slate-600">Packaging / Order (৳)</span>
+                <input type="number" min={0} value={profitCfg.packagingPerOrder} onChange={(e) => updateProfitCfg({ packagingPerOrder: Math.max(0, Number(e.target.value) || 0) })} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs font-bold" />
+              </label>
+              <label className="block text-[11px]">
+                <span className="font-semibold text-slate-600">Extra Cost / Unit (৳)</span>
+                <input type="number" min={0} value={profitCfg.extraCostPerUnit} onChange={(e) => updateProfitCfg({ extraCostPerUnit: Math.max(0, Number(e.target.value) || 0) })} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs font-bold" />
+              </label>
+              <label className="block text-[11px]">
+                <span className="font-semibold text-slate-600">Marketing / Ads ({range}d ৳)</span>
+                <input type="number" min={0} value={profitCfg.marketingSpend} onChange={(e) => updateProfitCfg({ marketingSpend: Math.max(0, Number(e.target.value) || 0) })} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs font-bold" />
+              </label>
+              <label className="block text-[11px]">
+                <span className="font-semibold text-slate-600">Return Loss / Cancel (৳)</span>
+                <input type="number" min={0} value={profitCfg.returnLossPerCancel} onChange={(e) => updateProfitCfg({ returnLossPerCancel: Math.max(0, Number(e.target.value) || 0) })} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs font-bold" />
+              </label>
+            </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-2 pt-1 text-xs text-slate-700">
+              {([
+                ["deliveredOnly", "Delivered Only (শুধু ডেলিভার্ড)"],
+                ["includeProductCost", "Include Product Cost"],
+                ["includePromoDiscount", "Deduct Discounts"],
+                ["includePackaging", "Include Packaging/Unit Cost"],
+                ["includeMarketing", "Include Marketing/Ads"],
+                ["includeReturnLoss", `Include Return Loss (${profit.cancelledCount})`],
+              ] as [keyof ProfitConfig, string][]).map(([key, label]) => (
+                <label key={key} className="inline-flex cursor-pointer items-center gap-1.5 font-medium">
+                  <input type="checkbox" checked={Boolean(profitCfg[key])} onChange={(e) => updateProfitCfg({ [key]: e.target.checked })} className="h-3.5 w-3.5 rounded accent-emerald-600" />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          {/* 4 Profit KPIs */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">After-Sale Revenue</div>
+              <div className="mt-1 text-xl font-extrabold tabular-nums text-slate-900">{money(profit.afterDiscountRev)}</div>
+              <div className="mt-0.5 text-[11px] text-slate-400">Gross: {money(profit.grossSales)}{profitCfg.includePromoDiscount && profit.promoDiscountTotal > 0 ? ` · Disc −${money(profit.promoDiscountTotal)}` : ""}</div>
+            </div>
+            <div className="rounded-2xl border border-rose-200 bg-rose-50/50 p-4 shadow-sm">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-rose-700">Total Costs</div>
+              <div className="mt-1 text-xl font-extrabold tabular-nums text-rose-700">{money(profit.totalCosts)}</div>
+              <div className="mt-0.5 text-[11px] text-rose-600/80">Prod {money(profit.effectiveProductCost)} · Extra {money(profit.packagingTotal + profit.extraUnitTotal + profit.marketingTotal + profit.returnLossTotal)}</div>
+            </div>
+            <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 shadow-sm">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-indigo-700">After-Cost Profit (Gross)</div>
+              <div className={cn("mt-1 text-xl font-extrabold tabular-nums", profit.grossProfit < 0 ? "text-rose-600" : "text-indigo-700")}>{money(profit.grossProfit)}</div>
+              <div className="mt-0.5 text-[11px] text-indigo-600/80">Margin: {pct(profit.grossMargin, 1)}</div>
+            </div>
+            <div className={cn("rounded-2xl border p-4 shadow-sm", profit.netProfit < 0 ? "border-rose-300 bg-rose-50" : "border-emerald-300 bg-emerald-50/70")}>
+              <div className={cn("text-[11px] font-semibold uppercase tracking-wide", profit.netProfit < 0 ? "text-rose-800" : "text-emerald-800")}>Net Profit (Rounded)</div>
+              <div className={cn("mt-1 text-xl font-extrabold tabular-nums", profit.netProfit < 0 ? "text-rose-700" : "text-emerald-700")}>{money(profit.roundedNetProfit)}</div>
+              <div className={cn("mt-0.5 text-[11px]", profit.netProfit < 0 ? "text-rose-700/80" : "text-emerald-700/80")}>Exact: {money(Math.round(profit.netProfit))} · Margin {pct(profit.netMargin, 1)}</div>
+            </div>
+          </div>
+
+          {/* Per-Product Profit Breakdown Table */}
+          {profit.rows.length > 0 && (
+            <div className="overflow-x-auto rounded-2xl border border-slate-200">
+              <table className="w-full min-w-[660px] text-sm">
+                <thead>
+                  <tr>
+                    <Th>Product</Th>
+                    <Th className="text-center">Units</Th>
+                    <Th className="text-right">Avg Sell</Th>
+                    <Th className="text-right">Cost / Unit</Th>
+                    <Th className="text-right">Profit / Unit</Th>
+                    <Th className="text-right">Total Profit (Round)</Th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {profit.rows.slice(0, 15).map((r) => (
+                    <tr key={r.key} className="hover:bg-slate-50/70">
+                      <Td><div className="font-semibold text-slate-900">{r.name}</div><div className="font-mono text-[11px] text-slate-400">{r.sku}</div></Td>
+                      <Td className="text-center font-mono font-bold">{r.units}</Td>
+                      <Td className="text-right font-mono">{money(Math.round(r.avgSell))}</Td>
+                      <Td className="text-right font-mono text-slate-600">{money(Math.round(r.effUnitCost))}</Td>
+                      <Td className={cn("text-right font-mono font-bold", r.profitPerUnit < 0 ? "text-rose-600" : "text-emerald-600")}>{money(Math.round(r.profitPerUnit))}</Td>
+                      <Td className={cn("text-right font-mono font-extrabold", r.totalNet < 0 ? "text-rose-600" : "text-emerald-700")}>
+                        {money(r.roundedNet)} <span className="ml-1 text-[10px] font-semibold text-slate-400">({pct(r.margin, 0)})</span>
+                      </Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </Card>
+
       <div className="grid gap-6 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <CardHead title={t("Revenue", "বিক্রির গ্রাফ")} sub={`${money(series.reduce((s, p) => s + p.y, 0))} in the last ${range} days`} right={<Chips options={[{ id: "7", label: "7D" }, { id: "14", label: "14D" }, { id: "30", label: "30D" }]} value={range} onChange={setRange} />} />
@@ -196,25 +446,58 @@ export function Dashboard() {
             ))}
           </div>
         </Card>
-        <Card className="xl:col-span-2">
+        <Card className="min-w-0 xl:col-span-2">
           <CardHead title={t("Recent orders", "সাম্প্রতিক অর্ডার")} right={<Button size="sm" variant="ghost" onClick={() => go("/orders")}>View all <ArrowRight size={14} /></Button>} />
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px]">
-              <thead><tr><Th>Order</Th><Th>Customer</Th><Th>Total</Th><Th>Payment</Th><Th>Status</Th><Th className="text-right">Action</Th></tr></thead>
-              <tbody className="divide-y divide-slate-100">
+          {recent.length === 0 ? (
+            <div className="px-5 pb-5"><Empty title="No orders yet" /></div>
+          ) : (
+            <>
+              <div className="divide-y divide-slate-100 sm:hidden">
                 {recent.map((o) => (
-                  <tr key={o.id} className="cursor-pointer hover:bg-slate-50/70" onClick={() => go(`/orders?id=${o.id}`)}>
-                    <Td><div className="font-semibold text-slate-900">{o.id}</div><div className="text-xs text-slate-400">{ago(o.date)}</div></Td>
-                    <Td><div className="font-medium">{o.customerName}</div><div className="text-xs text-slate-400">{o.district}</div></Td>
-                    <Td className="font-semibold">{money(o.grand)}</Td>
-                    <Td><PayBadge s={o.payStatus} /></Td>
-                    <Td><StatusBadge s={o.status} /></Td>
-                    <Td className="text-right">{o.status === "Pending" && !o.failed ? <Button size="sm" variant="soft" icon={<CheckCircle2 size={14} />} onClick={(e) => { e.stopPropagation(); confirm(o.id); }}>Confirm</Button> : <span className="text-xs text-slate-300">—</span>}</Td>
-                  </tr>
+                  <div
+                    key={o.id}
+                    onClick={() => go(`/orders?id=${o.id}`)}
+                    className="flex cursor-pointer items-center justify-between gap-3 px-4 py-3 active:bg-slate-50"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm font-bold text-slate-900">{o.id}</span>
+                        <StatusBadge s={o.status} />
+                      </div>
+                      <div className="mt-1 truncate text-xs font-medium text-slate-700">{o.customerName} · {o.district}</div>
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                        <span>{ago(o.date)}</span>
+                        <PayBadge s={o.payStatus} />
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1.5">
+                      <span className="text-sm font-bold tabular-nums text-slate-900">{money(o.grand)}</span>
+                      {o.status === "Pending" && !o.failed && (
+                        <Button size="sm" variant="soft" icon={<CheckCircle2 size={13} />} onClick={(e) => { e.stopPropagation(); confirm(o.id); }}>Confirm</Button>
+                      )}
+                    </div>
+                  </div>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </div>
+              <div className="hidden overflow-x-auto sm:block">
+                <table className="w-full min-w-[640px]">
+                  <thead><tr><Th>Order</Th><Th>Customer</Th><Th>Total</Th><Th>Payment</Th><Th>Status</Th><Th className="text-right">Action</Th></tr></thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {recent.map((o) => (
+                      <tr key={o.id} className="cursor-pointer hover:bg-slate-50/70" onClick={() => go(`/orders?id=${o.id}`)}>
+                        <Td><div className="font-semibold text-slate-900">{o.id}</div><div className="text-xs text-slate-400">{ago(o.date)}</div></Td>
+                        <Td><div className="font-medium">{o.customerName}</div><div className="text-xs text-slate-400">{o.district}</div></Td>
+                        <Td className="font-semibold">{money(o.grand)}</Td>
+                        <Td><PayBadge s={o.payStatus} /></Td>
+                        <Td><StatusBadge s={o.status} /></Td>
+                        <Td className="text-right">{o.status === "Pending" && !o.failed ? <Button size="sm" variant="soft" icon={<CheckCircle2 size={14} />} onClick={(e) => { e.stopPropagation(); confirm(o.id); }}>Confirm</Button> : <span className="text-xs text-slate-300">—</span>}</Td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
         </Card>
       </div>
 

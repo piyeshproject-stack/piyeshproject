@@ -13,6 +13,7 @@ import { Categories, Brands } from "./pages/Catalog";
 import { Banners, Sections } from "./pages/Storefront";
 import { Promos } from "./pages/Promos";
 import { Reviews } from "./pages/Reviews";
+import { VideoReviews } from "./pages/VideoReviews";
 import { Delivery, Addons } from "./pages/Checkout";
 import { Settings } from "./pages/Settings";
 import { Theme, Tracking } from "./pages/Branding";
@@ -35,6 +36,7 @@ const ROUTES: Record<string, () => ReactElement> = {
   "/sections": () => <Sections />,
   "/promos": () => <Promos />,
   "/reviews": () => <Reviews />,
+  "/video-reviews": () => <VideoReviews />,
   "/delivery": () => <Delivery />,
   "/addons": () => <Addons />,
   "/settings": () => <Settings />,

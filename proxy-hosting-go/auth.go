@@ -13,6 +13,21 @@ import (
 	"time"
 )
 
+// getEnvFraudKeys returns Fraud Check provider API keys from server env ONLY to verified Admins.
+func getEnvFraudKeys() map[string]string {
+	out := make(map[string]string)
+	if v := strings.TrimSpace(os.Getenv("BDCOURIER_API_KEY")); v != "" {
+		out["bdcourier"] = v
+	}
+	if v := strings.TrimSpace(os.Getenv("FRAUDBD_API_KEY")); v != "" {
+		out["fraudbd"] = v
+	}
+	if v := strings.TrimSpace(os.Getenv("HOORIN_API_KEY")); v != "" {
+		out["hoorin"] = v
+	}
+	return out
+}
+
 func getAdminSecret() string {
 	for _, k := range []string{"ADMIN_SECRET_TOKEN", "JWT_SECRET"} {
 		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
@@ -138,7 +153,7 @@ func VerifyAdminHTTPRequest(r *http.Request, body map[string]any) map[string]any
 	return VerifyAdminToken(tok, getAdminSecret())
 }
 
-func HandleAdminLoginNative(ctx context.Context, d1 *D1Client, bodyBytes []byte) (int, string, []byte) {
+func HandleAdminLoginNative(ctx context.Context, d1 *D1Client, r *http.Request, bodyBytes []byte) (int, string, []byte) {
 	var body map[string]any
 	if err := json.Unmarshal(bodyBytes, &body); err != nil {
 		return http.StatusBadRequest, "application/json", []byte(`{"success":false,"error":"invalid JSON"}`)
@@ -148,6 +163,7 @@ func HandleAdminLoginNative(ctx context.Context, d1 *D1Client, bodyBytes []byte)
 		user = strings.TrimSpace(strVal(body["email"]))
 	}
 	pass := strVal(body["password"])
+	ip := clientIPFromRequest(r)
 
 	envUser := strings.TrimSpace(os.Getenv("ADMIN_USERNAME"))
 	envPass := os.Getenv("ADMIN_PASSWORD")
@@ -155,6 +171,7 @@ func HandleAdminLoginNative(ctx context.Context, d1 *D1Client, bodyBytes []byte)
 	authed := false
 	role := "admin"
 	sub := user
+	var perms any = []string{"*"}
 
 	if envUser != "" && envPass != "" && strings.EqualFold(user, envUser) && subtle.ConstantTimeCompare([]byte(pass), []byte(envPass)) == 1 {
 		authed = true
@@ -164,7 +181,7 @@ func HandleAdminLoginNative(ctx context.Context, d1 *D1Client, bodyBytes []byte)
 		rows, qErr := d1.Query(ctx, "SELECT id, email, password_hash FROM admins WHERE lower(email) = ? LIMIT 1", []any{strings.ToLower(user)})
 		if qErr == nil && len(rows) > 0 {
 			storedHash := strVal(rows[0]["password_hash"])
-			if storedHash != "" && subtle.ConstantTimeCompare([]byte(pass), []byte(storedHash)) == 1 {
+			if storedHash != "" && verifyPasswordNative(pass, storedHash) {
 				authed = true
 				role = "master_admin"
 				if idStr := strVal(rows[0]["id"]); idStr != "" {
@@ -203,27 +220,43 @@ func HandleAdminLoginNative(ctx context.Context, d1 *D1Client, bodyBytes []byte)
 		}
 	}
 
+	// Fall back to private-storage Staff accounts if Master Admin login didn't match.
+	if !authed && user != "" && pass != "" {
+		if st, ok := authenticateStaffAccount(user, pass, ip); ok {
+			authed = true
+			role = "staff"
+			sub = st.ID
+			perms = st.Permissions
+		}
+	}
+
 	if !authed {
 		return http.StatusUnauthorized, "application/json", []byte(`{"success":false,"error":"Invalid credentials"}`)
 	}
 
+	jti := "sess_" + randomHex(8)
+	exp := time.Now().Add(24 * time.Hour).UnixMilli()
 	claims := map[string]any{
+		"jti":         jti,
 		"sub":         sub,
 		"username":    user,
 		"email":       user,
 		"role":        role,
-		"permissions": []string{"*"},
-		"exp":         time.Now().Add(24 * time.Hour).UnixMilli(),
+		"permissions": perms,
+		"exp":         exp,
 	}
 	tok, err := SignAdminToken(claims, getAdminSecret())
 	if err != nil {
 		return http.StatusInternalServerError, "application/json", []byte(`{"success":false,"error":"token sign failed"}`)
 	}
+	recordAdminSession(jti, user, role, ip, uaLabelFromRequest(r), exp)
 	out, _ := json.Marshal(map[string]any{
-		"success": true,
-		"source":  "go_d1",
-		"token":   tok,
-		"user":    claims,
+		"success":    true,
+		"source":     "go_d1",
+		"token":      tok,
+		"expires_at": exp,
+		"user":       claims,
+		"fraud_keys": getEnvFraudKeys(),
 	})
 	return http.StatusOK, "application/json; charset=utf-8", out
 }
@@ -238,10 +271,11 @@ func HandleVerifyTokenNative(r *http.Request, bodyBytes []byte) (int, string, []
 		return http.StatusUnauthorized, "application/json", []byte(`{"success":false,"valid":false,"error":"Invalid or expired token"}`)
 	}
 	out, _ := json.Marshal(map[string]any{
-		"success": true,
-		"valid":   true,
-		"source":  "go_d1",
-		"user":    claims,
+		"success":    true,
+		"valid":      true,
+		"source":     "go_d1",
+		"user":       claims,
+		"fraud_keys": getEnvFraudKeys(),
 	})
 	return http.StatusOK, "application/json; charset=utf-8", out
 }

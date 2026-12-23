@@ -9,6 +9,16 @@ import type { Banner, MegaSaleConfig, Section } from "../types";
 export function Banners() {
   const { banners, brands, t, toast, brandName, log, hasPerm } = useStore();
   const [edit, setEdit] = useState<Banner | null>(null);
+  const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
+
+  const clampPct = (v: number) => Math.max(0, Math.min(100, Math.round(v)));
+  const getRelPct = (e: React.MouseEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return {
+      x: clampPct(((e.clientX - r.left) / Math.max(1, r.width)) * 100),
+      y: clampPct(((e.clientY - r.top) / Math.max(1, r.height)) * 100),
+    };
+  };
 
   const canCreate = hasPerm("banners", "create");
   const canEdit = hasPerm("banners", "edit");
@@ -140,15 +150,17 @@ export function Banners() {
                   <Input type="number" value={edit.sort} onChange={(e) => setEdit({ ...edit, sort: Number(e.target.value) })} />
                 </Field>
               </div>
-              <Field label="Link when clicked">
-                <Input value={edit.link} onChange={(e) => setEdit({ ...edit, link: e.target.value })} placeholder="/shop?cat=electronics" />
+              <Field label="Link when clicked" hint="Internal: /shop?cat=panjabi • Outbound: https://facebook.com/yourpage">
+                <Input value={edit.link} onChange={(e) => setEdit({ ...edit, link: e.target.value })} placeholder="/shop?cat=electronics OR https://facebook.com/..." />
               </Field>
-              <details className="rounded-xl border border-slate-200 p-3">
-                <summary className="cursor-pointer text-xs font-semibold text-slate-600">🎯 Advanced: Link Type & Custom Clickable Area</summary>
+              <details className="rounded-xl border border-slate-200 p-3" open={edit.linkType === "external" || edit.linkType === "area" || edit.areaW !== undefined}>
+                <summary className="cursor-pointer text-xs font-semibold text-slate-600">🎯 Advanced: Outbound URL &amp; Photo-Locked Clickable Area</summary>
                 <div className="mt-3 space-y-2.5">
                   <Field label="Link Type">
                     <Select value={edit.linkType || "url"} onChange={(e) => setEdit({ ...edit, linkType: e.target.value })}>
-                      <option value="url">Custom URL</option>
+                      <option value="url">Internal URL (Same Tab)</option>
+                      <option value="external">Outbound / External URL (New Tab)</option>
+                      <option value="area">Area Hotspot (Internal URL)</option>
                       <option value="category">Category Page</option>
                       <option value="product">Product Page</option>
                       <option value="section">Homepage Section</option>
@@ -160,6 +172,15 @@ export function Banners() {
                     <Field label="W %"><Input type="number" min={0} max={100} value={edit.areaW ?? ""} onChange={(e) => setEdit({ ...edit, areaW: e.target.value === "" ? undefined : Number(e.target.value) })} placeholder="100" /></Field>
                     <Field label="H %"><Input type="number" min={0} max={100} value={edit.areaH ?? ""} onChange={(e) => setEdit({ ...edit, areaH: e.target.value === "" ? undefined : Number(e.target.value) })} placeholder="100" /></Field>
                   </div>
+                  {(edit.areaW !== undefined || edit.areaH !== undefined) && (
+                    <button
+                      type="button"
+                      className="text-xs font-semibold text-rose-600 hover:underline"
+                      onClick={() => setEdit({ ...edit, areaX: undefined, areaY: undefined, areaW: undefined, areaH: undefined })}
+                    >
+                      Clear clickable area (make full banner clickable)
+                    </button>
+                  )}
                 </div>
               </details>
               {!edit.imageUrl && (
@@ -170,9 +191,44 @@ export function Banners() {
               <Toggle checked={edit.active} onChange={(v) => setEdit({ ...edit, active: v })} label="Show on homepage" />
             </div>
             <div>
-              <div className="mb-2 text-sm font-medium text-slate-700">Live preview (1200 × 442)</div>
-              <Preview b={edit} className="aspect-[1200/442] w-full rounded-2xl border border-slate-200" />
-              <p className="mt-2 text-xs text-slate-500">Recommended size: 1200 × 442 px (unified wide aspect ratio for Mobile &amp; Desktop).</p>
+              <div className="mb-2 text-sm font-medium text-slate-700">Live preview (1200 × 442) — drag to mark clickable area</div>
+              <div
+                className="relative cursor-crosshair select-none"
+                onMouseDown={(e) => {
+                  const p = getRelPct(e);
+                  setDragStart(p);
+                  setEdit({ ...edit, areaX: p.x, areaY: p.y, areaW: 1, areaH: 1 });
+                }}
+                onMouseMove={(e) => {
+                  if (!dragStart) return;
+                  const p = getRelPct(e);
+                  const x = Math.min(dragStart.x, p.x);
+                  const y = Math.min(dragStart.y, p.y);
+                  const w = Math.max(2, Math.abs(p.x - dragStart.x));
+                  const h = Math.max(2, Math.abs(p.y - dragStart.y));
+                  setEdit({ ...edit, areaX: x, areaY: y, areaW: w, areaH: h });
+                }}
+                onMouseUp={() => setDragStart(null)}
+                onMouseLeave={() => setDragStart(null)}
+              >
+                <Preview b={edit} className="aspect-[1200/442] w-full rounded-2xl border border-slate-200 pointer-events-none" />
+                {edit.areaW !== undefined && edit.areaH !== undefined && (
+                  <div
+                    className="pointer-events-none absolute rounded-md border-2 border-amber-400 bg-amber-400/25 shadow-sm"
+                    style={{
+                      left: `${edit.areaX ?? 0}%`,
+                      top: `${edit.areaY ?? 0}%`,
+                      width: `${edit.areaW}%`,
+                      height: `${edit.areaH}%`,
+                    }}
+                  >
+                    <span className="absolute -top-5 left-0 rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white whitespace-nowrap">
+                      Area ({edit.areaX ?? 0}%, {edit.areaY ?? 0}%, {edit.areaW}×{edit.areaH}%)
+                    </span>
+                  </div>
+                )}
+              </div>
+              <p className="mt-2 text-xs text-slate-500">Recommended size: 1200 × 442 px. Marked areas stay pixel-locked to the actual photo on both Mobile &amp; Desktop.</p>
             </div>
           </div>
         )}

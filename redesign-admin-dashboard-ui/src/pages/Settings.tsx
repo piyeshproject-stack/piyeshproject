@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Bell, CheckCircle2, CreditCard, Eye, EyeOff, Globe, Image, MapPin, MessageCircle, Pencil, Plug, Plus, Save, Search, Settings as Cog, Store, Trash2, Undo2, X } from "lucide-react";
+import { AlertTriangle, Bell, CheckCircle2, ChevronDown, CreditCard, Eye, EyeOff, Globe, Image, MapPin, MessageCircle, Pencil, Plug, Plus, Save, Search, Settings as Cog, Store, Trash2, Undo2, X } from "lucide-react";
 import { useStore } from "../store";
 import { Badge, Button, Card, CardHead, ConfirmButton, Field, Input, MediaPicker, PageHeader, Select, Textarea, Toggle } from "../components/ui";
 import { CustomPaymentModal } from "../components/CustomPaymentModal";
@@ -63,6 +63,7 @@ export function Settings() {
   const s = useStore();
   const { settings, setSettings, toast, log, t, products, categories, hasPerm } = s;
   const [tab, setTab] = useState<Tab>("store");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [draft, setDraft] = useState(settings);
   const [newChatId, setNewChatId] = useState("");
   const [testing, setTesting] = useState<string>("");
@@ -263,8 +264,57 @@ export function Settings() {
           </button>
         </div>
       )}
-      <div className="grid gap-6 lg:grid-cols-[230px_1fr]">
-        <nav className="flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible">
+      <div className="grid gap-4 sm:gap-6 lg:grid-cols-[230px_1fr]">
+        {/* Mobile Minimal Category Picker */}
+        <div className="min-w-0 lg:hidden">
+          {(() => {
+            const activeTab = visibleTabs.find((x) => x.id === tab) || visibleTabs[0];
+            const ActiveIcon = activeTab.icon;
+            return (
+              <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen((v) => !v)}
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-indigo-50 text-indigo-600">
+                      <ActiveIcon size={18} />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-medium text-slate-400">{t("Settings section", "সেটিংস সেকশন")}</div>
+                      <div className="truncate text-sm font-bold text-slate-900">{s.lang === "bn" ? activeTab.bn : activeTab.label}</div>
+                    </div>
+                  </div>
+                  <ChevronDown size={18} className={cn("shrink-0 text-slate-400 transition-transform", mobileMenuOpen && "rotate-180")} />
+                </button>
+                {mobileMenuOpen && (
+                  <div className="grid grid-cols-2 gap-1.5 border-t border-slate-100 p-2.5">
+                    {visibleTabs.map((x) => {
+                      const active = tab === x.id;
+                      return (
+                        <button
+                          key={x.id}
+                          type="button"
+                          onClick={() => { setTab(x.id); setMobileMenuOpen(false); }}
+                          className={cn(
+                            "flex items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition",
+                            active ? "bg-indigo-600 text-white shadow-sm" : "bg-slate-50 text-slate-700 hover:bg-slate-100"
+                          )}
+                        >
+                          <x.icon size={15} className="shrink-0" />
+                          <span className="min-w-0 flex-1 truncate">{s.lang === "bn" ? x.bn : x.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+
+        <nav className="hidden gap-1 lg:flex lg:flex-col">
           {visibleTabs.map((x) => (
             <button key={x.id} onClick={() => setTab(x.id)} className={cn("flex shrink-0 items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition", tab === x.id ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/20" : "text-slate-600 hover:bg-white")}>
               <x.icon size={17} />
@@ -293,12 +343,100 @@ export function Settings() {
           )}
 
           {tab === "social" && (
-            <Section title="Contact & social links" sub="Used for footer social icons and quick customer contact.">
-              <Field label="WhatsApp number" hint="With country code, e.g. 8801XXXXXXXXX"><Input value={draft.whatsapp} onChange={(e) => d({ whatsapp: e.target.value.replace(/\D/g, "") })} /></Field>
-              <Field label="Facebook page"><Input value={draft.facebook} onChange={(e) => d({ facebook: e.target.value })} placeholder="https://facebook.com/yourpage" /></Field>
-              <Field label="Instagram"><Input value={draft.instagram} onChange={(e) => d({ instagram: e.target.value })} placeholder="https://instagram.com/yourpage" /></Field>
-              <Field label="YouTube"><Input value={draft.youtube} onChange={(e) => d({ youtube: e.target.value })} placeholder="https://youtube.com/@yourchannel" /></Field>
-            </Section>
+            <>
+              <Section title="Contact & social links" sub="Used for footer social icons and quick customer contact.">
+                <Field label="WhatsApp number" hint="With country code, e.g. 8801XXXXXXXXX"><Input value={draft.whatsapp} onChange={(e) => d({ whatsapp: e.target.value.replace(/\D/g, "") })} /></Field>
+                <Field label="Facebook page"><Input value={draft.facebook} onChange={(e) => d({ facebook: e.target.value })} placeholder="https://facebook.com/yourpage" /></Field>
+                <Field label="Instagram"><Input value={draft.instagram} onChange={(e) => d({ instagram: e.target.value })} placeholder="https://instagram.com/yourpage" /></Field>
+                <Field label="YouTube"><Input value={draft.youtube} onChange={(e) => d({ youtube: e.target.value })} placeholder="https://youtube.com/@yourchannel" /></Field>
+              </Section>
+
+              <Section
+                title="Floating Support Dock"
+                sub="Controls the animated expandable support button shown on every storefront page. Only enabled & filled channels appear."
+              >
+                {(() => {
+                  const dock = draft.supportDock || {
+                    whatsappEnabled: true,
+                    whatsapp: draft.whatsapp || "",
+                    telegramEnabled: false,
+                    telegram: "",
+                    callEnabled: false,
+                    call: "",
+                    imoEnabled: false,
+                    imo: "",
+                    aiEnabled: true,
+                  };
+                  const setDock = (patch: Partial<typeof dock>) => d({ supportDock: { ...dock, ...patch } });
+                  return (
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 px-4 py-3">
+                        <span className="w-28 shrink-0 text-sm font-semibold text-slate-800">WhatsApp</span>
+                        <div className="min-w-[180px] flex-1">
+                          <Input
+                            value={dock.whatsapp}
+                            onChange={(e) => setDock({ whatsapp: e.target.value.replace(/[^\d+]/g, "") })}
+                            placeholder={draft.whatsapp || "8801XXXXXXXXX"}
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                        <Toggle checked={dock.whatsappEnabled} onChange={(v) => setDock({ whatsappEnabled: v })} />
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 px-4 py-3">
+                        <span className="w-28 shrink-0 text-sm font-semibold text-slate-800">Telegram</span>
+                        <div className="min-w-[180px] flex-1">
+                          <Input
+                            value={dock.telegram}
+                            onChange={(e) => setDock({ telegram: e.target.value })}
+                            placeholder="username (no @) or +8801XXXXXXXXX"
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                        <Toggle checked={dock.telegramEnabled} onChange={(v) => setDock({ telegramEnabled: v })} />
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 px-4 py-3">
+                        <span className="w-28 shrink-0 text-sm font-semibold text-slate-800">Direct Call</span>
+                        <div className="min-w-[180px] flex-1">
+                          <Input
+                            value={dock.call}
+                            onChange={(e) => setDock({ call: e.target.value.replace(/[^\d+]/g, "") })}
+                            placeholder="01XXXXXXXXX or +8801XXXXXXXXX"
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                        <Toggle checked={dock.callEnabled} onChange={(v) => setDock({ callEnabled: v })} />
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 px-4 py-3">
+                        <span className="w-28 shrink-0 text-sm font-semibold text-slate-800">IMO</span>
+                        <div className="min-w-[180px] flex-1">
+                          <Input
+                            value={dock.imo}
+                            onChange={(e) => setDock({ imo: e.target.value.replace(/[^\d+]/g, "") })}
+                            placeholder="8801XXXXXXXXX"
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                        <Toggle checked={dock.imoEnabled} onChange={(v) => setDock({ imoEnabled: v })} />
+                      </div>
+
+                      {(hasFeature("aic") || hasFeature("aiv")) && (
+                        <div className="rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-2">
+                          <Toggle
+                            checked={dock.aiEnabled}
+                            onChange={(v) => setDock({ aiEnabled: v })}
+                            label="Live AI Copilot"
+                            hint="Opens direct Gemini Live WebSocket assistant on demand using secret Cloudflare ENV (GEMINI_LIVE_API_KEY)."
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </Section>
+            </>
           )}
 
           {tab === "messaging" && (

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 const KNOWN_ROUTES = new Set([
   "/dashboard", "/insights", "/orders", "/customers", "/products",
   "/categories", "/brands", "/banners", "/sections", "/promos",
-  "/reviews", "/delivery", "/addons", "/settings", "/theme",
+  "/reviews", "/video-reviews", "/delivery", "/addons", "/settings", "/theme",
   "/tracking", "/staff", "/developer",
 ]);
 

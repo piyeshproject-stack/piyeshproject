@@ -96,6 +96,7 @@ func shouldInvalidateRAMCache(path string) bool {
 		strings.HasPrefix(p, "/update-") ||
 		strings.HasPrefix(p, "/delete-") ||
 		strings.HasPrefix(p, "/save-order") ||
+		strings.HasPrefix(p, "/brands") ||
 		strings.HasPrefix(p, "/d1-query") ||
 		strings.HasPrefix(p, "/clear-cache")
 }
@@ -384,10 +385,23 @@ func main() {
 		var ct string
 		var out []byte
 		qErr := sched.Submit(ctx, prio, func(workCtx context.Context) {
+			// Handle staff, audit log, and master security routes natively in Go so AlwaysData
+			// deployments running without UPSTREAM_PHP_URL don't return 503.
+			switch {
+			case strings.HasPrefix(pathLower, "/staff-logs"):
+				st, ct, out = HandleStaffLogsNative(r, bodyBytes)
+				return
+			case strings.HasPrefix(pathLower, "/staff"):
+				st, ct, out = HandleStaffNative(r, bodyBytes)
+				return
+			case r.Method == http.MethodPost && strings.HasPrefix(pathLower, "/master-security"):
+				st, ct, out = HandleMasterSecurityNative(workCtx, d1Client, client, r, bodyBytes)
+				return
+			}
 			if d1Client.Enabled() {
 				switch {
 				case r.Method == http.MethodPost && strings.HasPrefix(pathLower, "/admin-login"):
-					st, ct, out = HandleAdminLoginNative(workCtx, d1Client, bodyBytes)
+					st, ct, out = HandleAdminLoginNative(workCtx, d1Client, r, bodyBytes)
 					return
 				case strings.HasPrefix(pathLower, "/verify-token"):
 					st, ct, out = HandleVerifyTokenNative(r, bodyBytes)
@@ -411,6 +425,28 @@ func main() {
 					return
 				case r.Method == http.MethodPost && strings.HasPrefix(pathLower, "/update-payment-status"):
 					st, ct, out = HandleUpdatePaymentStatusNative(workCtx, d1Client, r, bodyBytes)
+					return
+				// Native Go + D1 admin CRUD routes so AlwaysData without UPSTREAM_PHP_URL never returns 503
+				case r.Method == http.MethodPost && strings.HasPrefix(pathLower, "/update-settings"):
+					st, ct, out = HandleUpdateSettingsNative(workCtx, d1Client, r, bodyBytes)
+					return
+				case r.Method == http.MethodPost && strings.HasPrefix(pathLower, "/add-product"):
+					st, ct, out = HandleAddProductNative(workCtx, d1Client, r, bodyBytes)
+					return
+				case r.Method == http.MethodPost && strings.HasPrefix(pathLower, "/update-product"):
+					st, ct, out = HandleUpdateProductNative(workCtx, d1Client, r, bodyBytes)
+					return
+				case r.Method == http.MethodPost && strings.HasPrefix(pathLower, "/delete-product"):
+					st, ct, out = HandleDeleteProductNative(workCtx, d1Client, r, bodyBytes)
+					return
+				case r.Method == http.MethodPost && strings.HasPrefix(pathLower, "/update-order"):
+					st, ct, out = HandleUpdateOrderNative(workCtx, d1Client, r, bodyBytes)
+					return
+				case r.Method == http.MethodPost && strings.HasPrefix(pathLower, "/delete-order"):
+					st, ct, out = HandleDeleteOrderNative(workCtx, d1Client, r, bodyBytes)
+					return
+				case strings.HasPrefix(pathLower, "/brands"):
+					st, ct, out = HandleBrandsNative(workCtx, d1Client, r, bodyBytes)
 					return
 				case r.Method == http.MethodGet && strings.HasPrefix(pathLower, "/track-order"):
 					st, ct, out = HandleTrackOrderNative(workCtx, d1Client, r)

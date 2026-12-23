@@ -168,10 +168,11 @@ export function CustomPaymentModal({ open, initial, imgbbKey, onClose, onSave }:
     setTimeout(() => setCopiedId(""), 1200);
   };
 
+  const isDark = typeof document !== "undefined" && document.documentElement.getAttribute("data-admin-theme") === "dark";
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4">
-      <div className="absolute inset-0 bg-slate-900/55 backdrop-blur-[2px]" onClick={onClose} />
-      <div className="relative flex max-h-[94dvh] w-full flex-col rounded-t-3xl bg-white shadow-2xl sm:max-h-[93dvh] sm:max-w-5xl sm:rounded-3xl">
+    <div style={{ position: "fixed", top: 0, right: 0, bottom: 0, left: 0, zIndex: 99992 }}>
+      <div style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, backgroundColor: "rgba(15, 23, 42, 0.58)" }} onClick={onClose} />
+      <div style={{ position: "absolute", top: 0, right: 0, bottom: 0, zIndex: 2, width: "100%", height: "100%", display: "flex", flexDirection: "column", backgroundColor: isDark ? "#0f172a" : "#ffffff", color: isDark ? "#f1f5f9" : "#0f172a", opacity: 1, visibility: "visible" }} className="left-0 bg-white shadow-2xl sm:left-auto sm:max-w-5xl">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:gap-4 sm:px-6 sm:py-4">
           <div className="min-w-0">
@@ -188,7 +189,7 @@ export function CustomPaymentModal({ open, initial, imgbbKey, onClose, onSave }:
         </div>
 
         {/* Body Split Pane */}
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div style={{ minHeight: 0 }} className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">
           {err && (
             <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
               {err}

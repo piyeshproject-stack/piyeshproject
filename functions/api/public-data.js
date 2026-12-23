@@ -15,8 +15,8 @@ import { resolveEnvFeatures } from '../_lib/feature-flags.js';
 //
 //  স্ব-নিয়ন্ত্রিত: হেডারেই বলে দেওয়া হচ্ছে, তাই Dashboard-এ আলাদা Cache Rule
 //  বানাতে হবে না। রুল বানালেও এটা তার সাথে সাংঘর্ষিক নয় (একই মান)।
-const CACHE_TTL       = 3600;   // ১ ঘণ্টা
-const BROWSER_TTL     = 0;      // ০ সেকেন্ড (ব্রাউজার ক্যাশ বন্ধ)
+const CACHE_TTL = 3600;   // ১ ঘণ্টা
+const BROWSER_TTL = 0;      // ০ সেকেন্ড (ব্রাউজার ক্যাশ বন্ধ)
 const CACHE_HEADERS = {
     "Content-Type": "application/json",
     "Access-Control-Allow-Origin": "*",
@@ -125,6 +125,31 @@ export async function onRequestGet(context) {
                 categories: prodCategories,
                 product_categories: product_categories.results || []
             }), { headers: noCache ? NO_CACHE_HEADERS : CACHE_HEADERS });
+        }
+
+        // ── 1b. ⚡ কাস্টমার ভিডিও রিভিউ লেজি চাঙ্ক (?chunk=videos) — ১ ঘণ্টা এজ ক্যাশ ──
+        // Chunk 0 (প্রাথমিক ২০টি প্রোডাক্ট লোড) হালকা রাখতে এবং <=২০ প্রোডাক্টের ছোট স্টোরেও
+        // ভিডিও লোড নিশ্চিত করতে (যেখানে ?chunk=1 কখনো কল হয় না) আলাদা এজ-ক্যাশড চাঙ্ক ব্যবহার করা হয়েছে।
+        if (chunkParam === "videos") {
+            let videoRows = [];
+            try {
+                const vRes = await env.DB.prepare(
+                    "SELECT id, title, video_url, sort_order, is_active, created_at FROM customer_videos WHERE is_active = 1 ORDER BY sort_order ASC, created_at DESC LIMIT 60"
+                ).all();
+                videoRows = (vRes && Array.isArray(vRes.results)) ? vRes.results : [];
+            } catch (err) {
+                // টেবিল এখনো তৈরি না হয়ে থাকলে খালি অ্যারে রিটার্ন করে (500 এরর নয়)
+                videoRows = [];
+            }
+            const videoHeaders = Object.assign({}, noCache ? NO_CACHE_HEADERS : CACHE_HEADERS, {
+                "X-Cache-Mode": noCache ? "bypass" : "edge-1h"
+            });
+            return new Response(JSON.stringify({
+                success: true,
+                chunk: "videos",
+                count: videoRows.length,
+                videos: videoRows
+            }), { headers: videoHeaders });
         }
 
         // ── 2. ⚡ আসল SQL চাঙ্কিং (?chunk=1, ?chunk=2, ...) — পূর্ণ ক্যাটালগের আগেই রিটার্ন! ──
@@ -279,9 +304,55 @@ export async function onRequestGet(context) {
         const totalProductsCount = fastInitialOnly
             ? Math.max(initialProducts.length, Number((countRes && countRes.cnt) || 0))
             : allProducts.length;
-        const remainingCount  = Math.max(0, totalProductsCount - (fastInitialOnly ? rawInitialSlice.length : initialProducts.length));
-        const hasMore         = fastInitialOnly ? (allProductsRaw.length > INITIAL_PRODUCT_COUNT) : (!loadAll && remainingCount > 0);
-        const totalChunks     = hasMore ? Math.max(1, Math.ceil(remainingCount / CHUNK_SIZE)) : 0;
+        const remainingCount = Math.max(0, totalProductsCount - (fastInitialOnly ? rawInitialSlice.length : initialProducts.length));
+        const hasMore = fastInitialOnly ? (allProductsRaw.length > INITIAL_PRODUCT_COUNT) : (!loadAll && remainingCount > 0);
+        const totalChunks = hasMore ? Math.max(1, Math.ceil(remainingCount / CHUNK_SIZE)) : 0;
+
+        // Build sanitized floating Support Dock metadata from ai_config / settings / messaging_apps.
+        // Never expose API keys here; only tell the client whether GEMINI_LIVE_API_KEY exists in env.
+        let parsedAiCfg = {};
+        try {
+            parsedAiCfg = (typeof mergedSettings.ai_config === 'string' && mergedSettings.ai_config.trim())
+                ? JSON.parse(mergedSettings.ai_config)
+                : ((mergedSettings.ai_config && typeof mergedSettings.ai_config === 'object') ? mergedSettings.ai_config : {});
+        } catch (e) {
+            parsedAiCfg = {};
+        }
+        let parsedMsgApps = [];
+        try {
+            parsedMsgApps = (typeof mergedSettings.messaging_apps === 'string' && mergedSettings.messaging_apps.trim())
+                ? JSON.parse(mergedSettings.messaging_apps)
+                : (Array.isArray(mergedSettings.messaging_apps) ? mergedSettings.messaging_apps : []);
+        } catch (e) {
+            parsedMsgApps = [];
+        }
+        const findMsgContact = (keyName) => {
+            const found = parsedMsgApps.find(a => a && String(a.key || '').toLowerCase() === keyName && a.enabled && a.contact);
+            return found ? String(found.contact).trim() : '';
+        };
+        const dockCfg = (parsedAiCfg && parsedAiCfg.supportDock && typeof parsedAiCfg.supportDock === 'object')
+            ? parsedAiCfg.supportDock
+            : null;
+        const hasEnvAiKey = Boolean(env && (env.GEMINI_LIVE_API_KEY || env.GEMINI_API_KEY));
+        const rawWa = String(mergedSettings.whatsapp_number || rawSettings.whatsapp_number || '').trim();
+        const supportDock = {
+            whatsapp: dockCfg
+                ? (dockCfg.whatsappEnabled !== false ? String(dockCfg.whatsapp || rawWa || '').trim() : '')
+                : (findMsgContact('whatsapp') || rawWa),
+            telegram: dockCfg
+                ? (dockCfg.telegramEnabled !== false ? String(dockCfg.telegram || '').trim() : '')
+                : findMsgContact('telegram'),
+            call: dockCfg
+                ? (dockCfg.callEnabled !== false ? String(dockCfg.call || '').trim() : '')
+                : '',
+            imo: dockCfg
+                ? (dockCfg.imoEnabled !== false ? String(dockCfg.imo || '').trim() : '')
+                : findMsgContact('imo'),
+            ai_enabled: dockCfg
+                ? Boolean(dockCfg.aiEnabled !== false && (envFeatures.aic !== false || envFeatures.aiv !== false))
+                : Boolean((parsedAiCfg.chatEnabled !== false || parsedAiCfg.voiceEnabled !== false) && (envFeatures.aic !== false || envFeatures.aiv !== false)),
+            has_env_ai_key: hasEnvAiKey
+        };
 
         const data = {
             settings: mergedSettings,
@@ -312,8 +383,9 @@ export async function onRequestGet(context) {
                 default_lang: defaultLang,
                 features: envFeatures,
                 feature_flags_raw: rawFeatureFlagsExpr,
-                // Ride along cached D1 whatsapp_number so floating WhatsApp button needs 0 extra API calls
-                whatsapp_number: mergedSettings.whatsapp_number || rawSettings.whatsapp_number || ''
+                // Ride along cached D1 whatsapp_number & support_dock so Floating Support Dock needs 0 extra API calls
+                whatsapp_number: rawWa,
+                support_dock: supportDock
             }
         };
 

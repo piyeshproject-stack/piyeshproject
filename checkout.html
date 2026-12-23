@@ -9,16 +9,28 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/assets/images/favicon-192x192.png">
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/images/favicon-192x192.png">
     <link rel="preconnect" href="https://ranonex1.alwaysdata.net" crossorigin>
+    <link rel="preload" href="/assets/data/bd-locations.json" as="fetch" crossorigin>
     <link rel="stylesheet" href="/assets/css/style.css">
     <link rel="stylesheet" href="/assets/css/tailwind.css?v=1791100000005">
     <link rel="stylesheet" href="/assets/css/theme.css">
     <script src="/assets/js/config.js?v=1796479200720"></script>
     <script src="/assets/js/brand-context.js"></script>
     <script src="/assets/js/i18n.js?v=1797283500000"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="/assets/js/supabase-init.js" defer></script>
-    <script src="https://cdn.jsdelivr.net/npm/appwrite@14" defer></script>
-    <script src="/assets/js/appwrite-init.js" defer></script>
+    <script src="/assets/js/image-webp.js" defer></script>
+    <script>
+        // Only load Supabase/Appwrite SDKs when configured as the active DB provider
+        // so cf_db storefronts do not stall DOMContentLoaded on unused external CDNs.
+        (function() {
+            var prov = (typeof CONFIG !== 'undefined' && CONFIG.DB_PROVIDER) ? CONFIG.DB_PROVIDER : '';
+            if (prov === 'supabase') {
+                document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer><\/script>');
+                document.write('<script src="/assets/js/supabase-init.js" defer><\/script>');
+            } else if (prov === 'appwrite') {
+                document.write('<script src="https://cdn.jsdelivr.net/npm/appwrite@14" defer><\/script>');
+                document.write('<script src="/assets/js/appwrite-init.js" defer><\/script>');
+            }
+        })();
+    </script>
     <script type="importmap">
       {
         "imports": {
@@ -225,7 +237,17 @@
                 <div class="form-row">
                     <div class="form-group">
                         <label class="form-label">Division *</label>
-                        <select class="form-select" id="divSelect" onchange="loadDistricts()"><option value="">Select Division</option></select>
+                        <select class="form-select" id="divSelect" onchange="loadDistricts()">
+                            <option value="">Select Division</option>
+                            <option value="Barishal">Barishal</option>
+                            <option value="Chattogram">Chattogram</option>
+                            <option value="Dhaka">Dhaka</option>
+                            <option value="Khulna">Khulna</option>
+                            <option value="Mymensingh">Mymensingh</option>
+                            <option value="Rajshahi">Rajshahi</option>
+                            <option value="Rangpur">Rangpur</option>
+                            <option value="Sylhet">Sylhet</option>
+                        </select>
                     </div>
                     <div class="form-group">
                         <label class="form-label">District *</label>
@@ -559,11 +581,82 @@ var BD_LOCATIONS_CACHE_KEY = 'rx_bd_locations_v1';
 var bdLocationsMap = null;
 var bdLocationsPromise = null;
 
-// Synchronous first-paint boot: apply CHECKOUT_STEPS, populate BD Divisions & render local Order Summary immediately
+function getZonesCacheKey() {
+    var bSlug = (window.BRAND && window.BRAND.slug) ? window.BRAND.slug : 'main';
+    return 'rx_checkout_zones_v1_' + bSlug;
+}
+
+function getCartProductIdsParam(items) {
+    var seen = {};
+    var ids = [];
+    (Array.isArray(items) ? items : []).forEach(function(item) {
+        var pid = String((item && (item.productId || item.id)) || '').trim();
+        if (pid && !seen[pid]) { seen[pid] = true; ids.push(pid); }
+    });
+    return ids.slice(0, 50).join(',');
+}
+
+function startEarlyCheckoutDataFetch(items) {
+    if (window.__earlyCheckoutDataPromise) return window.__earlyCheckoutDataPromise;
+    if (typeof CONFIG === 'undefined' || CONFIG.DB_PROVIDER !== 'cf_db') return null;
+    window.__rxFallbackLog = window.__rxFallbackLog || [];
+    if (!window.recordRxFallback) {
+        window.recordRxFallback = function(route, reason) {
+            try {
+                window.__rxFallbackLog.push({ route: route, reason: String(reason || 'fallback'), ts: Date.now() });
+                console.warn('[RX-Fallback]', route, reason || '');
+            } catch (e) {}
+        };
+    }
+    var cartProdIdsParam = getCartProductIdsParam(items);
+    var apiBaseCk = ((CONFIG.PROXY_API_URL || CONFIG.HF_API_BASE || '') + '').replace(/\/+$/, '');
+    var cfCkUrl = window.BRAND ? window.BRAND.api("/api/checkout-data") : "/api/checkout-data";
+    if (cartProdIdsParam) cfCkUrl = appendQueryParam(cfCkUrl, 'product_ids', cartProdIdsParam);
+
+    var p;
+    if (apiBaseCk) {
+        var pCkUrl = window.BRAND ? window.BRAND.api(apiBaseCk + "/checkout-data") : (apiBaseCk + "/checkout-data");
+        if (cartProdIdsParam) pCkUrl = appendQueryParam(pCkUrl, 'product_ids', cartProdIdsParam);
+        p = fetch(pCkUrl, { cache: 'no-store' })
+            .then(function(r) { return r.json(); })
+            .then(function(pRes) {
+                if (pRes && pRes.success && pRes.data) return pRes;
+                throw new Error('Proxy checkout-data failed');
+            })
+            .catch(function(err) {
+                if (window.recordRxFallback) window.recordRxFallback('/checkout-data', (err && err.message) || 'proxy_unavailable');
+                return fetch(cfCkUrl, { cache: 'no-store' })
+                    .then(function(r2) { return r2.json(); })
+                    .then(function(cfRes) {
+                        if (cfRes && cfRes.success && cfRes.data) return cfRes;
+                        throw new Error('CF checkout-data failed');
+                    });
+            });
+    } else {
+        p = fetch(cfCkUrl, { cache: 'no-store' })
+            .then(function(r) { return r.json(); })
+            .then(function(pRes) {
+                if (pRes && pRes.success && pRes.data) return pRes;
+                throw new Error('checkout-data failed');
+            });
+    }
+    window.__earlyCheckoutDataPromise = p.catch(function() { return { success: false, data: {} }; });
+    return window.__earlyCheckoutDataPromise;
+}
+
+// Synchronous first-paint boot: apply CHECKOUT_STEPS, hydrate cached delivery zones,
+// warm static BD locations JSON, kick off /checkout-data early in parallel & render local Order Summary
 // without waiting for external defer scripts or backend round-trips.
 (function immediateLocalFirstBoot() {
     try {
         cart = loadLocalCartItems();
+        // Hydrate last-known delivery zones so selecting a district works even before /checkout-data responds
+        try {
+            var cachedZones = JSON.parse(localStorage.getItem(getZonesCacheKey()) || 'null');
+            if (Array.isArray(cachedZones) && cachedZones.length) {
+                zones = cachedZones.map(normalizeDeliveryZone);
+            }
+        } catch (e) {}
         var navBrandEl = document.getElementById('navBrand');
         if (navBrandEl && typeof CONFIG !== 'undefined' && CONFIG.STORE_NAME) {
             navBrandEl.textContent = CONFIG.STORE_NAME;
@@ -579,11 +672,13 @@ var bdLocationsPromise = null;
         } else if (typeof applyCheckoutStepMode === 'function') {
             applyCheckoutStepMode();
         }
-        if (typeof loadBdDivisions === 'function') {
-            loadBdDivisions();
+        if (typeof loadBdLocationsData === 'function') {
+            loadBdLocationsData();
         }
-        if (cart.length && typeof renderSummaryItems === 'function') {
-            renderSummaryItems();
+        if (cart.length) {
+            if (typeof renderSummaryItems === 'function') renderSummaryItems();
+            // Start /checkout-data immediately in parallel with HTML parsing so the UI never waits
+            startEarlyCheckoutDataFetch(cart);
         }
     } catch (e) {}
 })();
@@ -677,38 +772,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 return { data: (Array.isArray(data) ? data : []).filter(function(d) { return d.is_add_once === true && d.is_active === true; }) };
             }).catch(function() { return { data: [] }; });
         } else if (CONFIG.DB_PROVIDER === 'cf_db') {
-            // 1. Primary: AlwaysData Backend (/checkout-data — live, non-cached transactional data; RAM-cached in Go proxy)
-            var apiBaseCk = ((CONFIG.PROXY_API_URL || CONFIG.HF_API_BASE || '') + '').replace(/\/+$/, '');
-            var cfCkUrl = window.BRAND ? window.BRAND.api("/api/checkout-data") : "/api/checkout-data";
-            if (cartProdIdsParam) cfCkUrl = appendQueryParam(cfCkUrl, 'product_ids', cartProdIdsParam);
-            var masterPromise;
-            if (apiBaseCk) {
-                var pCkUrl = window.BRAND ? window.BRAND.api(apiBaseCk + "/checkout-data") : (apiBaseCk + "/checkout-data");
-                if (cartProdIdsParam) pCkUrl = appendQueryParam(pCkUrl, 'product_ids', cartProdIdsParam);
-                masterPromise = fetch(pCkUrl, { cache: 'no-store' })
-                    .then(function(r){ return r.json(); })
-                    .then(function(pRes){
-                        if (pRes && pRes.success && pRes.data) return pRes;
-                        throw new Error('Proxy checkout-data failed');
-                    })
-                    .catch(function(err){
-                        if (window.recordRxFallback) window.recordRxFallback('/checkout-data', (err && err.message) || 'proxy_unavailable');
-                        return fetch(cfCkUrl, { cache: 'no-store' })
-                            .then(function(r2){ return r2.json(); })
-                            .then(function(cfRes){
-                                if (cfRes && cfRes.success && cfRes.data) return cfRes;
-                                throw new Error('CF checkout-data failed');
-                            });
-                    });
-            } else {
-                masterPromise = fetch(cfCkUrl, { cache: 'no-store' })
-                    .then(function(r){ return r.json(); })
-                    .then(function(pRes){
-                        if (pRes && pRes.success && pRes.data) return pRes;
-                        throw new Error('checkout-data failed');
-                    });
-            }
-            masterPromise = masterPromise.catch(function(){ return {success:false, data:{}}; });
+            // Reuse early parallel fetch started in immediateLocalFirstBoot() if available
+            var masterPromise = startEarlyCheckoutDataFetch(cart) || Promise.resolve({success:false, data:{}});
             p1 = masterPromise.then(function(r) {
                 if (r.success && r.data && r.data.web3_config) {
                     window.web3Config = r.data.web3_config;
@@ -754,6 +819,9 @@ document.addEventListener('DOMContentLoaded', function() {
         Promise.all([p1, p2, p3, p4, p5, p6]).then(function(results) {
         settings = results[0].data || {};
         zones    = (results[1].data || []).map(normalizeDeliveryZone);
+        if (zones.length) {
+            try { localStorage.setItem(getZonesCacheKey(), JSON.stringify(zones)); } catch (e) {}
+        }
         addons   = results[2].data || [];
         allPromos = results[3].data || [];
         addOnceProducts = results[4].data || [];
@@ -1153,7 +1221,8 @@ function loadBdLocationsData() {
 
 function loadBdDivisions() {
     var sel = document.getElementById('divSelect');
-    if (sel) {
+    // Skip rebuilding if HTML already pre-populated all 8 divisions so early user selections are preserved
+    if (sel && sel.options && sel.options.length <= 1) {
         var prev = sel.value;
         var list = (bdLocationsMap && Object.keys(bdLocationsMap).length)
             ? Object.keys(bdLocationsMap)
@@ -1852,25 +1921,29 @@ window.handleCustomPayScreenshot = function(fileInput, methodId) {
     };
 
     var imgbbKey = (settings.review_imgbb_key || '').trim();
+    var compressPromise = (typeof window.rxCompressToWebp === 'function')
+        ? window.rxCompressToWebp(file, 1280, 0.82)
+        : Promise.resolve(file);
+    compressPromise.then(function(optFile) {
     if (imgbbKey) {
         var fd = new FormData();
-        fd.append('image', file);
+        fd.append('image', optFile);
         fetch('https://api.imgbb.com/1/upload?key=' + encodeURIComponent(imgbbKey), { method: 'POST', body: fd })
             .then(function(r) { return r.json(); })
             .then(function(j) {
                 if (j && j.success && j.data && j.data.url) {
-                    doneUrl(j.data.url, 'Screenshot uploaded to ImgBB ✔', '#16a34a');
+                    doneUrl(j.data.url, 'Screenshot uploaded (WebP) ✔', '#16a34a');
                 } else {
                     throw new Error((j && j.error && j.error.message) || 'ImgBB upload failed');
                 }
             })
             .catch(function(err) {
                 var fd2 = new FormData();
-                fd2.append('file', file);
+                fd2.append('file', optFile);
                 fetch('/api/upload-image', { method: 'POST', body: fd2 })
                     .then(function(r2) { return r2.ok ? r2.json() : Promise.reject(err); })
                     .then(function(j2) {
-                        if (j2 && j2.url) doneUrl(j2.url, 'Screenshot uploaded ✔', '#16a34a');
+                        if (j2 && j2.url) doneUrl(j2.url, 'Screenshot uploaded (WebP) ✔', '#16a34a');
                         else throw err;
                     })
                     .catch(function() {
@@ -1881,11 +1954,11 @@ window.handleCustomPayScreenshot = function(fileInput, methodId) {
             });
     } else {
         var fd3 = new FormData();
-        fd3.append('file', file);
+        fd3.append('file', optFile);
         fetch('/api/upload-image', { method: 'POST', body: fd3 })
             .then(function(r3) { return r3.ok ? r3.json() : Promise.reject(new Error('Upload endpoint unavailable')); })
             .then(function(j3) {
-                if (j3 && j3.url) doneUrl(j3.url, 'Screenshot uploaded ✔', '#16a34a');
+                if (j3 && j3.url) doneUrl(j3.url, 'Screenshot uploaded (WebP) ✔', '#16a34a');
                 else throw new Error('No URL');
             })
             .catch(function() {
@@ -1894,6 +1967,7 @@ window.handleCustomPayScreenshot = function(fileInput, methodId) {
                 delete fileInput.dataset.uploading;
             });
     }
+    });
 };
 
 // legacy payOpt kept for backward compat (not used in main flow)
@@ -3775,12 +3849,7 @@ function copyElementText(elId) {
 
 
     <!-- Premium Icons & Offline Logic (Dynamic Injected) -->
-    <script src="https://unpkg.com/lucide@latest" defer></script>
-    <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            if(typeof lucide !== 'undefined') lucide.createIcons();
-        });
-    </script>
+    <script src="https://unpkg.com/lucide@latest" async onload="if(window.lucide)lucide.createIcons()"></script>
 
     <script src="/assets/js/offline-handler.js"></script>
     <script src="/assets/js/tracking.js"></script>
@@ -3822,6 +3891,7 @@ function copyElementText(elId) {
         });
     </script>
     <script src="/assets/js/quick-variant-modal.js"></script>
+    <script src="/assets/js/whatsapp-float.js?v=20261224" defer></script>
 </body>
 </html>
 

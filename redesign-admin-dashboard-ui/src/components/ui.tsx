@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type InputHTMLAttributes, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { Component, useEffect, useRef, useState, type ErrorInfo, type ReactNode, type InputHTMLAttributes, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Check, ChevronLeft, ChevronRight, Code2, HelpCircle, Inbox, Lightbulb, Search, Upload, X, ChevronDown } from "lucide-react";
 import { cn } from "../utils/cn";
 import { getImgThumb, uploadImageFile } from "../lib/api";
@@ -7,7 +7,7 @@ import type { Product, Status, PayStatus } from "../types";
 
 export function Card({ className, children, onClick }: { className?: string; children: ReactNode; onClick?: () => void }) {
   return (
-    <div onClick={onClick} className={cn("rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,.05),0_10px_28px_-14px_rgba(15,23,42,.12)]", onClick && "cursor-pointer transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_16px_36px_-14px_rgba(15,23,42,.22)]", className)}>
+    <div onClick={onClick} className={cn("min-w-0 rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,.05),0_10px_28px_-14px_rgba(15,23,42,.12)]", onClick && "cursor-pointer transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_16px_36px_-14px_rgba(15,23,42,.22)]", className)}>
       {children}
     </div>
   );
@@ -147,6 +147,32 @@ function useScrollLock(locked: boolean) {
   }, [locked]);
 }
 
+function getSheetColors(): { bg: string; fg: string } {
+  const isDark = typeof document !== "undefined" && document.documentElement.getAttribute("data-admin-theme") === "dark";
+  return isDark ? { bg: "#0f172a", fg: "#f1f5f9" } : { bg: "#ffffff", fg: "#0f172a" };
+}
+
+class PopupErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("Popup render error:", error, info);
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+          <div className="font-bold">পপআপ লোড করতে সমস্যা হয়েছে</div>
+          <div className="mt-1 break-all font-mono text-xs">{this.state.error.message}</div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export function Modal({ open, onClose, title, sub, children, footer, wide }: { open: boolean; onClose: () => void; title: ReactNode; sub?: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   useEffect(() => {
     if (!open) return;
@@ -156,20 +182,22 @@ export function Modal({ open, onClose, title, sub, children, footer, wide }: { o
   }, [open, onClose]);
   useScrollLock(open);
   if (!open) return null;
+  const colors = getSheetColors();
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4">
-      <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-[2px] animate-[fade_.15s_ease]" onClick={onClose} />
-      <div className={cn("relative flex max-h-[94dvh] w-full flex-col rounded-t-3xl bg-white shadow-2xl sm:max-h-[92dvh] sm:rounded-3xl animate-[pop_.18s_ease]", wide ? "sm:max-w-3xl" : "sm:max-w-xl")}>
-        <div className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-slate-200 sm:hidden" aria-hidden="true" />
+    <div style={{ position: "fixed", top: 0, right: 0, bottom: 0, left: 0, zIndex: 99990 }}>
+      <div style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, backgroundColor: "rgba(15, 23, 42, 0.58)" }} onClick={onClose} />
+      <div style={{ position: "absolute", top: 0, right: 0, bottom: 0, zIndex: 2, width: "100%", height: "100%", display: "flex", flexDirection: "column", backgroundColor: colors.bg, color: colors.fg, opacity: 1, visibility: "visible" }} className={cn("left-0 bg-white shadow-2xl sm:left-auto", wide ? "sm:max-w-3xl" : "sm:max-w-[560px]")}>
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:gap-4 sm:px-6 sm:py-4">
           <div className="min-w-0">
-            <h2 className="text-base font-semibold text-slate-900 sm:text-lg">{title}</h2>
+            <h2 className="truncate text-base font-semibold text-slate-900 sm:text-lg">{title}</h2>
             {sub && <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">{sub}</p>}
           </div>
-          <button onClick={onClose} aria-label="Close" className="shrink-0 rounded-xl p-2.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 sm:p-2"><X size={18} /></button>
+          <button onClick={onClose} aria-label="Close" className="shrink-0 rounded-xl p-2.5 text-slate-400 hover:bg-slate-100 sm:p-2"><X size={18} /></button>
         </div>
-        <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">{children}</div>
-        {footer && <div className="pb-safe flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/60 px-4 py-3 max-sm:[&>*]:flex-1 sm:rounded-b-3xl sm:px-6 sm:py-3.5">{footer}</div>}
+        <div style={{ minHeight: 0 }} className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">
+          <PopupErrorBoundary>{children}</PopupErrorBoundary>
+        </div>
+        {footer && <div className="pb-safe flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50/60 px-4 py-3 max-sm:[&>*]:flex-1 sm:px-6 sm:py-3.5">{footer}</div>}
       </div>
     </div>
   );
@@ -183,10 +211,11 @@ export function Drawer({ open, onClose, title, sub, children, footer }: { open: 
   }, [open, onClose]);
   useScrollLock(open);
   if (!open) return null;
+  const colors = getSheetColors();
   return (
-    <div className="fixed inset-0 z-50">
-      <div className="absolute inset-0 bg-slate-900/40 animate-[fade_.15s_ease]" onClick={onClose} />
-      <div className="absolute right-0 top-0 flex h-[100dvh] w-full max-w-full flex-col bg-white shadow-2xl animate-[slide_.2s_ease] sm:max-w-[560px]">
+    <div style={{ position: "fixed", top: 0, right: 0, bottom: 0, left: 0, zIndex: 99990 }}>
+      <div style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, backgroundColor: "rgba(15, 23, 42, 0.58)" }} onClick={onClose} />
+      <div style={{ position: "absolute", top: 0, right: 0, bottom: 0, zIndex: 2, width: "100%", height: "100%", display: "flex", flexDirection: "column", backgroundColor: colors.bg, color: colors.fg, opacity: 1, visibility: "visible" }} className="left-0 bg-white shadow-2xl sm:left-auto sm:max-w-[560px]">
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:gap-4 sm:px-6 sm:py-4">
           <div className="min-w-0">
             <h2 className="truncate text-base font-semibold text-slate-900 sm:text-lg">{title}</h2>
@@ -194,7 +223,9 @@ export function Drawer({ open, onClose, title, sub, children, footer }: { open: 
           </div>
           <button onClick={onClose} aria-label="Close" className="shrink-0 rounded-xl p-2.5 text-slate-400 hover:bg-slate-100 sm:p-2"><X size={18} /></button>
         </div>
-        <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">{children}</div>
+        <div style={{ minHeight: 0 }} className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">
+          <PopupErrorBoundary>{children}</PopupErrorBoundary>
+        </div>
         {footer && <div className="pb-safe flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50/60 px-4 py-3 max-sm:[&>*]:flex-1 sm:px-6 sm:py-3.5">{footer}</div>}
       </div>
     </div>

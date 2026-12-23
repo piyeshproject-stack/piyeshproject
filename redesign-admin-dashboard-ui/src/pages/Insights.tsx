@@ -206,18 +206,20 @@ export function Insights() {
       />
 
       {/* ── Sticky Control Strip ── */}
-      <div className="sticky top-16 z-20 -mx-4 border-b border-slate-200/80 bg-slate-50/95 px-4 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6 shadow-xs">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <Tabs<View>
-            value={view}
-            onChange={setView}
-            tabs={[
-              { id: "board", label: <span className="flex items-center gap-1.5"><LayoutDashboard size={14} /> Executive Board</span> },
-              { id: "all", label: <span className="flex items-center gap-1.5"><BarChart3 size={14} /> All Metrics</span>, count: INSIGHTS.length },
-              { id: "lab", label: <span className="flex items-center gap-1.5"><FlaskConical size={14} /> Research Lab</span> },
-            ]}
-          />
-          <div className="flex flex-wrap items-center gap-2.5">
+      <div className="sticky top-14 z-20 -mx-3 border-b border-slate-200/80 bg-slate-50/95 px-3 py-2.5 shadow-xs sm:top-16 sm:-mx-6 sm:px-6 sm:backdrop-blur-md">
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="overflow-x-auto pb-0.5">
+            <Tabs<View>
+              value={view}
+              onChange={setView}
+              tabs={[
+                { id: "board", label: <span className="flex items-center gap-1.5"><LayoutDashboard size={14} /> Executive Board</span> },
+                { id: "all", label: <span className="flex items-center gap-1.5"><BarChart3 size={14} /> All Metrics</span>, count: INSIGHTS.length },
+                { id: "lab", label: <span className="flex items-center gap-1.5"><FlaskConical size={14} /> Research Lab</span> },
+              ]}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             <Chips
               options={[
                 { id: "7", label: "7 days" },
@@ -242,7 +244,7 @@ export function Insights() {
       {view === "board" && (
         <div className="space-y-6">
           {/* Executive Command Strip: Top 4 KPI Metrics */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5 xl:grid-cols-4 xl:gap-4">
             {/* 1. Net Revenue */}
             <div
               onClick={() => setZoom(insightMap.get("rev_total") || null)}
@@ -866,8 +868,8 @@ function ResearchLab({
               {c === "line" && <LineChart points={res.rows.map((r) => ({ x: r.label, y: r.value }))} fmt={fmt} height={300} />}
               {c === "donut" && <Donut rows={res.rows.filter((r) => r.value > 0)} fmt={fmt} size={190} />}
               {c === "table" && (
-                <div className="overflow-hidden rounded-2xl border border-slate-200">
-                  <table className="w-full text-xs">
+                <div className="overflow-x-auto rounded-2xl border border-slate-200">
+                  <table className="w-full min-w-[420px] text-xs">
                     <thead>
                       <tr>
                         <Th>{dim.label}</Th>

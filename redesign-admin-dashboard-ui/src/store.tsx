@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
-  Addon, AuthUser, Banner, Brand, BrandColors, Category, CryptoCoin, Customer,
+  Addon, AuthUser, Banner, Brand, BrandColors, Category, CryptoCoin, Customer, CustomerVideo,
   CustomPaymentMethod, FraudReport, LogEntry, MessagingApp, Order, OrderItem, OrderPaymentProof, PayStatus, Perm, Product, Promo, Review,
   Section, Session, Settings, SizeGuide, Staff, Status, Variant, Zone,
 } from "./types";
@@ -95,6 +95,17 @@ const INITIAL_SETTINGS: Settings = {
   cryptoCoins: [],
   customPaymentMethods: [],
   megaSale: { enabled: true, productIds: ["", "", ""], title: "", subtitle: "" },
+  supportDock: {
+    whatsappEnabled: true,
+    whatsapp: "",
+    telegramEnabled: false,
+    telegram: "",
+    callEnabled: false,
+    call: "",
+    imoEnabled: false,
+    imo: "",
+    aiEnabled: true,
+  },
   messagingApps: [],
   pickup: false,
   pickupAddress: "",
@@ -248,6 +259,8 @@ function useStoreValue() {
   const [productsList, setProductsList] = useState<Product[]>([]);
   const [ordersList, setOrdersList] = useState<Order[]>([]);
   const [reviewsList, setReviewsList] = useState<Review[]>([]);
+  const [customerVideosList, setCustomerVideosList] = useState<CustomerVideo[]>([]);
+  const videosTableReadyRef = useRef<boolean>(false);
   const [promosList, setPromosList] = useState<Promo[]>([]);
   const [zonesList, setZonesList] = useState<Zone[]>([]);
   const [addonsList, setAddonsList] = useState<Addon[]>([]);
@@ -555,6 +568,29 @@ function useStoreValue() {
         aiUserKey: aiCfg.userKey || "",
         aiModel: aiCfg.adminModel || "Flash",
         aiAudioModel: aiCfg.audioModel || "gemini-2.5-flash-native-audio-preview",
+        supportDock: aiCfg.supportDock && typeof aiCfg.supportDock === "object"
+          ? {
+              whatsappEnabled: aiCfg.supportDock.whatsappEnabled !== false,
+              whatsapp: String(aiCfg.supportDock.whatsapp || sr.whatsapp_number || ""),
+              telegramEnabled: Boolean(aiCfg.supportDock.telegramEnabled),
+              telegram: String(aiCfg.supportDock.telegram || ""),
+              callEnabled: Boolean(aiCfg.supportDock.callEnabled),
+              call: String(aiCfg.supportDock.call || ""),
+              imoEnabled: Boolean(aiCfg.supportDock.imoEnabled),
+              imo: String(aiCfg.supportDock.imo || ""),
+              aiEnabled: aiCfg.supportDock.aiEnabled !== false,
+            }
+          : {
+              whatsappEnabled: true,
+              whatsapp: String(sr.whatsapp_number || ""),
+              telegramEnabled: false,
+              telegram: "",
+              callEnabled: false,
+              call: "",
+              imoEnabled: false,
+              imo: "",
+              aiEnabled: aiCfg.chatEnabled !== false || aiCfg.voiceEnabled !== false,
+            },
         aiChat: aiCfg.chatEnabled !== undefined ? Boolean(aiCfg.chatEnabled) : true,
         aiVoice: aiCfg.voiceEnabled !== undefined ? Boolean(aiCfg.voiceEnabled) : true,
         aiCompare: aiCfg.compareEnabled !== undefined ? Boolean(aiCfg.compareEnabled) : true,
@@ -777,26 +813,50 @@ function useStoreValue() {
         })
       );
 
-      // 6. Banners
+      // 6. Banners (parse JSON link_url for area hotspots & outbound URL flags)
+      const parseBannerLink = (rawVal: any) => {
+        const raw = String(rawVal || "").trim();
+        if (raw.startsWith("{") && raw.endsWith("}")) {
+          try {
+            const obj = JSON.parse(raw);
+            if (obj && typeof obj === "object") {
+              const t = String(obj.type || "").toLowerCase();
+              const isArea = t === "area";
+              return {
+                link: String(obj.url || ""),
+                linkType: isArea ? (obj.outbound ? "external" : "area") : (t === "external" || t === "outbound" || obj.outbound ? "external" : "url"),
+                areaX: obj.x !== undefined ? Number(obj.x) : undefined,
+                areaY: obj.y !== undefined ? Number(obj.y) : undefined,
+                areaW: obj.w !== undefined ? Number(obj.w) : undefined,
+                areaH: obj.h !== undefined ? Number(obj.h) : undefined,
+              };
+            }
+          } catch {}
+        }
+        return { link: raw, linkType: "url", areaX: undefined, areaY: undefined, areaW: undefined, areaH: undefined };
+      };
       setBannersList(
-        (banRows || []).map((b: any, idx: number): Banner => ({
-          id: String(b.id),
-          title: String(b.title || ""),
-          subtitle: String(b.subtitle || ""),
-          imageUrl: b.image_url ? String(b.image_url) : "",
-          brandId: b.brand_id ? String(b.brand_id) : "main",
-          hue: hashHue(String(b.id || idx)),
-          link: String(b.link_url || ""),
-          linkType: b.link_type ? String(b.link_type) : "url",
-          areaX: b.area_x !== undefined ? Number(b.area_x) : undefined,
-          areaY: b.area_y !== undefined ? Number(b.area_y) : undefined,
-          areaW: b.area_w !== undefined ? Number(b.area_w) : undefined,
-          areaH: b.area_h !== undefined ? Number(b.area_h) : undefined,
-          sort: Number(b.sort_order ?? idx + 1),
-          active: Boolean(Number(b.is_active ?? 1)),
-          impressions: Number(b.impressions ?? 0),
-          clicks: Number(b.clicks ?? 0),
-        }))
+        (banRows || []).map((b: any, idx: number): Banner => {
+          const parsedLink = parseBannerLink(b.link_url);
+          return {
+            id: String(b.id),
+            title: String(b.title || ""),
+            subtitle: String(b.subtitle || ""),
+            imageUrl: b.image_url ? String(b.image_url) : "",
+            brandId: b.brand_id ? String(b.brand_id) : "main",
+            hue: hashHue(String(b.id || idx)),
+            link: parsedLink.link,
+            linkType: parsedLink.linkType || (b.link_type ? String(b.link_type) : "url"),
+            areaX: parsedLink.areaX ?? (b.area_x !== undefined ? Number(b.area_x) : undefined),
+            areaY: parsedLink.areaY ?? (b.area_y !== undefined ? Number(b.area_y) : undefined),
+            areaW: parsedLink.areaW ?? (b.area_w !== undefined ? Number(b.area_w) : undefined),
+            areaH: parsedLink.areaH ?? (b.area_h !== undefined ? Number(b.area_h) : undefined),
+            sort: Number(b.sort_order ?? idx + 1),
+            active: Boolean(Number(b.is_active ?? 1)),
+            impressions: Number(b.impressions ?? 0),
+            clicks: Number(b.clicks ?? 0),
+          };
+        })
       );
 
       // 7. Home Sections
@@ -889,6 +949,31 @@ function useStoreValue() {
           hasPhoto: Boolean(r.review_image),
         }))
       );
+
+      // 11b. Customer Video Reviews (auto-creates table lazily so existing stores never break)
+      if (hasFeature("rev")) {
+        try {
+          if (!videosTableReadyRef.current) {
+            await d1AdminQuery(
+              "CREATE TABLE IF NOT EXISTS customer_videos (id TEXT PRIMARY KEY, title TEXT NOT NULL, video_url TEXT NOT NULL, sort_order INTEGER DEFAULT 0, is_active INTEGER DEFAULT 1, created_at TEXT DEFAULT CURRENT_TIMESTAMP)"
+            );
+            videosTableReadyRef.current = true;
+          }
+          const vRows = await safeQ("SELECT id, title, video_url, sort_order, is_active, created_at FROM customer_videos ORDER BY sort_order ASC, created_at DESC");
+          setCustomerVideosList(
+            (vRows || []).map((v: any, idx: number): CustomerVideo => ({
+              id: String(v.id),
+              title: String(v.title || ""),
+              videoUrl: String(v.video_url || ""),
+              sort: Number(v.sort_order ?? idx + 1),
+              active: Boolean(Number(v.is_active ?? 1)),
+              createdAt: v.created_at ? String(v.created_at) : undefined,
+            }))
+          );
+        } catch {
+          setCustomerVideosList([]);
+        }
+      }
 
       // 12. Master Admin Only: Staff, Active Sessions, Master Status, Audit Logs
       if (!isStaff && hasFeature("stf")) {
@@ -1475,10 +1560,19 @@ function useStoreValue() {
     add: (b) => {
       const id = b.id || ("ban_" + Date.now());
       const next = { ...b, id };
+      const hasArea = [next.areaX, next.areaY, next.areaW, next.areaH].every((v) => typeof v === "number" && Number.isFinite(v));
+      const isOutbound = next.linkType === "external" || next.linkType === "outbound";
+      const serializedLink = (next.link && (hasArea || isOutbound || next.linkType === "area"))
+        ? JSON.stringify(
+            hasArea
+              ? { type: "area", url: next.link.trim(), outbound: isOutbound, x: next.areaX, y: next.areaY, w: next.areaW, h: next.areaH }
+              : { type: "external", url: next.link.trim(), outbound: true }
+          )
+        : (next.link || "").trim();
       setBannersList((prev) => [...prev, next]);
       d1AdminQuery(
         "INSERT INTO banners (id, image_url, title, subtitle, link_url, is_active, sort_order, brand_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        [id, next.imageUrl || "", next.title, next.subtitle, next.link, next.active ? 1 : 0, next.sort || 1, next.brandId && next.brandId !== "main" ? next.brandId : null]
+        [id, next.imageUrl || "", next.title, next.subtitle, serializedLink, next.active ? 1 : 0, next.sort || 1, next.brandId && next.brandId !== "main" ? next.brandId : null]
       ).catch((e) => toast(e.message, "err"));
     },
     update: (id, p) => {
@@ -1486,9 +1580,18 @@ function useStoreValue() {
         const list = prev.map((i) => (i.id === id ? { ...i, ...p } : i));
         const cur = list.find((i) => i.id === id);
         if (cur) {
+          const hasArea = [cur.areaX, cur.areaY, cur.areaW, cur.areaH].every((v) => typeof v === "number" && Number.isFinite(v));
+          const isOutbound = cur.linkType === "external" || cur.linkType === "outbound";
+          const serializedLink = (cur.link && (hasArea || isOutbound || cur.linkType === "area"))
+            ? JSON.stringify(
+                hasArea
+                  ? { type: "area", url: cur.link.trim(), outbound: isOutbound, x: cur.areaX, y: cur.areaY, w: cur.areaW, h: cur.areaH }
+                  : { type: "external", url: cur.link.trim(), outbound: true }
+              )
+            : (cur.link || "").trim();
           d1AdminQuery(
             "UPDATE banners SET image_url = ?, title = ?, subtitle = ?, link_url = ?, is_active = ?, sort_order = ?, brand_id = ? WHERE id = ?",
-            [cur.imageUrl || "", cur.title, cur.subtitle, cur.link, cur.active ? 1 : 0, cur.sort || 1, cur.brandId && cur.brandId !== "main" ? cur.brandId : null, id]
+            [cur.imageUrl || "", cur.title, cur.subtitle, serializedLink, cur.active ? 1 : 0, cur.sort || 1, cur.brandId && cur.brandId !== "main" ? cur.brandId : null, id]
           ).catch((e) => toast(e.message, "err"));
         }
         return list;
@@ -1552,6 +1655,76 @@ function useStoreValue() {
       d1AdminQuery("DELETE FROM home_sections WHERE id = ?", [id]).catch((e) => toast(e.message, "err"));
     },
   }), [sectionsList, toast]);
+
+  const ensureCustomerVideosTable = useCallback(async () => {
+    if (videosTableReadyRef.current) return;
+    await d1AdminQuery(
+      "CREATE TABLE IF NOT EXISTS customer_videos (id TEXT PRIMARY KEY, title TEXT NOT NULL, video_url TEXT NOT NULL, sort_order INTEGER DEFAULT 0, is_active INTEGER DEFAULT 1, created_at TEXT DEFAULT CURRENT_TIMESTAMP)"
+    );
+    videosTableReadyRef.current = true;
+  }, []);
+
+  const customerVideos: Coll<CustomerVideo> = useMemo(() => ({
+    items: customerVideosList,
+    set: setCustomerVideosList,
+    add: (v) => {
+      const id = v.id || ("vid_" + Date.now());
+      const createdAt = v.createdAt || new Date().toISOString();
+      const next: CustomerVideo = { ...v, id, createdAt };
+      setCustomerVideosList((prev) => [...prev, next].sort((a, b) => a.sort - b.sort));
+      ensureCustomerVideosTable()
+        .then(() =>
+          d1AdminQuery(
+            "INSERT INTO customer_videos (id, title, video_url, sort_order, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            [id, next.title, next.videoUrl, Number(next.sort || 0), next.active ? 1 : 0, createdAt]
+          )
+        )
+        .catch((e) => toast(e.message, "err"));
+    },
+    update: (id, p) => {
+      setCustomerVideosList((prev) => {
+        const list = prev.map((i) => (i.id === id ? { ...i, ...p } : i));
+        const cur = list.find((i) => i.id === id);
+        if (cur) {
+          ensureCustomerVideosTable()
+            .then(() =>
+              d1AdminQuery(
+                "UPDATE customer_videos SET title = ?, video_url = ?, sort_order = ?, is_active = ? WHERE id = ?",
+                [cur.title, cur.videoUrl, Number(cur.sort || 0), cur.active ? 1 : 0, id]
+              )
+            )
+            .catch((e) => toast(e.message, "err"));
+        }
+        return list;
+      });
+    },
+    remove: (id) => {
+      setCustomerVideosList((prev) => prev.filter((i) => i.id !== id));
+      ensureCustomerVideosTable()
+        .then(() => d1AdminQuery("DELETE FROM customer_videos WHERE id = ?", [id]))
+        .catch((e) => toast(e.message, "err"));
+    },
+  }), [customerVideosList, ensureCustomerVideosTable, toast]);
+
+  const reorderCustomerVideos = useCallback(async (orderedIds: string[]) => {
+    const orderMap = new Map(orderedIds.map((id, idx) => [id, idx + 1]));
+    setCustomerVideosList((prev) =>
+      prev
+        .map((v) => (orderMap.has(v.id) ? { ...v, sort: orderMap.get(v.id)! } : v))
+        .sort((a, b) => a.sort - b.sort)
+    );
+    try {
+      await ensureCustomerVideosTable();
+      await d1AdminBatch(
+        orderedIds.map((id, idx) => ({
+          sql: "UPDATE customer_videos SET sort_order = ? WHERE id = ?",
+          params: [idx + 1, id],
+        }))
+      );
+    } catch (e: any) {
+      toast(e?.message || "Failed to save video order", "err");
+    }
+  }, [ensureCustomerVideosTable, toast]);
 
   const staff: Coll<Staff> = useMemo(() => ({
     items: staffList,
@@ -1664,6 +1837,7 @@ function useStoreValue() {
         web3WalletAddress: (next.web3WalletAddress || "").trim(),
         customPaymentMethods: next.customPaymentMethods || [],
         megaSale: next.megaSale || { enabled: true, productIds: ["", "", ""], title: "", subtitle: "" },
+        supportDock: next.supportDock || INITIAL_SETTINGS.supportDock,
       }),
     };
 
@@ -1827,7 +2001,7 @@ function useStoreValue() {
   const customers = useMemo(() => buildCustomers(orders.items), [orders.items]);
 
   return {
-    brands, categories, products, orders, reviews, promos, zones, addons, banners, sections, staff, logs, sessions,
+    brands, categories, products, orders, reviews, customerVideos, reorderCustomerVideos, promos, zones, addons, banners, sections, staff, logs, sessions,
     settings,
     setSettings,
     customCss,

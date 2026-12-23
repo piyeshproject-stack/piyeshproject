@@ -163,7 +163,7 @@ if (rawBrandColors) {
             fs.writeFileSync(path.join(__dirname, 'assets', 'css', 'theme.css'), cssTheme, 'utf8');
             console.log('✅ assets/css/theme.css synced from BRAND_COLORS environment variable!');
         }
-    } catch(e) {
+    } catch (e) {
         console.warn('Could not parse BRAND_COLORS during build:', e.message);
     }
 }

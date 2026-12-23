@@ -169,40 +169,145 @@ export async function d1AdminBatch(queries: { sql: string; params?: unknown[] }[
   return d.result;
 }
 
-// ── Real Image Upload (Cloudflare R2 / ImgBB / Compressed WebP DataURL Fallback) ──
+// ── Real Image Upload (Auto in-device WebP -> Cloudflare R2 / ImgBB / Compressed WebP DataURL Fallback) ──
 export async function uploadImageFile(file: File, opts?: { provider?: string; imgbbKey?: string }): Promise<string> {
   const provider = (opts?.provider || "R2").toLowerCase();
   const imgbbKey = (opts?.imgbbKey || "").trim();
 
-  // 1. Try ImgBB if configured or selected
-  if ((provider === "imgbb" || imgbbKey) && imgbbKey) {
+  // Always convert non-SVG, non-GIF uploads to compact WebP in-device before upload
+  let uploadFile = file;
+  const isSvgOrGif =
+    file.type === "image/svg+xml" ||
+    file.type === "image/gif" ||
+    /\.(svg|gif)$/i.test(file.name || "");
+  const isAlreadyCompactWebp =
+    (file.type === "image/webp" || /\.webp$/i.test(file.name || "")) &&
+    file.size <= 300 * 1024;
+  if (!isSvgOrGif && !isAlreadyCompactWebp) {
+    uploadFile = await compressImageToBlob(file, 1280, 0.82, "opt");
+  }
+
+  // 1. Try ImgBB if explicitly configured/selected
+  if (provider === "imgbb" && imgbbKey) {
     try {
       const fd = new FormData();
-      fd.append("image", file);
+      fd.append("image", uploadFile);
       const r = await fetch(`https://api.imgbb.com/1/upload?key=${encodeURIComponent(imgbbKey)}`, { method: "POST", body: fd });
       const j = await r.json();
       if (j?.success && j?.data?.url) return j.data.url as string;
     } catch {}
   }
 
-  // 2. Try Cloudflare R2 /api/upload-image endpoint on current origin
-  try {
-    const fd = new FormData();
-    fd.append("file", file);
-    const tok = getAdminToken();
-    const r = await fetch("/api/upload-image", {
-      method: "POST",
-      headers: tok ? { Authorization: "Bearer " + tok } : {},
-      body: fd,
-    });
-    if (r.ok) {
-      const j = await r.json();
-      if (j?.url) return j.url as string;
-    }
-  } catch {}
+  // 2. Primary Cloudflare R2 endpoint (/api/r2-upload) on current origin
+  const tok = getAdminToken();
+  for (const endpoint of ["/api/r2-upload", "/api/upload-image"]) {
+    try {
+      const fd = new FormData();
+      fd.append("file", uploadFile);
+      const r = await fetch(endpoint, {
+        method: "POST",
+        headers: tok ? { Authorization: "Bearer " + tok } : {},
+        body: fd,
+      });
+      if (r.ok) {
+        const j = await r.json();
+        if (j?.url) return j.url as string;
+      }
+    } catch {}
+  }
 
-  // 3. Fallback: Client-side compressed WebP/JPEG data URL
-  return await compressImageToDataUrl(file, 960, 0.84);
+  // 3. Fallback to ImgBB if key is available even when R2 was primary
+  if (imgbbKey && provider !== "imgbb") {
+    try {
+      const fd = new FormData();
+      fd.append("image", uploadFile);
+      const r = await fetch(`https://api.imgbb.com/1/upload?key=${encodeURIComponent(imgbbKey)}`, { method: "POST", body: fd });
+      const j = await r.json();
+      if (j?.success && j?.data?.url) return j.data.url as string;
+    } catch {}
+  }
+
+  // 4. Fallback: Client-side compressed WebP/JPEG data URL
+  return await compressImageToDataUrl(uploadFile, 960, 0.84);
+}
+
+export interface R2ImageInspectItem {
+  url: string;
+  owned: boolean;
+  exists: boolean;
+  key: string;
+  size: number;
+  contentType: string;
+  isWebp: boolean;
+  needsCompression: boolean;
+}
+
+export async function inspectR2Images(urls: string[]): Promise<R2ImageInspectItem[]> {
+  const unique = Array.from(new Set(urls.map((u) => String(u || "").split("#")[0].split("?")[0].trim()).filter((u) => /^https?:\/\//i.test(u)))).slice(0, 30);
+  if (!unique.length) return [];
+  const tok = getAdminToken();
+  const r = await fetch(`/api/r2-upload?inspect_urls=${encodeURIComponent(unique.join(","))}`, {
+    method: "GET",
+    headers: tok ? { Authorization: "Bearer " + tok } : {},
+  });
+  if (!r.ok) return [];
+  const j: any = await r.json().catch(() => null);
+  return (j?.success && Array.isArray(j.items)) ? j.items : [];
+}
+
+/**
+ * Download an owned R2 image via CORS-safe admin proxy, compress it to WebP in-device,
+ * and atomically overwrite the EXACT same R2 object key so the public URL never changes
+ * and the old uncompressed object is deleted/replaced immediately.
+ */
+export async function compressAndReplaceR2ImageInPlace(
+  url: string,
+  opts?: { maxDim?: number; quality?: number }
+): Promise<{ url: string; oldSize: number; newSize: number; savedBytes: number; contentType: string }> {
+  const cleanUrl = String(url || "").split("#")[0].split("?")[0].trim();
+  const tok = getAdminToken();
+  const headers = tok ? { Authorization: "Bearer " + tok } : undefined;
+
+  const res = await fetch(`/api/r2-upload?proxy_url=${encodeURIComponent(cleanUrl)}`, {
+    method: "GET",
+    headers,
+  });
+  if (!res.ok) {
+    throw new Error(`Could not read R2 image (HTTP ${res.status})`);
+  }
+  const origBlob = await res.blob();
+  const origType = origBlob.type || "image/jpeg";
+  const oldSize = origBlob.size;
+  const origName = cleanUrl.split("/").pop() || "product-image.jpg";
+  const rawFile = new File([origBlob], origName, { type: origType });
+
+  const webpFile = await compressImageToBlob(rawFile, opts?.maxDim || 1280, opts?.quality || 0.82, "opt");
+  if (!webpFile || (webpFile.type === origType && webpFile.size >= oldSize)) {
+    return { url: cleanUrl, oldSize, newSize: oldSize, savedBytes: 0, contentType: origType };
+  }
+
+  const fd = new FormData();
+  fd.append("file", webpFile);
+  fd.append("overwrite_url", cleanUrl);
+
+  const up = await fetch("/api/r2-upload", {
+    method: "POST",
+    headers,
+    body: fd,
+  });
+  const j: any = await up.json().catch(() => ({ success: false, error: `HTTP ${up.status}` }));
+  if (!up.ok || !j?.success) {
+    throw new Error(j?.error || `In-place R2 replace failed (HTTP ${up.status})`);
+  }
+
+  const newSize = Number(j.size || webpFile.size);
+  return {
+    url: j.url || cleanUrl,
+    oldSize,
+    newSize,
+    savedBytes: Math.max(0, oldSize - newSize),
+    contentType: j.type || webpFile.type,
+  };
 }
 
 // ── 3D Model (.glb / .gltf / .usdz / .html) Upload via Cloudflare R2 ──

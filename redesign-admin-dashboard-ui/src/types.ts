@@ -208,6 +208,15 @@ export interface Review {
   hasPhoto: boolean;
 }
 
+export interface CustomerVideo {
+  id: string;
+  title: string;
+  videoUrl: string;
+  sort: number;
+  active: boolean;
+  createdAt?: string;
+}
+
 export interface Promo {
   id: string;
   code: string;
@@ -397,6 +406,18 @@ export interface OrderPaymentProof {
   screenshotUrl?: string;
 }
 
+export interface SupportDockConfig {
+  whatsappEnabled: boolean;
+  whatsapp: string;
+  telegramEnabled: boolean;
+  telegram: string;
+  callEnabled: boolean;
+  call: string;
+  imoEnabled: boolean;
+  imo: string;
+  aiEnabled: boolean;
+}
+
 export interface MegaSaleConfig {
   enabled: boolean;
   productIds: string[];
@@ -442,6 +463,7 @@ export interface Settings {
   cryptoCoins: CryptoCoin[];
   customPaymentMethods: CustomPaymentMethod[];
   megaSale?: MegaSaleConfig;
+  supportDock?: SupportDockConfig;
   messagingApps: MessagingApp[];
   pickup: boolean;
   pickupAddress: string;

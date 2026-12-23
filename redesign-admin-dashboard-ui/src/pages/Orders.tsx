@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { Ban, CheckCircle2, Copy, Download, MapPin, MessageCircle, Package, Phone, Printer, Save, ShieldAlert, ShieldCheck, Trash2, Truck, X } from "lucide-react";
+import { Ban, CheckCircle2, Copy, Download, MapPin, MessageCircle, Package, Phone, Printer, Save, Send, ShieldAlert, ShieldCheck, Trash2, Truck, X } from "lucide-react";
 import { useStore } from "../store";
 import { go, useRoute } from "../router";
 import { Avatar, Badge, Button, Card, Check2, Chips, ConfirmButton, Drawer, Empty, Field, Input, Modal, PayBadge, Pager, SearchBox, Select, StatusBadge, Tabs, Td, Textarea, Th, usePaged } from "../components/ui";
 import { FraudCheckModal } from "../components/FraudCheckModal";
+import { SteadfastModal } from "../components/SteadfastModal";
+import { getSteadfastConfig } from "../lib/steadfast";
 import { getRiskTagStyle, isRiskyCondition, normalizeBDPhone } from "../lib/fraudRules";
 import { ago, dateFull, downloadCSV, money, timeFull } from "../lib/format";
 import { hasFeature } from "../lib/features";
@@ -13,6 +15,10 @@ import type { FraudReport, Order, Status } from "../types";
 const FLOW: Status[] = ["Pending", "Confirmed", "Processing", "Shipped", "Delivered"];
 const NEXT: Partial<Record<Status, Status>> = { Pending: "Confirmed", Confirmed: "Processing", Processing: "Shipped", Shipped: "Delivered" };
 const NEXT_LABEL: Partial<Record<Status, string>> = { Pending: "Confirm order", Confirmed: "Start processing", Processing: "Mark as shipped", Shipped: "Mark as delivered" };
+const STAGE_RANK: Record<Status, number> = { Pending: 0, Confirmed: 1, Processing: 2, Shipped: 3, Delivered: 4, Cancelled: 5 };
+const AUTO_DEL_30D_KEY = "rx_auto_delete_30d";
+const AUTO_DEL_LAST_KEY = "rx_auto_delete_30d_last";
+const THIRTY_DAYS_MS = 30 * 86400000;
 
 const calcCollectDue = (o: Order): number => {
   if (o.status === "Cancelled" || o.status === "Delivered") return 0;
@@ -48,7 +54,63 @@ export function Orders() {
   const [openId, setOpenId] = useState<string | null>(query.get("id"));
   const [cancelFor, setCancelFor] = useState<Order | null>(null);
   const [fraudModal, setFraudModal] = useState<{ order: Order; mode: "check" | "details" } | null>(null);
+  const [steadfastOrder, setSteadfastOrder] = useState<Order | null>(null);
+  const [steadfastSettingsOpen, setSteadfastSettingsOpen] = useState(false);
+  const [cleanupOpen, setCleanupOpen] = useState(false);
+  const [bulkDelOpen, setBulkDelOpen] = useState(false);
+  const [bulkConflict, setBulkConflict] = useState<{ target: Status; conflicts: Order[]; valid: Order[] } | null>(null);
+  const [autoDelete30d, setAutoDelete30d] = useState<boolean>(() => {
+    try { return localStorage.getItem(AUTO_DEL_30D_KEY) === "1"; } catch { return false; }
+  });
   const [courierDraft, setCourierDraft] = useState({ courierName: "", trackingNumber: "", trackingUrl: "", note: "" });
+
+  const old30dOrders = useMemo(
+    () => orders.items.filter((o) => {
+      const ts = new Date(o.date).getTime();
+      return Number.isFinite(ts) && Date.now() - ts > THIRTY_DAYS_MS;
+    }),
+    [orders.items]
+  );
+
+  // Automatic 30-day order cleanup (runs at most once every 24h when toggle is enabled)
+  useEffect(() => {
+    if (!autoDelete30d || !canDelete || old30dOrders.length === 0) return;
+    try {
+      const last = Number(localStorage.getItem(AUTO_DEL_LAST_KEY) || 0);
+      if (Date.now() - last < 86400000) return;
+      localStorage.setItem(AUTO_DEL_LAST_KEY, String(Date.now()));
+    } catch {}
+    const count = old30dOrders.length;
+    old30dOrders.forEach((o) => orders.remove(o.id));
+    log(`Auto-deleted ${count} orders older than 30 days`, "Orders");
+    toast(`৩০ দিনের পুরোনো ${count}টি অর্ডার অটো ডিলিট হয়েছে`);
+  }, [autoDelete30d, canDelete, old30dOrders.length]); // eslint-disable-line
+
+  const toggleAutoDelete30d = (next: boolean) => {
+    setAutoDelete30d(next);
+    try { localStorage.setItem(AUTO_DEL_30D_KEY, next ? "1" : "0"); } catch {}
+    toast(next ? "Auto-delete 30d+ চালু হয়েছে" : "Auto-delete 30d+ বন্ধ করা হয়েছে");
+  };
+
+  const deleteAll30dOrders = () => {
+    if (!canDelete) return toast("Missing delete permission", "err");
+    const ids = old30dOrders.map((o) => o.id);
+    if (ids.length === 0) return setCleanupOpen(false);
+    ids.forEach((id) => orders.remove(id));
+    log(`Deleted ${ids.length} orders older than 30 days`, "Orders");
+    toast(`৩০ দিনের পুরোনো ${ids.length}টি অর্ডার ডিলিট হয়েছে ✔`);
+    setCleanupOpen(false);
+  };
+
+  const confirmBulkDelete = () => {
+    if (!canDelete) return toast("Missing delete permission", "err");
+    const count = sel.length;
+    sel.forEach((id) => orders.remove(id));
+    log(`Bulk deleted ${count} orders`, "Orders");
+    toast(`${count}টি অর্ডার ডিলিট করা হয়েছে ✔`);
+    setSel([]);
+    setBulkDelOpen(false);
+  };
 
   const countSiteDelivered = (phone: string) => {
     const clean = normalizeBDPhone(phone);
@@ -122,17 +184,45 @@ export function Orders() {
   const pg = usePaged(list, 12);
   useEffect(() => { pg.setPage(0); setSel([]); /* eslint-disable-next-line */ }, [tab, q, pay, method, type, brand, sort, when]);
 
-  const setStatus = (o: Order, s: Status, extra?: Partial<Order>) => {
+  const setStatus = (o: Order, s: Status, extra?: Partial<Order>, skipSteadfastPopup = false) => {
     if (!canEdit) return toast("You don't have permission to edit orders", "err");
+    const wasPending = o.status === "Pending";
     const patch: Partial<Order> = { status: s, ...extra };
     if (s === "Delivered") { patch.payStatus = "Paid"; patch.deliveryDays = o.deliveryDays || 2; }
     orders.update(o.id, patch);
     log(`Order status → ${s}`, o.id);
     toast(`${o.id} → ${s}`);
+    // Auto-open SteadFast booking popup when a Pending order becomes Confirmed
+    if (!skipSteadfastPopup && wasPending && s === "Confirmed" && !o.trackingNumber && getSteadfastConfig().autoPopupOnConfirm) {
+      setSteadfastOrder({ ...o, ...patch });
+    }
   };
   const bulk = (s: Status) => {
     if (!canEdit) return toast("Missing edit permission", "err");
-    sel.forEach((id) => { const o = orders.items.find((x) => x.id === id); if (o) setStatus(o, s); });
+    const chosen = sel.map((id) => orders.items.find((x) => x.id === id)).filter(Boolean) as Order[];
+    if (chosen.length === 0) return;
+
+    // Forward-only guard: never pull already-advanced orders (e.g. Delivered/Shipped) backwards
+    const conflicts: Order[] = [];
+    const valid: Order[] = [];
+    for (const o of chosen) {
+      const curRank = STAGE_RANK[o.status] ?? 0;
+      const targetRank = STAGE_RANK[s] ?? 0;
+      if (s === "Cancelled") {
+        if (o.status === "Delivered" || o.status === "Cancelled") conflicts.push(o);
+        else valid.push(o);
+      } else {
+        if (o.status === "Cancelled" || curRank >= targetRank) conflicts.push(o);
+        else valid.push(o);
+      }
+    }
+
+    if (conflicts.length > 0) {
+      setBulkConflict({ target: s, conflicts, valid });
+      return;
+    }
+
+    valid.forEach((o) => setStatus(o, s, undefined, true));
     setSel([]);
   };
   const exportCSV = () => downloadCSV("orders.csv", ["Order", "Date", "Customer", "Phone", "District", "Items", "Total", "Method", "Payment", "Status", "Courier", "Tracking"], list.map((o) => [o.id, o.date.slice(0, 16), o.customerName, o.customerPhone, o.district, o.items.map((i) => `${i.name} x${i.qty}`).join("; "), o.grand, o.method, o.payStatus, o.status, o.courierName || "", o.trackingNumber || ""]));
@@ -242,7 +332,20 @@ export function Orders() {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">{t("Orders", "অর্ডার")}</h1>
           <p className="mt-0.5 text-sm text-slate-500">{t("Confirm, pack, ship and track every order in one place.", "এক জায়গা থেকে সব অর্ডার কনফার্ম, প্যাক ও শিপ করুন।")}</p>
         </div>
-        {hasFeature("ocsv") && <Button icon={<Download size={15} />} onClick={exportCSV}>Export {list.length} orders</Button>}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button icon={<Truck size={15} />} onClick={() => setSteadfastSettingsOpen(true)}>SteadFast API</Button>
+          {canDelete && (
+            <Button
+              variant="secondary"
+              className={old30dOrders.length > 0 ? "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100" : ""}
+              icon={<Trash2 size={15} />}
+              onClick={() => setCleanupOpen(true)}
+            >
+              Cleanup 30d+ ({old30dOrders.length})
+            </Button>
+          )}
+          {hasFeature("ocsv") && <Button icon={<Download size={15} />} onClick={exportCSV}>Export {list.length} orders</Button>}
+        </div>
       </div>
 
       <Tabs tabs={tabs} value={tab} onChange={setTab} className="mb-4" />
@@ -261,13 +364,20 @@ export function Orders() {
         </div>
       </Card>
 
-      {sel.length > 0 && canEdit && (
+      {sel.length > 0 && (canEdit || canDelete) && (
         <div className="sticky top-[72px] z-10 mb-3 flex flex-wrap items-center gap-2 rounded-2xl bg-slate-900 px-4 py-3 text-sm text-white shadow-xl">
           <span className="font-semibold">{sel.length} selected</span>
           <span className="mx-1 h-4 w-px bg-white/20" />
-          <Button size="sm" variant="primary" icon={<CheckCircle2 size={14} />} onClick={() => bulk("Confirmed")}>Confirm</Button>
-          <Button size="sm" className="bg-white/10 text-white border-0 hover:bg-white/20" icon={<Truck size={14} />} onClick={() => bulk("Shipped")}>Mark shipped</Button>
-          <Button size="sm" className="bg-white/10 text-white border-0 hover:bg-white/20" icon={<Ban size={14} />} onClick={() => bulk("Cancelled")}>Cancel</Button>
+          {canEdit && (
+            <>
+              <Button size="sm" variant="primary" icon={<CheckCircle2 size={14} />} onClick={() => bulk("Confirmed")}>Confirm</Button>
+              <Button size="sm" className="bg-white/10 text-white border-0 hover:bg-white/20" icon={<Truck size={14} />} onClick={() => bulk("Shipped")}>Mark shipped</Button>
+              <Button size="sm" className="bg-white/10 text-white border-0 hover:bg-white/20" icon={<Ban size={14} />} onClick={() => bulk("Cancelled")}>Cancel</Button>
+            </>
+          )}
+          {canDelete && (
+            <Button size="sm" className="bg-rose-600 text-white border-0 hover:bg-rose-700" icon={<Trash2 size={14} />} onClick={() => setBulkDelOpen(true)}>Delete Selected</Button>
+          )}
           <button className="ml-auto text-slate-400 hover:text-white" onClick={() => setSel([])}><X size={16} /></button>
         </div>
       )}
@@ -350,6 +460,11 @@ export function Orders() {
                 {open.fraudCheck ? "Fraud Details" : "Fraud Check"}
               </Button>
               {canEdit && NEXT[open.status] && !open.failed && <Button variant="primary" className="flex-1" onClick={() => handleSafeConfirm(open)}>{NEXT_LABEL[open.status]}</Button>}
+              {canEdit && open.status !== "Cancelled" && open.status !== "Delivered" && (
+                <Button variant="secondary" className="border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" icon={<Send size={14} />} onClick={() => setSteadfastOrder(open)}>
+                  SteadFast
+                </Button>
+              )}
               {canEdit && open.status !== "Cancelled" && open.status !== "Delivered" && <Button variant="secondary" className="text-rose-600" icon={<Ban size={15} />} onClick={() => setCancelFor(open)}>Cancel</Button>}
               <Button icon={<Printer size={15} />} onClick={() => invoice(open)}>Invoice</Button>
               <Button icon={<Truck size={15} />} onClick={() => parcelSlip(open)}>Parcel Slip</Button>
@@ -642,6 +757,131 @@ export function Orders() {
           setStatus(o, "Cancelled", { cancelReason: reason });
         }}
       />
+
+      {/* SteadFast Packzy API v1 Booking Modal (Auto-opens on Confirm or via Settings button) */}
+      <SteadfastModal
+        order={steadfastOrder}
+        codAmount={steadfastOrder ? calcCollectDue(steadfastOrder) : 0}
+        settingsOnly={steadfastSettingsOpen}
+        onClose={() => { setSteadfastOrder(null); setSteadfastSettingsOpen(false); }}
+        onBooked={(orderId, info) => {
+          const patch: Partial<Order> = {
+            courierName: info.courierName,
+            trackingNumber: info.trackingNumber,
+            trackingUrl: info.trackingUrl,
+          };
+          if (info.markProcessing) patch.status = "Processing";
+          orders.update(orderId, patch);
+          log(`SteadFast booked (${info.trackingNumber})`, orderId);
+          toast(`SteadFast booking saved: ${info.trackingNumber} ✔`);
+        }}
+      />
+
+      {/* Forward-Only Bulk Status Conflict Warning Modal */}
+      <Modal
+        open={!!bulkConflict}
+        onClose={() => setBulkConflict(null)}
+        title={`পিছিয়ে যাওয়ার সতর্কতা (${bulkConflict?.conflicts.length || 0}টি অর্ডার)`}
+        sub={bulkConflict ? `সিলেক্ট করা অর্ডারের মধ্যে কিছু অর্ডার ইতিমধ্যে "${bulkConflict.target}" ধাপের সমান/পরবর্তী ধাপে (বা Cancelled) আছে।` : ""}
+        footer={
+          bulkConflict && (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={() => setBulkConflict(null)}>বাতিল</Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  const conflictSet = new Set(bulkConflict.conflicts.map((x) => x.id));
+                  setSel((prev) => prev.filter((id) => !conflictSet.has(id)));
+                  toast(`${bulkConflict.conflicts.length}টি অর্ডার আনচেক করা হয়েছে ✔`);
+                  setBulkConflict(null);
+                }}
+              >
+                এগুলো আনচেক করুন (Auto-Uncheck)
+              </Button>
+              {bulkConflict.valid.length > 0 && (
+                <Button
+                  className="bg-emerald-600 text-white hover:bg-emerald-700"
+                  onClick={() => {
+                    bulkConflict.valid.forEach((o) => setStatus(o, bulkConflict.target, undefined, true));
+                    setSel([]);
+                    toast(`${bulkConflict.valid.length}টি বৈধ অর্ডার "${bulkConflict.target}" হয়েছে`);
+                    setBulkConflict(null);
+                  }}
+                >
+                  শুধু বৈধ {bulkConflict.valid.length}টি আপডেট করুন
+                </Button>
+              )}
+            </div>
+          )
+        }
+      >
+        <div className="max-h-60 space-y-1.5 overflow-y-auto">
+          {bulkConflict?.conflicts.map((c) => (
+            <div key={c.id} className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs">
+              <div>
+                <span className="font-mono font-bold text-slate-900">{c.id}</span>
+                <span className="ml-2 text-slate-600">{c.customerName}</span>
+              </div>
+              <StatusBadge s={c.status} />
+            </div>
+          ))}
+        </div>
+      </Modal>
+
+      {/* 30-Day Old Order Auto & Manual Cleanup Modal */}
+      <Modal
+        open={cleanupOpen}
+        onClose={() => setCleanupOpen(false)}
+        title="৩০ দিনের পুরোনো অর্ডার ক্লিনআপ"
+        sub="ডেটাবেস হালকা রাখতে ৩০ দিনের পুরোনো অর্ডার অটো বা ম্যানুয়ালি ডিলিট করুন।"
+        footer={
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => setCleanupOpen(false)}>Close</Button>
+            {old30dOrders.length > 0 && (
+              <Button className="bg-rose-600 text-white hover:bg-rose-700" icon={<Trash2 size={14} />} onClick={deleteAll30dOrders}>
+                Delete All {old30dOrders.length} Orders Now
+              </Button>
+            )}
+          </div>
+        }
+      >
+        <div className="space-y-4 text-sm">
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+            <div className="text-xs font-semibold text-slate-500">৩০ দিনের চেয়ে পুরোনো অর্ডার</div>
+            <div className="mt-1 text-2xl font-extrabold text-slate-900">{old30dOrders.length}টি</div>
+          </div>
+          <label className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 p-4">
+            <div>
+              <div className="font-bold text-slate-800">Auto-delete 30d+ orders daily</div>
+              <div className="text-xs text-slate-500">চালু থাকলে প্রতিদিন একবার ৩০ দিনের পুরোনো অর্ডার অটো ডিলিট হবে।</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={autoDelete30d}
+              onChange={(e) => toggleAutoDelete30d(e.target.checked)}
+              className="h-5 w-5 rounded accent-rose-600"
+            />
+          </label>
+        </div>
+      </Modal>
+
+      {/* Manual Bulk Delete Confirmation Modal */}
+      <Modal
+        open={bulkDelOpen}
+        onClose={() => setBulkDelOpen(false)}
+        title={`Delete ${sel.length} selected orders?`}
+        sub="এগুলো ডেটাবেস (D1) থেকে স্থায়ীভাবে মুছে যাবে। এই কাজটি ফিরিয়ে আনা যাবে না।"
+        footer={
+          <div className="flex gap-2">
+            <Button variant="secondary" onClick={() => setBulkDelOpen(false)}>Cancel</Button>
+            <Button className="bg-rose-600 text-white hover:bg-rose-700" icon={<Trash2 size={14} />} onClick={confirmBulkDelete}>
+              Yes, Delete {sel.length} Orders
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-xs text-slate-600">Selected IDs: <span className="font-mono">{sel.slice(0, 8).join(", ")}{sel.length > 8 ? ` +${sel.length - 8} more` : ""}</span></p>
+      </Modal>
     </div>
   );
 }

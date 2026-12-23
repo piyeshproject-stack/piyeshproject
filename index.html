@@ -24,7 +24,7 @@
             var tv = qTpl || ((typeof CONFIG !== 'undefined' && CONFIG.TEMPLATE_VERSION) ? String(CONFIG.TEMPLATE_VERSION).trim().toLowerCase() : 'v1');
             if (tv === 'v3' || tv === '3') {
                 document.documentElement.classList.add('rx-v3-mode');
-                document.write('<link id="v3ExactCss" rel="stylesheet" href="/assets/css/template-v3.css?v=1796704203501">');
+                document.write('<link id="v3ExactCss" rel="stylesheet" href="/assets/css/template-v3.css?v=20261224">');
             }
         })();
     </script>
@@ -40,12 +40,20 @@
     <script src="/assets/js/layout-config.js"></script>
     <script src="/assets/js/template-v2.js"></script>
     <script src="/assets/js/i18n.js?v=1796704203501"></script>
-    <script src="/assets/js/template-v3.js?v=1796704203502"></script>
+    <script src="/assets/js/template-v3.js?v=20261224"></script>
     <script src="/assets/js/seo-helper.js" defer></script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="/assets/js/supabase-init.js" defer></script>
-    <script src="https://cdn.jsdelivr.net/npm/appwrite@14" defer></script>
-    <script src="/assets/js/appwrite-init.js" defer></script>
+    <script>
+        (function() {
+            var prov = (typeof CONFIG !== 'undefined' && CONFIG.DB_PROVIDER) ? CONFIG.DB_PROVIDER : '';
+            if (prov === 'supabase') {
+                document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer><\/script>');
+                document.write('<script src="/assets/js/supabase-init.js" defer><\/script>');
+            } else if (prov === 'appwrite') {
+                document.write('<script src="https://cdn.jsdelivr.net/npm/appwrite@14" defer><\/script>');
+                document.write('<script src="/assets/js/appwrite-init.js" defer><\/script>');
+            }
+        })();
+    </script>
     <link rel="stylesheet" href="/assets/css/ai-components.css?v=3.9.2" media="print" onload="this.media='all'">
     <script src="/assets/js/ai-config.js?v=3.9.2" defer></script>
     <script src="/assets/js/ai-product-chat.js?v=3.9.2" defer></script>
@@ -488,6 +496,30 @@
                 }
 
                 document.getElementById('pageLoader').style.display = 'none';
+
+                // ── Lazy Edge-Cached Customer Video Reviews Chunk (?chunk=videos) ──
+                // Fires asynchronously after first paint so Chunk 0 stays fast and even
+                // small stores (<=20 products where ?chunk=1 never runs) still load videos.
+                (function fetchCustomerVideosChunk() {
+                    if (window.__v3VideosLoaded) return;
+                    window.__v3VideosLoaded = true;
+                    var vidPath = "/api/public-data?chunk=videos";
+                    var vidUrl = window.BRAND ? window.BRAND.api(vidPath) : vidPath;
+                    fetch(vidUrl)
+                        .then(function (r) { return r.json(); })
+                        .then(function (res) {
+                            var vids = (res && res.success && Array.isArray(res.videos)) ? res.videos : [];
+                            window.__v3CustomerVideos = vids;
+                            if (typeof window.__v3RenderCustomerVideos === 'function') {
+                                window.__v3RenderCustomerVideos(vids);
+                            }
+                        })
+                        .catch(function () {
+                            if (typeof window.__v3RenderCustomerVideos === 'function') {
+                                window.__v3RenderCustomerVideos([]);
+                            }
+                        });
+                })();
 
                 // ── Progressive Background Product Streamer (Zero Wait, Auto-Fetch Remaining 50-Product Chunks) ──
                 if (window.__pubDataMeta && window.__pubDataMeta.has_more) {
@@ -1666,7 +1698,7 @@
     <script src="/assets/js/context-menu.js"></script>
 
     <script src="/assets/js/tracking.js"></script>
-    <script src="/assets/js/whatsapp-float.js"></script>
+    <script src="/assets/js/whatsapp-float.js?v=20261224"></script>
     <script src="/assets/js/quick-variant-modal.js"></script>
     <script src="/assets/js/search-ticker.js" defer></script>
 </body>

@@ -16,10 +16,18 @@
     <script src="/assets/js/i18n.js?v=1797283500000"></script>
     <script src="/assets/js/cf-db.js"></script>
     <script src="/assets/js/seo-helper.js" defer></script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-    <script src="/assets/js/supabase-init.js" defer></script>
-    <script src="https://cdn.jsdelivr.net/npm/appwrite@16" defer></script>
-    <script src="/assets/js/appwrite-init.js" defer></script>
+    <script>
+        (function() {
+            var prov = (typeof CONFIG !== 'undefined' && CONFIG.DB_PROVIDER) ? CONFIG.DB_PROVIDER : '';
+            if (prov === 'supabase') {
+                document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer><\/script>');
+                document.write('<script src="/assets/js/supabase-init.js" defer><\/script>');
+            } else if (prov === 'appwrite') {
+                document.write('<script src="https://cdn.jsdelivr.net/npm/appwrite@16" defer><\/script>');
+                document.write('<script src="/assets/js/appwrite-init.js" defer><\/script>');
+            }
+        })();
+    </script>
     <link rel="stylesheet" href="/assets/css/ai-components.css?v=3.9.2" media="print" onload="this.media='all'">
     <script src="/assets/js/ai-config.js?v=3.9.2" defer></script>
     <script src="/assets/js/ai-product-chat.js?v=3.9.2" defer></script>
@@ -1253,6 +1261,23 @@ function renderProduct(p) {
     if (allMedia.length > 0) {
         setMedia(defaultIndex);
         initGalleryGestures();
+        // Start gentle 5s automatic photo rotation across gallery_images -> color variant photos
+        if (window.__rxProdAutoSlide) clearInterval(window.__rxProdAutoSlide);
+        window.__rxProdAutoSlidePaused = false;
+        var imgIndices = [];
+        for (var ii = 0; ii < allMedia.length; ii++) {
+            if (allMedia[ii].type === 'image') imgIndices.push(ii);
+        }
+        if (imgIndices.length > 1) {
+            window.__rxProdAutoSlide = setInterval(function () {
+                if (window.__rxProdAutoSlidePaused || document.hidden || !window.productMedia) return;
+                var cur = window.productMedia[window.currentMediaIndex || 0];
+                if (!cur || cur.type !== 'image') return;
+                var pos = imgIndices.indexOf(window.currentMediaIndex || 0);
+                var nextIdx = imgIndices[(pos + 1) % imgIndices.length];
+                setMedia(nextIdx, true);
+            }, 5000);
+        }
     } else {
         document.getElementById('mediaContainer').innerHTML = '';
     }
@@ -1375,6 +1400,7 @@ function selectColor(vi, isInitial) {
     var hasGallery = !!(product.gallery_images && product.gallery_images.length > 0);
     var colorImg = selectedColor.imageUrl || selectedColor.image || '';
     if ((!isInitial || !hasGallery) && colorImg && window.productMedia) {
+        if (!isInitial) window.__rxProdAutoSlidePaused = true;
         var idx = window.productMedia.findIndex(function(m) { return _rxMainUrl(m.src) === _rxMainUrl(colorImg); });
         if (idx !== -1) setMedia(idx);
         else {
@@ -1522,7 +1548,8 @@ function toggle3DMedia() {
     }
 }
 
-function setMedia(index) {
+function setMedia(index, isAuto) {
+    if (!isAuto) window.__rxProdAutoSlidePaused = true;
     if (!window.productMedia || !window.productMedia.length) return;
     window.currentMediaIndex = index;
     var m = window.productMedia[index];
@@ -2697,7 +2724,7 @@ document.addEventListener('scroll', function() {
     </div>
 </div>
 
-<script src="/assets/js/whatsapp-float.js"></script>
+<script src="/assets/js/whatsapp-float.js?v=20261224"></script>
 </body>
 </html>
 

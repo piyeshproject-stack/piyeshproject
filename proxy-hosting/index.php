@@ -605,6 +605,18 @@ function verifyAdminToken($token, $secret = null) {
     return $payload;
 }
 
+// Returns Fraud Check API keys from AlwaysData ENV strictly AFTER verified Admin/Staff login
+function getEnvFraudKeys() {
+    $keys = [];
+    $bd = trim((string)(getenv('BDCOURIER_API_KEY') ?: ($_ENV['BDCOURIER_API_KEY'] ?? ($_SERVER['BDCOURIER_API_KEY'] ?? ''))));
+    $fb = trim((string)(getenv('FRAUDBD_API_KEY') ?: ($_ENV['FRAUDBD_API_KEY'] ?? ($_SERVER['FRAUDBD_API_KEY'] ?? ''))));
+    $hr = trim((string)(getenv('HOORIN_API_KEY') ?: ($_ENV['HOORIN_API_KEY'] ?? ($_SERVER['HOORIN_API_KEY'] ?? ''))));
+    if ($bd !== '') $keys['bdcourier'] = $bd;
+    if ($fb !== '') $keys['fraudbd'] = $fb;
+    if ($hr !== '') $keys['hoorin'] = $hr;
+    return (object)$keys;
+}
+
 function getRequestAdminToken($body = []) {
     $auth = $_SERVER['HTTP_AUTHORIZATION']
         ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
@@ -916,6 +928,7 @@ if ((strpos($endpoint, 'admin-login') !== false || strpos($endpoint, 'verify-adm
             'token'          => $token,
             'expires_at'     => $expiresAt,
             'validity_hours' => 12,
+            'fraud_keys'     => getEnvFraudKeys(),
             'user'           => [
                 'email'       => $matchedUser,
                 'role'        => $matchedRole,
@@ -1131,7 +1144,7 @@ if (strpos($endpoint, 'verify-token') !== false) {
     $token    = getRequestAdminToken($body);
     $verified = verifyAdminToken($token);
     if ($verified) {
-        echo json_encode(['success' => true, 'valid' => true, 'user' => $verified], JSON_UNESCAPED_UNICODE);
+        echo json_encode(['success' => true, 'valid' => true, 'user' => $verified, 'fraud_keys' => getEnvFraudKeys()], JSON_UNESCAPED_UNICODE);
     } else {
         http_response_code(401);
         echo json_encode(['success' => false, 'valid' => false, 'error' => 'Token invalid or expired'], JSON_UNESCAPED_UNICODE);

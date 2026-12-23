@@ -17,8 +17,15 @@
     <script src="/assets/js/config.js?v=1794570029121"></script>
     <script src="/assets/js/brand-context.js"></script>
     <script src="/assets/js/seo-helper.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="/assets/js/supabase-init.js"></script>
+    <script>
+        (function() {
+            var prov = (typeof CONFIG !== 'undefined' && CONFIG.DB_PROVIDER) ? CONFIG.DB_PROVIDER : '';
+            if (prov === 'supabase') {
+                document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"><\/script>');
+                document.write('<script src="/assets/js/supabase-init.js"><\/script>');
+            }
+        })();
+    </script>
     <script src="https://unpkg.com/@lottiefiles/dotlottie-wc@0.9.10/dist/dotlottie-wc.js" type="module"></script>
     <style>
         .policy-container {
@@ -499,7 +506,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if(typeof lucide !== 'undefined') lucide.createIcons();
     });
 </script>
-<script src="/assets/js/whatsapp-float.js"></script>
+<script src="/assets/js/whatsapp-float.js?v=20261224"></script>
 </body>
 </html>
 

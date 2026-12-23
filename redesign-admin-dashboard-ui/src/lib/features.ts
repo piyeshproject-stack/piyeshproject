@@ -65,6 +65,8 @@ export function syncRuntimeFeatures(): Promise<boolean> {
       const win = window as any;
       if (!win.CONFIG) win.CONFIG = {};
       win.CONFIG.FEATURES = { ...(win.CONFIG.FEATURES || {}), ...sc.features };
+      // Update in-memory runtime map immediately so hasFeature() reflects fresh flags without reload
+      win.__rxLiveFeatures = { ...sc.features };
       const nextFeatures = JSON.stringify(sc.features);
       return prevFeatures !== nextFeatures;
     } catch {

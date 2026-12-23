@@ -9,7 +9,7 @@ import { go, useRoute } from "../router";
 import { Badge, Button, Card, ConfirmButton, Empty, Field, IconView, Input, MediaPicker, Modal, PageHeader, SearchBox, Select, Stat, Tabs, Textarea, Th, Td, Thumb, Toggle, Progress } from "../components/ui";
 import { downloadCSV, money, num, pct } from "../lib/format";
 import { hasFeature } from "../lib/features";
-import { generatePermanentSku, getImgThumb, upload3DModelFile, uploadDualProductImage, uploadSingleOptimizedImage } from "../lib/api";
+import { compressAndReplaceR2ImageInPlace, generatePermanentSku, getImgMain, getImgThumb, inspectR2Images, type R2ImageInspectItem, upload3DModelFile, uploadDualProductImage, uploadSingleOptimizedImage } from "../lib/api";
 import { BUILTIN_SIZE_GUIDE_PRESETS, deleteCustomSizePreset, loadCustomSizePresets, saveCustomSizePreset, type SizeGuidePreset } from "../data/sizeGuides";
 import { cn } from "../utils/cn";
 import type { Product, SizeGuide, Variant } from "../types";
@@ -472,6 +472,10 @@ function ProductForm({ initial, onClose, onSave }: { initial: Product; onClose: 
   const [uploading, setUploading] = useState(false);
   const [uploading3d, setUploading3d] = useState(false);
   const [uploading3dIos, setUploading3dIos] = useState(false);
+  const [r2StatusMap, setR2StatusMap] = useState<Record<string, R2ImageInspectItem>>({});
+  const [compressingAll, setCompressingAll] = useState(false);
+  const [compressProgress, setCompressProgress] = useState("");
+  const [imgBust, setImgBust] = useState(0);
   const model3dRef = useRef<HTMLInputElement>(null);
   const model3dIosRef = useRef<HTMLInputElement>(null);
   const [htmlMode, setHtmlMode] = useState(false);
@@ -845,6 +849,102 @@ function ProductForm({ initial, onClose, onSave }: { initial: Product; onClose: 
   }, [p.brandId, p.catIds, brands.items, cats, settings.storeName]);
 
   const totalStockUnits = p.variants.reduce((sum, v) => sum + Object.values(v.sizes).reduce((a, b) => a + b, 0), 0);
+
+  // Collect all unique clean R2 URLs across product gallery (#rx_thumb included) & variants
+  const allProductImageUrls = useMemo(() => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const add = (raw?: string) => {
+      if (!raw) return;
+      const main = getImgMain(raw);
+      const thumb = getImgThumb(raw);
+      [main, thumb].forEach((u) => {
+        const clean = String(u || "").split("#")[0].split("?")[0].trim();
+        if (/^https?:\/\//i.test(clean) && !seen.has(clean)) {
+          seen.add(clean);
+          out.push(clean);
+        }
+      });
+    };
+    (p.galleryImages || []).forEach(add);
+    (p.variants || []).forEach((v) => add(v.image));
+    return out;
+  }, [p.galleryImages, p.variants]);
+
+  const productUrlsKey = allProductImageUrls.join("|");
+  useEffect(() => {
+    if (!allProductImageUrls.length) return;
+    let alive = true;
+    inspectR2Images(allProductImageUrls)
+      .then((items) => {
+        if (!alive || !items.length) return;
+        const map: Record<string, R2ImageInspectItem> = {};
+        items.forEach((it) => { map[it.url] = it; });
+        setR2StatusMap(map);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [productUrlsKey]);
+
+  const uncompressedItems = useMemo(
+    () => allProductImageUrls.map((u) => r2StatusMap[u]).filter((it): it is R2ImageInspectItem => Boolean(it && it.owned && it.exists && it.needsCompression)),
+    [allProductImageUrls, r2StatusMap]
+  );
+  const uncompressedTotalBytes = useMemo(
+    () => uncompressedItems.reduce((s, it) => s + Number(it.size || 0), 0),
+    [uncompressedItems]
+  );
+  const fmtBytes = (b: number) => (b >= 1024 * 1024 ? `${(b / (1024 * 1024)).toFixed(2)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+
+  const handleCompressAllInPlace = async () => {
+    if (!uncompressedItems.length || compressingAll) return;
+    setCompressingAll(true);
+    let oldTotal = 0;
+    let newTotal = 0;
+    let doneCount = 0;
+    let failedCount = 0;
+    try {
+      for (let i = 0; i < uncompressedItems.length; i++) {
+        const item = uncompressedItems[i];
+        setCompressProgress(`${i + 1}/${uncompressedItems.length}`);
+        try {
+          const isThumb = item.key.includes("_thumb");
+          const res = await compressAndReplaceR2ImageInPlace(item.url, {
+            maxDim: isThumb ? 360 : 1280,
+            quality: isThumb ? 0.58 : 0.82,
+          });
+          oldTotal += res.oldSize;
+          newTotal += res.newSize;
+          doneCount++;
+        } catch {
+          failedCount++;
+        }
+      }
+      const savedPct = oldTotal > 0 ? Math.round(((oldTotal - newTotal) / oldTotal) * 100) : 0;
+      if (doneCount > 0) {
+        toast(
+          `${doneCount}টি ছবি WebP কম্প্রেস হয়েছে: ${fmtBytes(oldTotal)} → ${fmtBytes(newTotal)} (-${savedPct}%) — URL অপরিবর্তিত!`,
+          failedCount > 0 ? "info" : "ok"
+        );
+        setImgBust((v) => v + 1);
+      } else {
+        toast("কোনো ছবি কম্প্রেস করা যায়নি। R2 সেটিংস চেক করুন।", "err");
+      }
+      const refreshed = await inspectR2Images(allProductImageUrls);
+      const map: Record<string, R2ImageInspectItem> = {};
+      refreshed.forEach((it) => { map[it.url] = it; });
+      setR2StatusMap(map);
+    } finally {
+      setCompressingAll(false);
+      setCompressProgress("");
+    }
+  };
+
+  const withPreviewBust = (raw: string) => {
+    const u = getImgThumb(raw);
+    if (!imgBust || !/^https?:\/\//i.test(u)) return u;
+    return `${u}${u.includes("?") ? "&" : "?"}_w=${imgBust}`;
+  };
   const tabIdx = FORM_TABS.indexOf(activeTab);
   const isFirstTab = tabIdx <= 0;
   const isLastTab = tabIdx >= FORM_TABS.length - 1;
@@ -886,6 +986,31 @@ function ProductForm({ initial, onClose, onSave }: { initial: Product; onClose: 
         </>
       }
     >
+      {/* ── 1-Click In-Place R2 WebP Suggestion Banner ── */}
+      {uncompressedItems.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300/80 bg-gradient-to-r from-amber-50 via-orange-50/60 to-amber-50 p-3.5 shadow-sm">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 text-xs font-extrabold text-amber-900">
+              <Zap size={15} className="shrink-0 text-amber-600" />
+              <span>⚡ {uncompressedItems.length}টি ছবি WebP কম্প্রেস করা নেই (মোট {fmtBytes(uncompressedTotalBytes)})</span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-amber-800/85">
+              একই ফটো URL থাকবে — পুরোনো ভারী ফাইলটি R2 থেকে অটো রিপ্লেস ও ডিলিট হয়ে যাবে।
+            </p>
+          </div>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={compressingAll}
+            icon={<Zap size={13} />}
+            onClick={handleCompressAllInPlace}
+            className="!bg-amber-600 hover:!bg-amber-700"
+          >
+            {compressingAll ? `Compressing ${compressProgress}…` : "1-Click Compress to WebP"}
+          </Button>
+        </div>
+      )}
+
       {/* ── Quick Auto-Import Card ── */}
       {hasFeature("pimp") && (
       <div className="mb-4 rounded-2xl border border-dashed border-indigo-200 bg-gradient-to-r from-indigo-50/70 via-purple-50/40 to-indigo-50/70 p-3.5 shadow-sm">
@@ -1697,19 +1822,31 @@ function ProductForm({ initial, onClose, onSave }: { initial: Product; onClose: 
             </div>
 
             <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
-              {(p.galleryImages || []).map((img, idx) => (
+              {(p.galleryImages || []).map((img, idx) => {
+                const mainKey = getImgMain(img).split("#")[0].split("?")[0].trim();
+                const st = r2StatusMap[mainKey];
+                return (
                 <div key={idx} className="group relative aspect-square overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-sm">
-                  <img src={getImgThumb(img)} alt="" className="h-full w-full object-cover" />
+                  <img src={withPreviewBust(img)} alt="" className="h-full w-full object-cover" />
                   {idx === 0 && (
                     <span className="absolute left-2 top-2 rounded-md bg-slate-900/85 px-1.5 py-0.5 text-[10px] font-bold text-white shadow">
                       Cover
                     </span>
                   )}
-                  {img.includes("#rx_thumb=") && (
+                  {st?.owned && st.exists ? (
+                    <span
+                      className={cn(
+                        "absolute bottom-2 left-2 rounded px-1.5 py-0.5 text-[9px] font-bold text-white shadow",
+                        st.needsCompression ? "bg-amber-600/95" : "bg-emerald-600/90"
+                      )}
+                    >
+                      {st.needsCompression ? `Needs WebP · ${fmtBytes(st.size)}` : `WebP ✓ · ${fmtBytes(st.size)}`}
+                    </span>
+                  ) : img.includes("#rx_thumb=") ? (
                     <span className="absolute bottom-2 left-2 rounded bg-emerald-600/90 px-1.5 py-0.5 text-[9px] font-bold text-white shadow">
                       ⚡ Fast Thumb
                     </span>
-                  )}
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => set("galleryImages", (p.galleryImages || []).filter((_, k) => k !== idx))}
@@ -1718,7 +1855,8 @@ function ProductForm({ initial, onClose, onSave }: { initial: Product; onClose: 
                     <X size={13} />
                   </button>
                 </div>
-              ))}
+                );
+              })}
               <button
                 type="button"
                 disabled={uploading}
