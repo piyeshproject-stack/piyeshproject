@@ -19,9 +19,10 @@
     var MEMORY_KEY = '__rx_ai_memory_v1';
     var PICKS_KEY = '__rx_ai_picks';
     var AI_CLOSED_KEY = '__rx_ai_closed';
-    var NOISE_FLOOR_RMS = 0.022;
-    var NOISE_HANGOVER_MS = 350;
-    var REST_TIMEOUT_MS = 8000;
+    // Adaptive web-mic noise gate: typical laptop/PC speech RMS is 0.005-0.018 (0.022 dropped speech!)
+    var NOISE_FLOOR_RMS = 0.0045;
+    var NOISE_HANGOVER_MS = 900;
+    var REST_TIMEOUT_MS = 12000;
     var FAST_TEXT_MODEL = 'gemini-3.5-flash-lite';
     var DEFAULT_WS_KEY = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
     var DEFAULT_WS_EPH = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained';
@@ -274,6 +275,25 @@
         }
         trackAiAction('navigate', { path: finalUrl });
         return finalUrl;
+    }
+
+    function waitForStageLoad(timeoutMs) {
+        var maxMs = Number(timeoutMs) || 4500;
+        var frame = state.stageFrame;
+        if (!frame) return Promise.resolve(false);
+        return new Promise(function (resolve) {
+            var done = false;
+            function finish(ok) {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                frame.removeEventListener('load', onLoad);
+                setTimeout(function () { resolve(ok); }, 220);
+            }
+            function onLoad() { finish(true); }
+            var timer = setTimeout(function () { finish(false); }, maxMs);
+            frame.addEventListener('load', onLoad);
+        });
     }
 
     // ─── Local Memory & Session Persistence ────────────────────────────────
@@ -981,7 +1001,13 @@
             '6. Trust STATE below. On a product page, you already know which product is open. NEVER ask for color/size if v:n / has_variants is false.\n' +
             '7. ' + stepGuide + '\n' +
             '8. STRICT PAYMENT STEP PROHIBITION: On the payment step (Step ' + pm.checkout_steps + '), NEVER select payment methods, NEVER fill TrxID/payment proof, NEVER click Place Order — EVEN IF the user insists or orders you to. Politely reply exactly like: ' + payRefusal + '\n' +
-            '9. Only report delivery location (division/district/upazila) as selected if fill_checkout_form actually_selected confirms it!\n\n' +
+            '9. Only report delivery location (division/district/upazila) as selected if fill_checkout_form actually_selected confirms it!\n' +
+            '10. MULTI-STEP TASK SYSTEM (Website <-> AI ACK): When the user gives a multi-step instruction (e.g., fill name/phone/email + go to next step + fill address + apply coupon code, OR add to cart + open checkout + fill form), call run_task_plan with ordered steps. Each step runs sequentially, waits for page load/DOM update, and returns a verified ACK (success/skipped/failed) to you.\n' +
+            '    - Valid step actions: fill_personal_info, fill_delivery_address, advance_step, apply_coupon, add_to_cart, open_product, navigate, show_products.\n' +
+            '    - In 2-step checkout (checkout_steps=2), advance_step before fill_delivery_address is auto-skipped cleanly because personal info and delivery address share Step 1.\n' +
+            '    - In 3-step checkout (checkout_steps=3), order is: fill_personal_info -> advance_step -> fill_delivery_address -> apply_coupon.\n' +
+            '    - Pass each step args as JSON string in args_json (e.g. {"name":"Rahim","phone":"017..."}).\n' +
+            '    - Never include payment selection/TrxID/place order in run_task_plan!\n\n' +
             'STATE: ' + JSON.stringify(pm) + '\n' +
             (mem.summary ? ('MEMORY:\n' + mem.summary + '\n') : '') +
             (digest ? ('CATALOG(' + catalog.length + '):\n' + digest) : '');
@@ -1000,7 +1026,9 @@
         { name: 'buy_now_or_add_to_cart', description: 'Add to cart from ANY page (with exact quantity, color, size, product_id) or trigger Buy Now.', parameters: { type: 'OBJECT', properties: { mode: { type: 'STRING', description: 'add_to_cart | buy_now' }, product_id: { type: 'STRING' }, quantity: { type: 'NUMBER' }, color: { type: 'STRING' }, size: { type: 'STRING' } }, required: ['mode'] } },
         { name: 'get_bd_locations', description: 'Match Bangladesh division/district/upazila from local JSON.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } }, required: ['query'] } },
         { name: 'fill_checkout_form', description: 'Fill checkout personal & delivery fields (NEVER payment step). Awaits BD locations JSON and verifies selected DOM values.', parameters: { type: 'OBJECT', properties: { name: { type: 'STRING' }, phone: { type: 'STRING' }, secondary_phone: { type: 'STRING' }, email: { type: 'STRING' }, division: { type: 'STRING' }, district: { type: 'STRING' }, upazila: { type: 'STRING' }, address: { type: 'STRING' } } } },
+        { name: 'apply_promo_code', description: 'Apply and verify a promo/coupon code on checkout page and return verified discount ACK.', parameters: { type: 'OBJECT', properties: { code: { type: 'STRING' } }, required: ['code'] } },
         { name: 'advance_checkout_step', description: 'Advance checkout from personal/delivery to next step (2-step/3-step safe). HARD-BLOCKED on payment step.', parameters: { type: 'OBJECT', properties: { target_step: { type: 'NUMBER' } } } },
+        { name: 'run_task_plan', description: 'Execute a multi-step ordered workflow sequentially with live progress card and verified Website->AI ACK per step (2-step/3-step checkout aware, payment step hard-blocked).', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, steps: { type: 'ARRAY', items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, label: { type: 'STRING' }, action: { type: 'STRING', description: 'fill_personal_info | fill_delivery_address | advance_step | apply_coupon | add_to_cart | open_product | navigate | show_products' }, args_json: { type: 'STRING', description: 'JSON object string of arguments for this step' } }, required: ['label', 'action'] } } }, required: ['title', 'steps'] } },
         { name: 'navigate_page', description: 'Navigate to /shop, /cart, /checkout, /track, or / inside persistent stage.', parameters: { type: 'OBJECT', properties: { path: { type: 'STRING' } }, required: ['path'] } }
     ];
 
@@ -1377,6 +1405,46 @@
             };
         }
 
+        if (name === 'apply_promo_code') {
+            var code = String(args.code || '').trim().toUpperCase();
+            if (!code) return { ok: false, reason: 'missing_code' };
+            var pPath = (w.location.pathname || '').toLowerCase();
+            if (pPath.indexOf('/checkout') === -1) {
+                return { ok: false, reason: 'not_on_checkout_page' };
+            }
+            setStatus(state.lang === 'bn' ? 'কুপন কোড যাচাই হচ্ছে...' : 'Checking promo code...', 'busy');
+            var pInp = d.getElementById('promoInput');
+            if (pInp) {
+                pInp.value = code;
+                pInp.dispatchEvent(new Event('input', { bubbles: true }));
+                pInp.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            if (typeof w.applyPromo === 'function') {
+                try { await w.applyPromo(code); } catch (e) {}
+            } else {
+                return { ok: false, reason: 'applyPromo_unavailable' };
+            }
+            await new Promise(function (r) { setTimeout(r, 220); });
+            var promoMsgEl = d.getElementById('promoMsg');
+            var promoMsgTxt = promoMsgEl ? String(promoMsgEl.textContent || '').trim() : '';
+            var appliedCode = String(w.promoCode || '').trim();
+            var discountVal = Number(w.promoDiscount || 0);
+            var smTotalTxt = (d.getElementById('smTotal') || {}).textContent || '';
+            var ok = Boolean(appliedCode && appliedCode.toUpperCase() === code);
+            trackAiAction('apply_promo_code', { code: code, ok: ok, discount: discountVal });
+            return {
+                ok: ok,
+                applied_code: appliedCode,
+                discount: discountVal,
+                message: promoMsgTxt,
+                total: smTotalTxt
+            };
+        }
+
+        if (name === 'run_task_plan') {
+            return await executeTaskPlan(args.title || '', Array.isArray(args.steps) ? args.steps : []);
+        }
+
         if (name === 'advance_checkout_step') {
             if (isCheckoutPaymentStepActive(w, d)) {
                 return {
@@ -1397,6 +1465,207 @@
 
         if (name === 'navigate_page') return { ok: true, url: navigateWithoutReload(String(args.path || '/')) };
         return { error: 'Unknown tool: ' + name };
+    }
+
+    // ─── Multi-Step Task System & Website <-> AI ACK Protocol ──────────────
+    function taskIconSvg(st) {
+        if (st === 'success') return '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+        if (st === 'failed') return '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+        if (st === 'skipped') return '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>';
+        return '';
+    }
+
+    function buildTaskCardHtml(title, rows) {
+        var doneCount = rows.filter(function (r) { return r.status === 'success' || r.status === 'skipped'; }).length;
+        var itemsHtml = rows.map(function (r) {
+            return '<div class="rx-ai-task-item ' + esc(r.status) + '">' +
+                '<span class="rx-ai-task-dot ' + esc(r.status) + '">' + taskIconSvg(r.status) + '</span>' +
+                '<div class="rx-ai-task-meta">' +
+                    '<div class="rx-ai-task-label">' + esc(r.label) + '</div>' +
+                    (r.ackText ? '<div class="rx-ai-task-ack">' + esc(r.ackText) + '</div>' : '') +
+                '</div>' +
+            '</div>';
+        }).join('');
+        return '<div class="rx-ai-task-card">' +
+            '<div class="rx-ai-task-head"><span>' + esc(title || (state.lang === 'bn' ? 'টাস্ক চলছে...' : 'Task Plan')) + '</span><span class="rx-ai-task-count">' + doneCount + '/' + rows.length + '</span></div>' +
+            '<div class="rx-ai-task-list">' + itemsHtml + '</div>' +
+        '</div>';
+    }
+
+    function parseStepArgs(step) {
+        if (!step) return {};
+        if (step.args && typeof step.args === 'object') return step.args;
+        if (typeof step.args_json === 'string' && step.args_json.trim()) {
+            try { return JSON.parse(step.args_json); } catch (e) { return {}; }
+        }
+        return {};
+    }
+
+    function formatAckSummary(status, res) {
+        if (status === 'skipped') return (res && res.message) ? res.message : 'Skipped';
+        if (status === 'failed') return (res && (res.message || res.reason || res.error)) ? String(res.message || res.reason || res.error) : 'Failed';
+        if (res && res.actually_selected && (res.actually_selected.division || res.actually_selected.district)) {
+            var parts = [res.actually_selected.division, res.actually_selected.district, res.actually_selected.upazila].filter(Boolean);
+            return 'OK: ' + parts.join(', ');
+        }
+        if (res && res.applied_code) return 'OK: ' + res.applied_code + (res.discount ? (' (-৳' + res.discount + ')') : '');
+        if (res && Array.isArray(res.filled) && res.filled.length) return 'OK: ' + res.filled.join(', ');
+        if (res && res.quantity) return 'OK: qty ' + res.quantity;
+        return 'OK';
+    }
+
+    async function executeTaskPlan(title, rawSteps) {
+        var steps = (Array.isArray(rawSteps) ? rawSteps : []).filter(function (s) { return s && s.action; }).slice(0, 10);
+        if (!steps.length) return { ok: false, reason: 'No steps provided.' };
+
+        var cardTitle = cleanDisplayText(title) || (state.lang === 'bn' ? 'মাল্টি-স্টেপ টাস্ক' : 'Task Plan');
+        var rows = steps.map(function (s, idx) {
+            return {
+                id: String(s.id || ('step_' + (idx + 1))),
+                label: cleanDisplayText(s.label || s.action),
+                action: String(s.action || '').trim().toLowerCase(),
+                args: parseStepArgs(s),
+                status: 'pending',
+                ackText: ''
+            };
+        });
+
+        var body = document.getElementById('rxAiBody');
+        var liveCardWrap = null;
+        if (body) {
+            liveCardWrap = document.createElement('div');
+            liveCardWrap.className = 'rx-ai-msg assistant';
+            liveCardWrap.style.padding = '0';
+            liveCardWrap.style.background = 'transparent';
+            liveCardWrap.style.border = '0';
+            liveCardWrap.style.width = '100%';
+            liveCardWrap.style.maxWidth = '100%';
+            liveCardWrap.innerHTML = buildTaskCardHtml(cardTitle, rows);
+            body.appendChild(liveCardWrap);
+            body.scrollTop = body.scrollHeight;
+        }
+        function repaintCard() {
+            if (liveCardWrap) {
+                liveCardWrap.innerHTML = buildTaskCardHtml(cardTitle, rows);
+                if (body) body.scrollTop = body.scrollHeight;
+            }
+        }
+
+        var acks = [];
+        var halted = false;
+        for (var i = 0; i < rows.length; i++) {
+            var r = rows[i];
+            if (halted) {
+                r.status = 'skipped';
+                r.ackText = state.lang === 'bn' ? 'পূর্ববর্তী ধাপ ব্যর্থ হওয়ায় স্কিপ করা হয়েছে' : 'Skipped due to prior failure';
+                acks.push({ step_id: r.id, label: r.label, action: r.action, status: 'skipped', result: { reason: 'halted_by_prior_failure' } });
+                repaintCard();
+                continue;
+            }
+
+            r.status = 'running';
+            r.ackText = state.lang === 'bn' ? 'কাজ চলছে...' : 'Running...';
+            setStatus(r.label + '...', 'busy');
+            repaintCard();
+
+            var w = getActiveWin(), d = getActiveDoc();
+            var stepSteps = (typeof w.getCheckoutSteps === 'function') ? w.getCheckoutSteps() : 3;
+            var res = null;
+            var stepStatus = 'success';
+            var shouldWaitLoad = false;
+
+            try {
+                if (r.action === 'fill_personal_info') {
+                    res = await executeTool('fill_checkout_form', {
+                        name: r.args.name, phone: r.args.phone, secondary_phone: r.args.secondary_phone, email: r.args.email
+                    });
+                    stepStatus = (res && res.blocked) ? 'failed' : 'success';
+                } else if (r.action === 'fill_delivery_address') {
+                    res = await executeTool('fill_checkout_form', {
+                        division: r.args.division, district: r.args.district, upazila: r.args.upazila, address: r.args.address
+                    });
+                    if (res && res.blocked) stepStatus = 'failed';
+                    else if ((r.args.district && (!res.actually_selected || !res.actually_selected.district))) stepStatus = 'failed';
+                    else stepStatus = 'success';
+                } else if (r.action === 'advance_step') {
+                    var target = Number(r.args.target_step || 2);
+                    // In 2-step checkout, personal info + delivery address are BOTH on Step 1.
+                    // Never accidentally push the user into Payment Step when they asked to go to delivery!
+                    if (stepSteps === 2 && target <= 2) {
+                        stepStatus = 'skipped';
+                        res = { ok: true, skipped: true, mode: 2, message: state.lang === 'bn' ? '২-স্টেপ মোড: ডেলিভারি ঘর Step 1-েই আছে' : '2-step mode: delivery fields are already on Step 1' };
+                    } else if (isCheckoutPaymentStepActive(w, d)) {
+                        stepStatus = 'failed';
+                        res = { ok: false, blocked: true, reason: 'payment_step_protected' };
+                    } else {
+                        res = await executeTool('advance_checkout_step', { target_step: target });
+                        stepStatus = (res && res.ok !== false && !res.blocked) ? 'success' : 'failed';
+                    }
+                } else if (r.action === 'apply_coupon') {
+                    res = await executeTool('apply_promo_code', { code: r.args.code });
+                    stepStatus = (res && res.ok) ? 'success' : 'failed';
+                } else if (r.action === 'add_to_cart') {
+                    res = await executeTool('buy_now_or_add_to_cart', Object.assign({ mode: 'add_to_cart' }, r.args));
+                    stepStatus = (res && res.ok) ? 'success' : 'failed';
+                } else if (r.action === 'open_product') {
+                    res = await executeTool('open_product', r.args);
+                    shouldWaitLoad = true;
+                    stepStatus = (res && res.ok) ? 'success' : 'failed';
+                } else if (r.action === 'navigate') {
+                    res = await executeTool('navigate_page', r.args);
+                    shouldWaitLoad = true;
+                    stepStatus = (res && res.ok) ? 'success' : 'failed';
+                } else if (r.action === 'show_products') {
+                    res = await executeTool('show_products', r.args);
+                    shouldWaitLoad = Boolean(res && res.mode === 'curated_page');
+                    stepStatus = (res && res.ok) ? 'success' : 'failed';
+                } else {
+                    stepStatus = 'failed';
+                    res = { ok: false, reason: 'Unsupported task action: ' + r.action };
+                }
+
+                if (shouldWaitLoad && stepStatus === 'success') {
+                    await waitForStageLoad(4500);
+                }
+            } catch (stepErr) {
+                stepStatus = 'failed';
+                res = { ok: false, reason: String((stepErr && stepErr.message) || stepErr) };
+            }
+
+            r.status = stepStatus;
+            r.ackText = formatAckSummary(stepStatus, res);
+            acks.push({
+                step_id: r.id,
+                label: r.label,
+                action: r.action,
+                status: stepStatus,
+                result: res,
+                page_state_after: inspectActivePageMetadata()
+            });
+            repaintCard();
+
+            // Halt only on hard blockers or critical navigation/form failures; coupon failure keeps form data intact
+            if (stepStatus === 'failed' && r.action !== 'apply_coupon') {
+                halted = true;
+            }
+        }
+
+        // Persist finalized task card HTML into chat history so it stays visible across re-renders
+        var finalHtml = buildTaskCardHtml(cardTitle, rows);
+        if (liveCardWrap) liveCardWrap.remove();
+        state.messages.push({ role: 'assistant', text: '', html: finalHtml });
+        saveSession();
+        renderMessages();
+
+        var completedCount = acks.filter(function (a) { return a.status === 'success' || a.status === 'skipped'; }).length;
+        trackAiAction('run_task_plan', { title: cardTitle, completed: completedCount, total: rows.length });
+        return {
+            ok: acks.every(function (a) { return a.status !== 'failed'; }),
+            completed_count: completedCount,
+            total_steps: rows.length,
+            acks: acks,
+            final_page_state: inspectActivePageMetadata()
+        };
     }
 
     // ─── FAST Hybrid Text Engine (gemini-3.5-flash-lite REST, ~1s constant) ──
@@ -1447,15 +1716,17 @@
                 });
 
             var restUrl = 'https://generativelanguage.googleapis.com/v1beta/models/' + FAST_TEXT_MODEL + ':generateContent?key=' + encodeURIComponent(key);
+            var gotFinalReply = false;
 
-            // Up to 4 fast tool-call rounds per message with strict 8s AbortController timeout + 1 retry
-            for (var round = 0; round < 4; round++) {
+            // Up to 8 fast tool-call rounds per message with 12s AbortController timeout + 1 retry
+            for (var round = 0; round < 8; round++) {
                 var reqBody = JSON.stringify({
                     systemInstruction: { parts: [{ text: sysPrompt }] },
                     contents: contents,
                     tools: [{ functionDeclarations: TOOL_DECLARATIONS }]
                 });
                 var json = null;
+                var httpErrMsg = '';
                 for (var attempt = 0; attempt < 2; attempt++) {
                     var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
                     var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, REST_TIMEOUT_MS) : null;
@@ -1467,7 +1738,15 @@
                             signal: ctrl ? ctrl.signal : undefined
                         });
                         if (timer) clearTimeout(timer);
-                        json = await res.json();
+                        json = await res.json().catch(function () { return null; });
+                        if (!res.ok || (json && json.error)) {
+                            httpErrMsg = (json && json.error && json.error.message)
+                                ? ('HTTP ' + res.status + ': ' + json.error.message)
+                                : ('HTTP ' + res.status);
+                            console.warn('[RXAiCopilot] REST error:', httpErrMsg);
+                            if (attempt === 0 && res.status >= 500) continue;
+                            throw new Error(httpErrMsg);
+                        }
                         break;
                     } catch (fetchErr) {
                         if (timer) clearTimeout(timer);
@@ -1481,7 +1760,10 @@
 
                 if (!fCalls.length) {
                     var finalReply = cleanDisplayText(textParts);
-                    if (finalReply) pushMessage('assistant', finalReply);
+                    if (finalReply) {
+                        pushMessage('assistant', finalReply);
+                        gotFinalReply = true;
+                    }
                     break;
                 }
 
@@ -1490,15 +1772,46 @@
                 for (var i = 0; i < fCalls.length; i++) {
                     var fc = fCalls[i].functionCall;
                     var out = await executeTool(fc.name, fc.args || {});
-                    fnRespParts.push({ functionResponse: { name: fc.name, response: { result: out } } });
+                    var fRespObj = { name: fc.name, response: { result: out } };
+                    if (fc.id) fRespObj.id = fc.id;
+                    fnRespParts.push({ functionResponse: fRespObj });
                 }
                 contents.push({ role: 'user', parts: fnRespParts });
                 setStatus(t('stThinking'), 'busy');
             }
+
+            // Guarantee the user NEVER gets silent nothingness if all tool rounds were consumed
+            if (!gotFinalReply) {
+                try {
+                    var ctrlSum = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+                    var timerSum = ctrlSum ? setTimeout(function () { try { ctrlSum.abort(); } catch (e) {} }, REST_TIMEOUT_MS) : null;
+                    var sumRes = await fetch(restUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            systemInstruction: { parts: [{ text: sysPrompt }] },
+                            contents: contents.concat([{ role: 'user', parts: [{ text: state.lang === 'bn' ? 'সংক্ষেপে এখন কী সম্পন্ন হলো তা বলুন।' : 'Briefly summarize what was completed.' }] }])
+                        }),
+                        signal: ctrlSum ? ctrlSum.signal : undefined
+                    });
+                    if (timerSum) clearTimeout(timerSum);
+                    var sumJson = await sumRes.json().catch(function () { return null; });
+                    var sumParts = (sumJson && sumJson.candidates && sumJson.candidates[0] && sumJson.candidates[0].content && Array.isArray(sumJson.candidates[0].content.parts))
+                        ? sumJson.candidates[0].content.parts : [];
+                    var sumTxt = cleanDisplayText(sumParts.filter(function (p) { return p && typeof p.text === 'string'; }).map(function (p) { return p.text; }).join(' '));
+                    pushMessage('assistant', sumTxt || (state.lang === 'bn' ? 'কাজটি সম্পন্ন হয়েছে।' : 'Done.'));
+                } catch (sumErr) {
+                    pushMessage('assistant', state.lang === 'bn' ? 'কাজটি সম্পন্ন হয়েছে।' : 'Done.');
+                }
+            }
             setStatus('', 'live');
         } catch (err) {
+            console.warn('[RXAiCopilot] sendUserText failed:', err);
             setStatus(t('error'), 'err');
-            pushMessage('system', t('error'));
+            var errDetail = (err && err.name === 'AbortError')
+                ? (state.lang === 'bn' ? 'সার্ভার থেকে উত্তর আসতে দেরি হয়েছে। আবার চেষ্টা করুন।' : 'Request timed out. Please try again.')
+                : (t('error') + (err && err.message ? ' (' + String(err.message).slice(0, 90) + ')' : ''));
+            pushMessage('system', errDetail);
         } finally {
             state.restBusy = false;
         }

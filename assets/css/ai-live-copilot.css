@@ -600,6 +600,118 @@ body.rx-ai-stage-active {
     padding-right: 0 !important;
 }
 
+/* Multi-Step Task Queue Progress Card (Website <-> AI ACK Protocol) */
+.rx-ai-task-card {
+    border: 1px solid #e2e8f0;
+    border-radius: 13px;
+    background: #f8fafc;
+    overflow: hidden;
+    font-size: 12px;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    animation: rxAiFadeUp 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.rx-ai-task-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 11px;
+    background: #0f172a;
+    color: #ffffff;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+.rx-ai-task-count {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
+    white-space: nowrap;
+}
+.rx-ai-task-list {
+    display: flex;
+    flex-direction: column;
+    padding: 6px 10px;
+    gap: 5px;
+}
+.rx-ai-task-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 5px 6px;
+    border-radius: 8px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    color: #0f172a;
+    line-height: 1.35;
+}
+.rx-ai-task-item.running {
+    border-color: #93c5fd;
+    background: #eff6ff;
+}
+.rx-ai-task-item.success {
+    border-color: #bbf7d0;
+    background: #f0fdf4;
+}
+.rx-ai-task-item.skipped {
+    border-color: #cbd5e1;
+    background: #f8fafc;
+    color: #475569;
+}
+.rx-ai-task-item.failed {
+    border-color: #fecaca;
+    background: #fef2f2;
+}
+.rx-ai-task-dot {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    margin-top: 1px;
+    background: #e2e8f0;
+    color: #475569;
+}
+.rx-ai-task-dot.running {
+    background: transparent;
+    border: 2px solid #cbd5e1;
+    border-top-color: #2563eb;
+    animation: rxAiSpin 0.7s linear infinite;
+}
+.rx-ai-task-dot.success {
+    background: #16a34a;
+    color: #ffffff;
+}
+.rx-ai-task-dot.skipped {
+    background: #94a3b8;
+    color: #ffffff;
+}
+.rx-ai-task-dot.failed {
+    background: #dc2626;
+    color: #ffffff;
+}
+.rx-ai-task-meta {
+    min-width: 0;
+    flex: 1;
+}
+.rx-ai-task-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #0f172a;
+}
+.rx-ai-task-ack {
+    font-size: 10.5px;
+    color: #475569;
+    margin-top: 1px;
+    word-break: break-word;
+}
+
 .rx-ai-act-btn.recording {
     background: #dc2626;
     color: #ffffff;
