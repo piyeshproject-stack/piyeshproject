@@ -15,8 +15,8 @@
     var path = (window.location.pathname || '').toLowerCase();
     if (path.indexOf('/admin') !== -1) return;
 
-    var AI_CSS_URL = '/assets/css/ai-live-copilot.css?v=20261224f';
-    var AI_JS_URL = '/assets/js/ai-live-copilot.js?v=20261224f';
+    var AI_CSS_URL = '/assets/css/ai-live-copilot.css?v=20261224g';
+    var AI_JS_URL = '/assets/js/ai-live-copilot.js?v=20261224g';
     var NUDGE_DISMISS_KEY = '__rx_dock_nudge_dismissed';
     var aiLoading = false;
     var dockOpen = false;
@@ -268,11 +268,11 @@
             '  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.11), 0 1px 2px rgba(15, 23, 42, 0.05);',
             '  text-decoration: none; cursor: pointer;',
             '  font-size: 13px; font-weight: 600; letter-spacing: -0.01em; line-height: 1;',
-            '  transform: translateY(10px) scale(0.95);',
-            '  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, background 0.18s ease;',
+            '  opacity: 0; transform: translateY(14px);',
+            '  transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1), transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, background 0.18s ease;',
             '  white-space: nowrap;',
             '}',
-            '.rx-dock-root.open .rx-dock-item { transform: translateY(0) scale(1); }',
+            '.rx-dock-root.open .rx-dock-item { opacity: 1; transform: translateY(0); }',
             '.rx-dock-item:hover { background: #f8fafc; border-color: #cbd5e1; }',
             '.rx-dock-item-ic {',
             '  width: 30px; height: 30px; border-radius: 9px;',
@@ -308,22 +308,22 @@
             '}',
             '.rx-dock-nudge-x:hover { background: #e2e8f0; color: #0f172a; }',
             '.rx-dock-fab {',
-            '  pointer-events: auto; width: 52px; height: 52px; border-radius: 16px;',
+            '  pointer-events: auto; width: 52px; height: 52px; border-radius: 50%;',
             '  background: #0f172a; color: #ffffff;',
             '  border: 1px solid rgba(255, 255, 255, 0.14);',
             '  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.24), 0 2px 6px rgba(15, 23, 42, 0.12);',
             '  display: grid; place-items: center; cursor: pointer;',
-            '  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, box-shadow 0.2s ease;',
+            '  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, box-shadow 0.2s ease;',
             '}',
-            '.rx-dock-fab:hover { background: var(--primary, #1e293b); transform: translateY(-2px); box-shadow: 0 16px 34px rgba(15, 23, 42, 0.28); }',
+            '.rx-dock-fab:hover { background: var(--primary, #1e293b); box-shadow: 0 16px 34px rgba(15, 23, 42, 0.28); }',
             '.rx-dock-fab:active { transform: scale(0.94); }',
-            '.rx-dock-root.open .rx-dock-fab { background: #0f172a; }',
+            '.rx-dock-root.open .rx-dock-fab { background: #0f172a; transform: rotate(90deg); }',
             '/* Hide dock ONLY when the full AI panel is actually expanded, NOT when minimized */',
             'body.rx-ai-panel-open .rx-dock-root { opacity: 0; pointer-events: none; transform: translateY(10px) scale(0.94); }',
             '@keyframes rxDockNudgeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }',
             '@media (max-width: 768px) {',
             '  .rx-dock-root { right: 12px; bottom: 84px; }',
-            '  .rx-dock-fab { width: 46px; height: 46px; border-radius: 14px; }',
+            '  .rx-dock-fab { width: 48px; height: 48px; border-radius: 50%; }',
             '}'
         ].join('\n');
         document.head.appendChild(st);

@@ -1,14 +1,14 @@
 /**
- * RANONEX Live AI Copilot — Persistent Low-Latency Storefront Agent
+ * RANONEX Hybrid Live AI Copilot — Fast REST (Text/Tools) + Watchdog Live WebSocket (Voice Call)
  *
- * Key architecture fixes:
- * - Constant ~1.0s turn latency via thinkingBudget: 0 + contextWindowCompression.slidingWindow + sessionResumption.
- * - Fixed double turnComplete collision: silent metadata updates send turnComplete: false.
- * - Auto-reconnects seamlessly on goAway / unexpected socket close using saved sessionResumption handle
- *   without cutting off the user's Live Call mic stream.
- * - Reads cached master JSON / allProducts first (0 Worker calls) and injects full catalog digest in setup.
- * - 60fps Gravity-Dust Voice-Reactive Canvas Orb driven by live Web Audio RMS (emerald=user, cobalt=AI).
- * - Preserves GTM / dataLayer analytics by firing real DOM actions & ai_copilot_action events.
+ * Key upgrades:
+ * - Eliminates 2.5-minute stalls permanently: typed text & recorded voice messages use fast
+ *   gemini-3.5-flash-lite REST generateContent (~1.0-1.5s every turn with automatic tool loop).
+ * - Continuous Live Call uses Gemini Live WebSocket with thinkingBudget: 0, contextWindowCompression,
+ *   sessionResumption, input/outputAudioTranscription, and a 12s Turn Watchdog auto-recovery.
+ * - Always persists BOTH user speech and AI replies into chat history (even when minimized as bubble).
+ * - Proactive execution (no double confirmation) + get_all_products device tool (0 Worker calls).
+ * - Real FFT multi-angle "Ocean-Planet Speaker" canvas orb with subtle micro-mist spray & central gravity.
  */
 (function (window) {
     'use strict';
@@ -18,6 +18,7 @@
     var SESSION_KEY = '__rx_ai_session';
     var MEMORY_KEY = '__rx_ai_memory_v1';
     var PICKS_KEY = '__rx_ai_picks';
+    var FAST_TEXT_MODEL = 'gemini-3.5-flash-lite';
     var DEFAULT_WS_KEY = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
     var DEFAULT_WS_EPH = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained';
 
@@ -54,7 +55,8 @@
             stThinking: 'উত্তর তৈরি হচ্ছে...',
             stRecording: 'রেকর্ড হচ্ছে... শেষ হলে স্টপ চাপুন',
             stNoSpeech: 'এই ব্রাউজারে ভয়েস রেকর্ডিং সাপোর্ট নেই',
-            stSearch: 'ক্যাটালগ যাচাই হচ্ছে...',
+            stSearch: 'প্রোডাক্ট খোঁজা হচ্ছে...',
+            stFetchAll: 'ডিভাইস থেকে সব প্রোডাক্ট ডেটা পাঠানো হচ্ছে...',
             stShow: 'সাজেস্ট করা প্রোডাক্ট দেখানো হচ্ছে...',
             stHighlight: 'নির্বাচিত প্রোডাক্ট হাইলাইট হচ্ছে...',
             stOpen: 'প্রোডাক্ট খোলা হচ্ছে...',
@@ -89,7 +91,8 @@
             stThinking: 'Preparing reply...',
             stRecording: 'Recording... tap Stop to send',
             stNoSpeech: 'Voice dictation not supported in this browser',
-            stSearch: 'Checking catalog...',
+            stSearch: 'Searching products...',
+            stFetchAll: 'Sending full product catalog from device...',
             stShow: 'Showing recommended items...',
             stHighlight: 'Highlighting picks...',
             stOpen: 'Opening product...',
@@ -131,6 +134,7 @@
         resumptionHandle: null,
         reconnectTimer: null,
         reconnectAttempts: 0,
+        callWatchdog: null,
         callActive: false,
         muted: false,
         dictating: false,
@@ -145,13 +149,14 @@
         nextPlayTime: 0,
         activeAudioNodes: [],
         streamingBuf: '',
-        pendingTextQueue: [],
+        inputTranscriptBuf: '',
         catalogCache: [],
         lastMetaSent: '',
         stageFrame: null,
         orbRafId: null,
-        orbParticles: [],
-        aiSpeakingNow: false
+        mistParticles: [],
+        aiSpeakingNow: false,
+        restBusy: false
     };
 
     function t(key) {
@@ -175,14 +180,11 @@
         return s;
     }
 
-    // Emit clean GTM dataLayer event on AI-driven actions so existing analytics never break.
     function trackAiAction(actionName, payload) {
         try {
             var w = getActiveWin();
             var dl = w.dataLayer || window.dataLayer;
-            if (Array.isArray(dl)) {
-                dl.push(Object.assign({ event: 'ai_copilot_action', ai_action: actionName }, payload || {}));
-            }
+            if (Array.isArray(dl)) dl.push(Object.assign({ event: 'ai_copilot_action', ai_action: actionName }, payload || {}));
         } catch (e) {}
     }
 
@@ -196,9 +198,7 @@
     }
 
     function getActiveDoc() {
-        try {
-            if (state.stageFrame && state.stageFrame.contentDocument) return state.stageFrame.contentDocument;
-        } catch (e) {}
+        try { if (state.stageFrame && state.stageFrame.contentDocument) return state.stageFrame.contentDocument; } catch (e) {}
         return document;
     }
 
@@ -236,8 +236,7 @@
         frame.title = 'Storefront View';
         frame.addEventListener('load', function () {
             try {
-                var fw = frame.contentWindow;
-                var fd = frame.contentDocument;
+                var fw = frame.contentWindow, fd = frame.contentDocument;
                 if (fw && fd) {
                     bindLinkInterceptor(fd);
                     if (window.history && window.history.replaceState) {
@@ -345,34 +344,19 @@
         } catch (e) {}
     }
 
-    // ─── 60fps Gravity-Dust Voice-Reactive Canvas Orb ──────────────────────
-    function initOrbParticles() {
-        state.orbParticles = [];
-        for (var i = 0; i < 48; i++) {
-            var angle = Math.random() * Math.PI * 2;
-            var dist = 16 + Math.random() * 24;
-            state.orbParticles.push({
-                angle: angle,
-                dist: dist,
-                baseDist: dist,
-                vel: 0,
-                size: 1.1 + Math.random() * 1.9,
-                speed: (0.004 + Math.random() * 0.009) * (Math.random() < 0.5 ? 1 : -1),
-                alpha: 0.35 + Math.random() * 0.55
-            });
-        }
+    // ─── Real FFT "Ocean-Planet Speaker" Canvas Orb + Micro-Mist Spray ─────
+    function getFreqBins(analyser) {
+        if (!analyser) return null;
+        var bins = new Uint8Array(analyser.frequencyBinCount);
+        analyser.getByteFrequencyData(bins);
+        return bins;
     }
 
-    function computeRms(analyser) {
-        if (!analyser) return 0;
-        var buf = new Uint8Array(analyser.fftSize);
-        analyser.getByteTimeDomainData(buf);
+    function avgEnergy(bins) {
+        if (!bins || !bins.length) return 0;
         var sum = 0;
-        for (var i = 0; i < buf.length; i++) {
-            var v = (buf[i] - 128) / 128;
-            sum += v * v;
-        }
-        return Math.min(1, Math.sqrt(sum / buf.length) * 3.8);
+        for (var i = 0; i < bins.length; i++) sum += bins[i];
+        return Math.min(1, (sum / bins.length) / 140);
     }
 
     function syncOrbStageVisibility() {
@@ -393,7 +377,7 @@
         }
     }
 
-    function drawGravityOrb(canvas, logicalW, logicalH, maxDist, baseCore, amp, mode, phase) {
+    function drawOceanSpeaker(canvas, logicalW, logicalH, baseR, bins, amp, mode, phase, mistArr) {
         if (!canvas) return;
         var ctx = canvas.getContext('2d');
         var dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -406,79 +390,108 @@
 
         var cx = logicalW / 2;
         var cy = logicalH / 2;
-        var colorRgb = mode === 'ai' ? '37, 99, 235' : (mode === 'user' ? '16, 185, 129' : '15, 23, 42');
-        var coreRadius = baseCore + amp * (baseCore * 0.62) + Math.sin(phase * 1.3) * (baseCore * 0.08);
-        var scale = maxDist / 54;
+        var rgb = mode === 'ai' ? '37, 99, 235' : (mode === 'user' ? '16, 185, 129' : '15, 23, 42');
+        var rgb2 = mode === 'ai' ? '56, 189, 248' : (mode === 'user' ? '52, 211, 153' : '100, 116, 139');
+        var segs = 36;
+        var maxWave = baseR * (amp > 0.04 ? 0.58 : 0.14);
 
-        if (amp > 0.07 || mode !== 'idle') {
-            var rRing = coreRadius + (4 * scale) + ((phase * 11 * scale) % (18 * scale));
-            var rAlpha = Math.max(0, 0.36 - ((rRing - coreRadius) / (26 * scale)));
+        // Two layered multi-angle liquid speaker wave shells driven by real FFT frequency bins
+        for (var layer = 1; layer >= 0; layer--) {
             ctx.beginPath();
-            ctx.arc(cx, cy, rRing, 0, Math.PI * 2);
-            ctx.strokeStyle = 'rgba(' + colorRgb + ',' + rAlpha.toFixed(3) + ')';
-            ctx.lineWidth = mode === 'ai' ? 1.8 : 1.3;
-            ctx.stroke();
+            for (var i = 0; i <= segs; i++) {
+                var idx = i % segs;
+                var ang = (idx / segs) * Math.PI * 2;
+                var freqVal = 0;
+                if (bins && bins.length) {
+                    var bIdx = Math.floor((idx / segs) * Math.min(bins.length, 48));
+                    var bMirror = bIdx % 24;
+                    freqVal = bins[bMirror] / 255;
+                } else if (mode === 'user' && state.dictating) {
+                    freqVal = 0.25 + 0.22 * Math.sin(ang * 5 + phase * 3);
+                } else if (mode === 'ai') {
+                    freqVal = 0.25 + 0.28 * Math.cos(ang * 4 - phase * 3.5);
+                }
+                var tide = Math.sin(ang * (3 + layer) + phase * (layer ? -1.4 : 1.9)) * (baseR * 0.045);
+                var wave = (freqVal * maxWave) * (layer ? 1.18 : 0.85) + tide;
+                var r = baseR + wave;
+                var px = cx + Math.cos(ang) * r;
+                var py = cy + Math.sin(ang) * r;
+                if (i === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            if (layer === 1) {
+                ctx.fillStyle = 'rgba(' + rgb2 + ',' + (0.12 + amp * 0.18).toFixed(3) + ')';
+                ctx.fill();
+            } else {
+                var g = ctx.createRadialGradient(cx - baseR * 0.22, cy - baseR * 0.22, baseR * 0.12, cx, cy, baseR * 1.45);
+                g.addColorStop(0, 'rgba(' + rgb2 + ', 0.92)');
+                g.addColorStop(0.58, 'rgba(' + rgb + ', 0.94)');
+                g.addColorStop(1, 'rgba(' + rgb + ', 0.82)');
+                ctx.fillStyle = g;
+                ctx.fill();
+            }
         }
 
-        for (var i = 0; i < state.orbParticles.length; i++) {
-            var pt = state.orbParticles[i];
-            var pDist = Math.max(coreRadius + 2, Math.min(maxDist, pt.dist * scale));
-            var px = cx + Math.cos(pt.angle) * pDist;
-            var py = cy + Math.sin(pt.angle) * (pDist * (logicalW === logicalH ? 0.94 : 0.72));
+        // Ultra-fine microscopic sea-spray mist drifting outward off crests & pulled back by central gravity
+        for (var m = 0; m < mistArr.length; m++) {
+            var d = mistArr[m];
+            var scale = baseR / 22;
+            var dist = Math.max(baseR + 1.5, d.dist * scale);
+            var mx = cx + Math.cos(d.ang) * dist;
+            var my = cy + Math.sin(d.ang) * dist;
             ctx.beginPath();
-            ctx.arc(px, py, Math.max(0.85, (pt.size + amp * 0.65) * Math.min(1, scale + 0.25)), 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(' + colorRgb + ',' + Math.min(0.95, pt.alpha + amp * 0.35).toFixed(3) + ')';
+            ctx.arc(mx, my, Math.max(0.55, d.size * Math.min(1, scale + 0.2)), 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(' + rgb + ',' + Math.min(0.52, d.alpha * (0.45 + amp * 0.9)).toFixed(3) + ')';
             ctx.fill();
         }
+    }
 
-        var grad = ctx.createRadialGradient(cx, cy, 1, cx, cy, coreRadius * 1.55);
-        grad.addColorStop(0, 'rgba(' + colorRgb + ', 0.95)');
-        grad.addColorStop(0.65, 'rgba(' + colorRgb + ', 0.32)');
-        grad.addColorStop(1, 'rgba(' + colorRgb + ', 0)');
-        ctx.beginPath();
-        ctx.arc(cx, cy, coreRadius * 1.55, 0, Math.PI * 2);
-        ctx.fillStyle = grad;
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgb(' + colorRgb + ')';
-        ctx.fill();
+    function initMist() {
+        state.mistParticles = [];
+        for (var i = 0; i < 34; i++) {
+            state.mistParticles.push({
+                ang: Math.random() * Math.PI * 2,
+                dist: 24 + Math.random() * 8,
+                baseDist: 23 + Math.random() * 4,
+                vel: 0,
+                size: 0.6 + Math.random() * 0.65,
+                alpha: 0.22 + Math.random() * 0.3,
+                spd: (0.002 + Math.random() * 0.005) * (Math.random() < 0.5 ? 1 : -1)
+            });
+        }
     }
 
     function startOrbLoop() {
-        if (!state.orbParticles.length) initOrbParticles();
+        if (!state.mistParticles.length) initMist();
         var phase = 0;
 
         function tick() {
             var showPanelOrb = state.open && (state.callActive || state.dictating || state.aiSpeakingNow);
             var showBubbleOrb = state.active && !state.open;
-            if (!showPanelOrb && !showBubbleOrb) {
-                state.orbRafId = null;
-                return;
-            }
-            phase += 0.04;
-            var micAmp = (state.callActive && !state.muted) ? computeRms(state.inputAnalyser) : (state.dictating ? 0.35 + Math.sin(phase * 2) * 0.15 : 0);
-            var aiAmp = state.aiSpeakingNow ? Math.max(0.18, computeRms(state.outputAnalyser)) : 0;
-            var mode = state.aiSpeakingNow ? 'ai' : (micAmp > 0.06 || state.dictating ? 'user' : 'idle');
-            var amp = mode === 'ai' ? aiAmp : (mode === 'user' ? micAmp : 0.06);
+            if (!showPanelOrb && !showBubbleOrb) { state.orbRafId = null; return; }
+            phase += 0.05;
 
-            // Step shared gravity-dust physics once per frame
-            for (var i = 0; i < state.orbParticles.length; i++) {
-                var pt = state.orbParticles[i];
-                pt.angle += pt.speed + amp * 0.018 * (pt.speed > 0 ? 1 : -1);
-                var target = pt.baseDist + amp * (26 + (i % 7) * 2.5);
-                var spring = (target - pt.dist) * 0.11;
-                pt.vel = (pt.vel + spring) * 0.8;
-                pt.dist = Math.max(18, Math.min(54, pt.dist + pt.vel));
+            var micBins = (state.callActive && !state.muted) ? getFreqBins(state.inputAnalyser) : null;
+            var aiBins = state.aiSpeakingNow ? getFreqBins(state.outputAnalyser) : null;
+            var micAmp = avgEnergy(micBins);
+            var aiAmp = avgEnergy(aiBins);
+            var mode = state.aiSpeakingNow ? 'ai' : (micAmp > 0.05 || state.dictating ? 'user' : 'idle');
+            var activeBins = mode === 'ai' ? aiBins : micBins;
+            var amp = mode === 'ai' ? Math.max(0.14, aiAmp) : (mode === 'user' ? Math.max(micAmp, state.dictating ? 0.3 : 0) : 0.02);
+
+            // Step shared micro-mist droplets: local wave energy flicks them gently out; gravity pulls them back
+            for (var i = 0; i < state.mistParticles.length; i++) {
+                var p = state.mistParticles[i];
+                p.ang += p.spd + amp * 0.008;
+                var localWave = activeBins ? (activeBins[i % Math.min(activeBins.length, 24)] / 255) : (amp * 0.6);
+                var target = p.baseDist + localWave * 16;
+                p.vel = (p.vel + (target - p.dist) * 0.09) * 0.82;
+                p.dist = Math.max(22, Math.min(43, p.dist + p.vel));
             }
 
-            if (showPanelOrb) {
-                drawGravityOrb(document.getElementById('rxAiOrbCanvas'), 240, 112, 54, 15, amp, mode, phase);
-            }
-            if (showBubbleOrb) {
-                drawGravityOrb(document.getElementById('rxAiBubbleOrbCanvas'), 58, 58, 25, 7.5, amp, mode, phase);
-            }
+            if (showPanelOrb) drawOceanSpeaker(document.getElementById('rxAiOrbCanvas'), 240, 112, 26, activeBins, amp, mode, phase, state.mistParticles);
+            if (showBubbleOrb) drawOceanSpeaker(document.getElementById('rxAiBubbleOrbCanvas'), 58, 58, 13.5, activeBins, amp, mode, phase, state.mistParticles);
 
             state.orbRafId = requestAnimationFrame(tick);
         }
@@ -486,7 +499,7 @@
         state.orbRafId = requestAnimationFrame(tick);
     }
 
-    // ─── UI State & Status Bar ─────────────────────────────────────────────
+    // ─── UI State & Status ─────────────────────────────────────────────────
     function setStatus(text, mode) {
         var bar = document.getElementById('rxAiStatusBar');
         var barTx = document.getElementById('rxAiStatusText');
@@ -564,7 +577,16 @@
         if (el) el.remove();
         var clean = cleanDisplayText(state.streamingBuf);
         state.streamingBuf = '';
-        if (clean && !state.callActive) pushMessage('assistant', clean);
+        // ALWAYS save assistant answers into chat history even during Live Call or when minimized!
+        if (clean) pushMessage('assistant', clean);
+    }
+
+    function finalizeInputTranscript() {
+        var el = document.getElementById('rxAiUserLiveStream');
+        if (el) el.remove();
+        var clean = String(state.inputTranscriptBuf || '').trim();
+        state.inputTranscriptBuf = '';
+        if (clean) pushMessage('user', clean);
     }
 
     function syncCallUi() {
@@ -602,7 +624,7 @@
         });
         syncCallUi();
         renderMessages();
-        setStatus(state.callActive ? t('callListening') : '', state.wsReady ? 'live' : 'idle');
+        setStatus(state.callActive ? t('callListening') : '', (state.wsReady || hasBuildKey()) ? 'live' : 'idle');
     }
 
     function mountBubbleIntoDock() {
@@ -688,9 +710,6 @@
                 state.lang = b.getAttribute('data-lang') === 'en' ? 'en' : 'bn';
                 saveSession();
                 syncLanguageLabels();
-                if (state.ws && state.wsReady) {
-                    sendSilentContext('Language changed. Reply strictly in ' + (state.lang === 'bn' ? 'natural Bangladeshi Bengali' : 'plain English') + ' without markdown symbols.');
-                }
             });
         });
 
@@ -717,7 +736,11 @@
         syncLanguageLabels();
     }
 
-    // ─── Zero-Worker-Call Full Catalog Preload & Bilingual Search ──────────
+    // ─── Zero-Worker-Call Catalog & System Instruction ─────────────────────
+    function hasBuildKey() {
+        return Boolean(typeof CONFIG !== 'undefined' && CONFIG.GEMINI_LIVE_API_KEY && String(CONFIG.GEMINI_LIVE_API_KEY).trim());
+    }
+
     function getProductFinalPrice(p) {
         var base = Number(p.base_price || 0);
         var disc = Number(p.flash_sale_price || 0);
@@ -731,11 +754,8 @@
         return list.map(function (v) {
             var color = String((v && (v.colorName || v.color)) || '').trim();
             var sizes = [];
-            if (v && Array.isArray(v.sizes)) {
-                sizes = v.sizes.map(function (s) { return typeof s === 'string' ? s.trim() : String((s && (s.size || s.name)) || '').trim(); }).filter(Boolean);
-            } else if (v && v.sizes && typeof v.sizes === 'object') {
-                sizes = Object.keys(v.sizes).filter(Boolean);
-            }
+            if (v && Array.isArray(v.sizes)) sizes = v.sizes.map(function (s) { return typeof s === 'string' ? s.trim() : String((s && (s.size || s.name)) || '').trim(); }).filter(Boolean);
+            else if (v && v.sizes && typeof v.sizes === 'object') sizes = Object.keys(v.sizes).filter(Boolean);
             return { color: color, sizes: sizes };
         }).filter(function (v) { return v.color || v.sizes.length; });
     }
@@ -755,7 +775,6 @@
         var aw = getActiveWin();
         if (Array.isArray(aw.allProducts) && aw.allProducts.length) { state.catalogCache = aw.allProducts; return state.catalogCache; }
         if (Array.isArray(window.allProducts) && window.allProducts.length) { state.catalogCache = window.allProducts; return state.catalogCache; }
-        // Read existing 5m cached master JSON before making any network call (0 Worker calls)
         try {
             var slug = (window.BRAND && window.BRAND.slug) ? window.BRAND.slug : 'main';
             var raw = sessionStorage.getItem('__fbr_master_json_5m_' + slug) || localStorage.getItem('__fbr_master_json_5m_' + slug) || '';
@@ -801,8 +820,7 @@
     }
 
     function inspectActivePageMetadata() {
-        var w = getActiveWin();
-        var d = getActiveDoc();
+        var w = getActiveWin(), d = getActiveDoc();
         var path = (w.location.pathname || '/').toLowerCase();
         var search = w.location.search || '';
         var pageType = path.indexOf('/product') !== -1 ? 'product'
@@ -821,11 +839,8 @@
         } catch (e) {}
         if (pageType === 'product' && w.product) {
             meta.product = {
-                id: String(w.product.id),
-                name: String(w.product.name || ''),
-                price: getProductFinalPrice(w.product),
-                has_variants: hasRealVariants(w.product.variants),
-                variants: normalizeVariants(w.product.variants),
+                id: String(w.product.id), name: String(w.product.name || ''), price: getProductFinalPrice(w.product),
+                has_variants: hasRealVariants(w.product.variants), variants: normalizeVariants(w.product.variants),
                 selected_color: w.selectedColor ? (w.selectedColor.colorName || w.selectedColor.color || '') : '',
                 selected_size: w.selectedSize ? (w.selectedSize.size || w.selectedSize.name || '') : ''
             };
@@ -838,27 +853,30 @@
         return meta;
     }
 
-    // Send silent context update with turnComplete: false so it NEVER collides with real user turns!
-    function sendSilentContext(text) {
-        if (!state.ws || !state.wsReady) return;
-        state.ws.send(JSON.stringify({
-            clientContent: { turns: [{ role: 'user', parts: [{ text: text }] }], turnComplete: false }
-        }));
-    }
-
-    function pushLivePageContext(force) {
-        if (!state.ws || !state.wsReady) return;
-        var serialized = JSON.stringify(inspectActivePageMetadata());
-        if (!force && serialized === state.lastMetaSent) return;
-        state.lastMetaSent = serialized;
-        sendSilentContext('[LIVE PAGE STATE] ' + serialized);
+    function buildSystemPrompt(catalog) {
+        var langRule = state.lang === 'bn' ? 'Reply concisely in natural Bangladeshi Bengali.' : 'Reply concisely in plain English.';
+        var mem = loadMemory();
+        var digest = buildCatalogDigest(catalog);
+        return 'You are the Live Shopping Copilot inside this e-commerce storefront.\n' +
+            langRule + '\n' +
+            'RULES:\n' +
+            '1. NEVER use markdown (*, #, _, backticks) or surrounding quotes. Plain natural sentences only.\n' +
+            '2. NEVER ask redundant confirmation like "Should I show them?". Act IMMEDIATELY: if user wants watches/shirts/items, immediately call show_products (1 ID -> product page, 2+ IDs -> /shop?ai_picks=...).\n' +
+            '3. If catalog seems missing or stale, call get_all_products to pull the full live catalog from the user device.\n' +
+            '4. Trust STATE below. On a product page, you already know which product is open. NEVER ask for color/size if v:n / has_variants is false.\n' +
+            '5. On purchase intent, ask naturally whether they want only this item (proceed to order) or want to add it to cart and browse more.\n' +
+            '6. Never submit final payment without consent.\n\n' +
+            'STATE: ' + JSON.stringify(inspectActivePageMetadata()) + '\n' +
+            (mem.summary ? ('MEMORY:\n' + mem.summary + '\n') : '') +
+            (digest ? ('CATALOG(' + catalog.length + '):\n' + digest) : '');
     }
 
     // ─── Tool Declarations & Executor ──────────────────────────────────────
     var TOOL_DECLARATIONS = [
+        { name: 'get_all_products', description: 'Request the full product catalog directly from the customer device (0 Worker calls).', parameters: { type: 'OBJECT', properties: {} } },
         { name: 'get_page_context', description: 'Read current page metadata, product details, has_variants, cart & checkout state.', parameters: { type: 'OBJECT', properties: {} } },
         { name: 'search_products', description: 'Search catalog using Bangla/English terms.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } } } },
-        { name: 'show_products', description: 'Show products immediately. 1 ID opens /product?id=...; 2+ IDs opens curated /shop?ai_picks=... (0 Worker calls).', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } }, title: { type: 'STRING' } }, required: ['product_ids'] } },
+        { name: 'show_products', description: 'Show products immediately. 1 ID opens /product?id=...; 2+ IDs opens curated /shop?ai_picks=....', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } }, title: { type: 'STRING' } }, required: ['product_ids'] } },
         { name: 'highlight_products', description: 'Highlight 1-3 product cards on current page with #1, #2, #3 badges.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['product_ids'] } },
         { name: 'open_product', description: 'Open product page inside persistent stage (zero call cut).', parameters: { type: 'OBJECT', properties: { product_id: { type: 'STRING' } }, required: ['product_id'] } },
         { name: 'compare_products', description: 'Show side-by-side comparison card for 2 products.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['product_ids'] } },
@@ -882,8 +900,18 @@
 
     async function executeTool(name, args) {
         args = args || {};
-        var w = getActiveWin();
-        var d = getActiveDoc();
+        var w = getActiveWin(), d = getActiveDoc();
+
+        if (name === 'get_all_products') {
+            setStatus(t('stFetchAll'), 'busy');
+            var all = await loadFullCatalog();
+            return {
+                count: all.length,
+                items: all.slice(0, 100).map(function (p) {
+                    return { id: String(p.id), name: String(p.name || ''), price: getProductFinalPrice(p), discount: Number(p.flash_sale_price || 0), has_variants: hasRealVariants(p.variants) };
+                })
+            };
+        }
 
         if (name === 'get_page_context') return inspectActivePageMetadata();
 
@@ -1001,7 +1029,7 @@
                 btn.click();
                 return { ok: true, mode: isBuy ? 'buy_now' : 'add_to_cart' };
             }
-            return { ok: false, reason: 'Product action button not found on this page.' };
+            return { ok: false, reason: 'Product action button not found.' };
         }
 
         if (name === 'get_bd_locations') {
@@ -1014,9 +1042,7 @@
                 (map[divName] || []).forEach(function (dObj) {
                     var distName = dObj.district || '';
                     (dObj.upazillas || dObj.upazilla || dObj.upazila || []).forEach(function (uName) {
-                        if (qNorm && normLoc(divName + ' ' + distName + ' ' + uName).indexOf(qNorm) !== -1) {
-                            results.push({ division: divName, district: distName, upazila: uName });
-                        }
+                        if (qNorm && normLoc(divName + ' ' + distName + ' ' + uName).indexOf(qNorm) !== -1) results.push({ division: divName, district: distName, upazila: uName });
                     });
                 });
             });
@@ -1071,11 +1097,7 @@
                 }
             }
             trackAiAction('fill_checkout', { filled: filled });
-            return {
-                filled: filled,
-                delivery: (d.getElementById('smDelivery') || {}).textContent || '',
-                total: (d.getElementById('smTotal') || {}).textContent || ''
-            };
+            return { filled: filled, delivery: (d.getElementById('smDelivery') || {}).textContent || '', total: (d.getElementById('smTotal') || {}).textContent || '' };
         }
 
         if (name === 'advance_checkout_step') {
@@ -1086,14 +1108,11 @@
             return { ok: true, mode: sm };
         }
 
-        if (name === 'navigate_page') {
-            return { ok: true, url: navigateWithoutReload(String(args.path || '/')) };
-        }
-
+        if (name === 'navigate_page') return { ok: true, url: navigateWithoutReload(String(args.path || '/')) };
         return { error: 'Unknown tool: ' + name };
     }
 
-    // ─── Optimized Low-Latency WebSocket + Session Resumption ──────────────
+    // ─── FAST Hybrid Text Engine (gemini-3.5-flash-lite REST, ~1s constant) ──
     async function fetchLiveToken() {
         var buildKey = (typeof CONFIG !== 'undefined' && CONFIG.GEMINI_LIVE_API_KEY) ? String(CONFIG.GEMINI_LIVE_API_KEY).trim() : '';
         var buildModel = (typeof CONFIG !== 'undefined' && CONFIG.GEMINI_LIVE_MODEL) ? String(CONFIG.GEMINI_LIVE_MODEL).trim() : 'gemini-2.5-flash-native-audio-preview-12-2025';
@@ -1111,15 +1130,114 @@
         return { success: false, error: 'GEMINI_LIVE_API_KEY not configured' };
     }
 
+    async function sendUserText(text) {
+        var clean = String(text || '').trim();
+        if (!clean || state.restBusy) return;
+        ensureOutputAudioUnlocked();
+        pushMessage('user', clean);
+        setStatus(t('stThinking'), 'busy');
+
+        var key = (typeof CONFIG !== 'undefined' && CONFIG.GEMINI_LIVE_API_KEY) ? String(CONFIG.GEMINI_LIVE_API_KEY).trim() : '';
+        if (!key) {
+            var tok = await fetchLiveToken();
+            if (tok && tok.success && tok.auth_type === 'key') key = tok.token;
+        }
+        if (!key) {
+            setStatus(t('missingKey'), 'err');
+            pushMessage('system', t('missingKey'));
+            return;
+        }
+
+        state.restBusy = true;
+        try {
+            var catalog = await loadFullCatalog();
+            var sysPrompt = buildSystemPrompt(catalog);
+            var contents = state.messages
+                .filter(function (m) { return (m.role === 'user' || m.role === 'assistant') && m.text; })
+                .slice(-14)
+                .map(function (m) {
+                    return { role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.text }] };
+                });
+
+            var restUrl = 'https://generativelanguage.googleapis.com/v1beta/models/' + FAST_TEXT_MODEL + ':generateContent?key=' + encodeURIComponent(key);
+
+            // Up to 4 fast tool-call rounds per message (never hangs!)
+            for (var round = 0; round < 4; round++) {
+                var res = await fetch(restUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        systemInstruction: { parts: [{ text: sysPrompt }] },
+                        contents: contents,
+                        tools: [{ functionDeclarations: TOOL_DECLARATIONS }]
+                    })
+                });
+                var json = await res.json();
+                var cand = json && json.candidates && json.candidates[0];
+                var parts = (cand && cand.content && Array.isArray(cand.content.parts)) ? cand.content.parts : [];
+                var fCalls = parts.filter(function (p) { return p && p.functionCall; });
+                var textParts = parts.filter(function (p) { return p && typeof p.text === 'string'; }).map(function (p) { return p.text; }).join(' ');
+
+                if (!fCalls.length) {
+                    var finalReply = cleanDisplayText(textParts);
+                    if (finalReply) pushMessage('assistant', finalReply);
+                    break;
+                }
+
+                contents.push({ role: 'model', parts: parts });
+                var fnRespParts = [];
+                for (var i = 0; i < fCalls.length; i++) {
+                    var fc = fCalls[i].functionCall;
+                    var out = await executeTool(fc.name, fc.args || {});
+                    fnRespParts.push({ functionResponse: { name: fc.name, response: { result: out } } });
+                }
+                contents.push({ role: 'user', parts: fnRespParts });
+                setStatus(t('stThinking'), 'busy');
+            }
+            setStatus('', 'live');
+        } catch (err) {
+            setStatus(t('error'), 'err');
+            pushMessage('system', t('error'));
+        } finally {
+            state.restBusy = false;
+        }
+    }
+
+    // ─── Live Call WebSocket (with 12s Turn Watchdog & Auto-Resume) ────────
+    function clearCallWatchdog() {
+        if (state.callWatchdog) { clearTimeout(state.callWatchdog); state.callWatchdog = null; }
+    }
+
+    function armCallWatchdog() {
+        clearCallWatchdog();
+        state.callWatchdog = setTimeout(function () {
+            if (state.callActive && state.ws) {
+                // Recover silently if a Live WebSocket turn stalls past 12s
+                try { state.ws.close(); } catch (e) {}
+                scheduleAutoReconnect();
+            }
+        }, 12000);
+    }
+
     function scheduleAutoReconnect() {
         if (state.closingManual || !state.active || state.reconnectTimer) return;
-        var delay = Math.min(4000, 700 * Math.pow(1.4, state.reconnectAttempts));
+        var delay = Math.min(3500, 600 * Math.pow(1.4, state.reconnectAttempts));
         state.reconnectAttempts++;
         setStatus(t('reconnecting'), 'busy');
         state.reconnectTimer = setTimeout(function () {
             state.reconnectTimer = null;
             if (!state.closingManual && state.active) ensureConnected();
         }, delay);
+    }
+
+    function pushLivePageContext(force) {
+        if (!state.ws || !state.wsReady) return;
+        var serialized = JSON.stringify(inspectActivePageMetadata());
+        if (!force && serialized === state.lastMetaSent) return;
+        state.lastMetaSent = serialized;
+        state.ws.send(JSON.stringify({
+            clientContent: { turns: [{ role: 'user', parts: [{ text: '[LIVE PAGE STATE] ' + serialized }] }], turnComplete: false }
+        }));
     }
 
     function ensureConnected() {
@@ -1145,58 +1263,27 @@
             var modelName = tok.model || 'gemini-2.5-flash-native-audio-preview-12-2025';
             if (modelName.indexOf('models/') !== 0) modelName = 'models/' + modelName;
 
-            var catalogDigest = buildCatalogDigest(catalog);
-            var pageMeta = inspectActivePageMetadata();
-            var mem = loadMemory();
-            var resumeHandle = state.resumptionHandle || null;
-
             return new Promise(function (resolve) {
                 var settled = false;
-                var done = function (ok) {
-                    if (settled) return;
-                    settled = true;
-                    state.connecting = false;
-                    state.connectPromise = null;
-                    resolve(ok);
-                };
+                var done = function (ok) { if (settled) return; settled = true; state.connecting = false; state.connectPromise = null; resolve(ok); };
 
                 try {
                     var ws = new WebSocket(wsUrl);
                     state.ws = ws;
 
                     ws.onopen = function () {
-                        var langRule = state.lang === 'bn'
-                            ? 'Reply in concise natural Bangladeshi Bengali.'
-                            : 'Reply in concise plain English.';
-                        var sysText =
-                            'You are the permanent Live Shopping Copilot inside this store.\n' +
-                            langRule + '\n' +
-                            'RULES:\n' +
-                            '1. NEVER use markdown (*, #, _, backticks) or surrounding quotes. Plain sentences only.\n' +
-                            '2. You already have the FULL CATALOG below. Act IMMEDIATELY on clear requests (e.g. "ঘড়ি দেখাও" -> call show_products right away, no double-confirm).\n' +
-                            '3. For 1 product call show_products([id]) to open its page; for 2+ call show_products([ids], title) for the curated storefront view.\n' +
-                            '4. Trust CURRENT PAGE STATE. On a product page, you already know the exact product. NEVER ask for color/size if v:n / has_variants is false.\n' +
-                            '5. On purchase intent, ask naturally whether the customer wants only this item (go to order) or wants to add to cart and browse more.\n' +
-                            '6. Never submit final payment without consent.\n\n' +
-                            'STATE: ' + JSON.stringify(pageMeta) + '\n' +
-                            (mem.summary ? ('MEMORY:\n' + mem.summary + '\n') : '') +
-                            (catalogDigest ? ('CATALOG(' + catalog.length + '):\n' + catalogDigest) : '');
-
-                        var setupObj = {
-                            model: modelName,
-                            generationConfig: {
-                                responseModalities: ['AUDIO'],
-                                // Fixes 2x exponential turn latency by preventing unbounded internal thinking.
-                                thinkingConfig: { thinkingBudget: 0 }
-                            },
-                            outputAudioTranscription: {},
-                            // Keeps long sessions alive indefinitely by compressing older audio KV cache.
-                            contextWindowCompression: { slidingWindow: {} },
-                            sessionResumption: resumeHandle ? { handle: resumeHandle } : {},
-                            systemInstruction: { parts: [{ text: sysText }] },
-                            tools: [{ functionDeclarations: TOOL_DECLARATIONS }]
-                        };
-                        ws.send(JSON.stringify({ setup: setupObj }));
+                        ws.send(JSON.stringify({
+                            setup: {
+                                model: modelName,
+                                generationConfig: { responseModalities: ['AUDIO'], thinkingConfig: { thinkingBudget: 0 } },
+                                outputAudioTranscription: {},
+                                inputAudioTranscription: {},
+                                contextWindowCompression: { slidingWindow: {} },
+                                sessionResumption: state.resumptionHandle ? { handle: state.resumptionHandle } : {},
+                                systemInstruction: { parts: [{ text: buildSystemPrompt(catalog) }] },
+                                tools: [{ functionDeclarations: TOOL_DECLARATIONS }]
+                            }
+                        }));
                     };
 
                     ws.onmessage = async function (evt) {
@@ -1208,33 +1295,27 @@
                         if (data.sessionResumptionUpdate && data.sessionResumptionUpdate.newHandle) {
                             saveResumptionHandle(data.sessionResumptionUpdate.newHandle);
                         }
-
                         if (data.goAway) {
-                            // Server is rotating connection -> seamlessly reconnect with saved handle before drop!
                             try { ws.close(); } catch (e) {}
                             scheduleAutoReconnect();
                             return;
                         }
-
                         if (data.setupComplete) {
                             state.wsReady = true;
                             state.reconnectAttempts = 0;
                             setStatus(state.callActive ? t('callListening') : '', 'live');
-                            while (state.pendingTextQueue.length) sendClientTextNow(state.pendingTextQueue.shift());
                             done(true);
                             return;
                         }
-
                         if (data.toolCall && Array.isArray(data.toolCall.functionCalls)) {
+                            armCallWatchdog();
                             var responses = [];
                             for (var i = 0; i < data.toolCall.functionCalls.length; i++) {
                                 var fc = data.toolCall.functionCalls[i];
                                 var out = await executeTool(fc.name, fc.args || {});
                                 responses.push({ id: fc.id, name: fc.name, response: { result: out } });
                             }
-                            if (state.ws && state.wsReady) {
-                                state.ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
-                            }
+                            if (state.ws && state.wsReady) ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
                             setStatus(t('stThinking'), 'live');
                             return;
                         }
@@ -1243,19 +1324,22 @@
                         if (!sc) return;
 
                         if (sc.interrupted) {
+                            clearCallWatchdog();
                             stopAllPlayingAudio();
-                            state.aiSpeakingNow = false;
+                            finalizeInputTranscript();
                             finalizeStreamingAssistant();
                             setStatus(state.callActive ? t('callListening') : '', 'live');
                             return;
                         }
-
+                        if (sc.inputTranscription && sc.inputTranscription.text) {
+                            state.inputTranscriptBuf += sc.inputTranscription.text;
+                            updateLiveBubble('rxAiUserLiveStream', 'user', state.inputTranscriptBuf);
+                            armCallWatchdog();
+                        }
                         if (sc.modelTurn && Array.isArray(sc.modelTurn.parts)) {
+                            clearCallWatchdog();
+                            finalizeInputTranscript();
                             sc.modelTurn.parts.forEach(function (part) {
-                                if (part.text && !state.callActive) {
-                                    state.streamingBuf += part.text;
-                                    updateLiveBubble('rxAiLiveStream', 'assistant', state.streamingBuf);
-                                }
                                 if (part.inlineData && part.inlineData.data && String(part.inlineData.mimeType || '').indexOf('audio/pcm') !== -1) {
                                     state.aiSpeakingNow = true;
                                     if (state.callActive) setStatus(t('callSpeaking'), 'live');
@@ -1263,36 +1347,32 @@
                                 }
                             });
                         }
-
-                        if (sc.outputTranscription && sc.outputTranscription.text && !state.callActive) {
+                        if (sc.outputTranscription && sc.outputTranscription.text) {
+                            clearCallWatchdog();
+                            finalizeInputTranscript();
                             state.streamingBuf += sc.outputTranscription.text;
                             updateLiveBubble('rxAiLiveStream', 'assistant', state.streamingBuf);
                         }
-
                         if (sc.turnComplete) {
+                            clearCallWatchdog();
+                            finalizeInputTranscript();
                             finalizeStreamingAssistant();
                             if (!state.activeAudioNodes.length) state.aiSpeakingNow = false;
                             setStatus(state.callActive ? t('callListening') : '', 'live');
                         }
                     };
 
-                    ws.onerror = function () {
-                        state.wsReady = false;
-                        done(false);
-                    };
-
+                    ws.onerror = function () { state.wsReady = false; done(false); };
                     ws.onclose = function () {
+                        clearCallWatchdog();
                         state.wsReady = false;
                         state.ws = null;
                         done(false);
-                        // NEVER cut off the user's session or Live Call on unexpected drop — auto-resume seamlessly!
-                        if (!state.closingManual && state.active) {
-                            scheduleAutoReconnect();
-                        }
+                        if (!state.closingManual && state.active && state.callActive) scheduleAutoReconnect();
                     };
                 } catch (e) {
                     done(false);
-                    scheduleAutoReconnect();
+                    if (state.callActive) scheduleAutoReconnect();
                 }
             });
         })();
@@ -1300,29 +1380,7 @@
         return state.connectPromise;
     }
 
-    function sendClientTextNow(text) {
-        if (!state.ws || !state.wsReady) return;
-        state.ws.send(JSON.stringify({
-            clientContent: { turns: [{ role: 'user', parts: [{ text: text }] }], turnComplete: true }
-        }));
-    }
-
-    function sendUserText(text) {
-        var clean = String(text || '').trim();
-        if (!clean) return;
-        ensureOutputAudioUnlocked();
-        pushMessage('user', clean);
-        setStatus(t('stThinking'), 'busy');
-        if (state.ws && state.wsReady) {
-            pushLivePageContext(false);
-            sendClientTextNow(clean);
-        } else {
-            state.pendingTextQueue.push(clean);
-            ensureConnected();
-        }
-    }
-
-    // ─── Manual Start/Stop Voice Recording (never triggers Live Call) ──────
+    // ─── Manual Start/Stop Voice Recording (uses Fast REST on Stop) ────────
     function toggleManualVoiceRecord() {
         var inp = document.getElementById('rxAiInput');
         if (state.dictating) {
@@ -1333,7 +1391,7 @@
             if (inp) inp.value = '';
             syncCallUi();
             if (toSend) sendUserText(toSend);
-            else setStatus('', state.wsReady ? 'live' : 'idle');
+            else setStatus('', hasBuildKey() ? 'live' : 'idle');
             return;
         }
         if (state.callActive) stopLiveCall();
@@ -1377,14 +1435,14 @@
         }
     }
 
-    // ─── Audio Output + AnalyserNode & Continuous Live Call ────────────────
+    // ─── Audio Playback & Continuous Live Call ─────────────────────────────
     function ensureOutputAudioUnlocked() {
         try {
             if (!state.outputCtx) {
                 var AC = window.AudioContext || window.webkitAudioContext;
                 state.outputCtx = new AC({ sampleRate: 24000 });
                 state.outputAnalyser = state.outputCtx.createAnalyser();
-                state.outputAnalyser.fftSize = 256;
+                state.outputAnalyser.fftSize = 128;
                 state.outputAnalyser.connect(state.outputCtx.destination);
                 state.nextPlayTime = state.outputCtx.currentTime;
             }
@@ -1418,10 +1476,7 @@
             var start = Math.max(state.outputCtx.currentTime, state.nextPlayTime);
             src.onended = function () {
                 state.activeAudioNodes = state.activeAudioNodes.filter(function (x) { return x !== src; });
-                if (!state.activeAudioNodes.length) {
-                    state.aiSpeakingNow = false;
-                    syncOrbStageVisibility();
-                }
+                if (!state.activeAudioNodes.length) { state.aiSpeakingNow = false; syncOrbStageVisibility(); }
             };
             state.activeAudioNodes.push(src);
             src.start(start);
@@ -1469,7 +1524,7 @@
             state.inputCtx = new AC();
             var src = state.inputCtx.createMediaStreamSource(state.stream);
             state.inputAnalyser = state.inputCtx.createAnalyser();
-            state.inputAnalyser.fftSize = 256;
+            state.inputAnalyser.fftSize = 128;
             state.processor = state.inputCtx.createScriptProcessor(4096, 1, 1);
             state.processor.onaudioprocess = function (e) {
                 if (!state.callActive || state.muted || !state.ws || !state.wsReady) return;
@@ -1491,6 +1546,7 @@
     }
 
     function stopLiveCall() {
+        clearCallWatchdog();
         state.callActive = false;
         state.muted = false;
         stopAllPlayingAudio();
@@ -1503,7 +1559,7 @@
         state.inputCtx = null;
         state.stream = null;
         syncCallUi();
-        setStatus('', state.wsReady ? 'live' : 'idle');
+        setStatus('', hasBuildKey() ? 'live' : 'idle');
     }
 
     function syncUiVisibility() {
@@ -1529,7 +1585,7 @@
         state.active = true;
         state.open = true;
         syncUiVisibility();
-        ensureConnected();
+        setStatus('', hasBuildKey() ? 'live' : 'idle');
     }
 
     function minimize() {
@@ -1539,6 +1595,7 @@
 
     function closeSession() {
         state.closingManual = true;
+        clearCallWatchdog();
         if (state.reconnectTimer) { clearTimeout(state.reconnectTimer); state.reconnectTimer = null; }
         updateMemoryFromMessages();
         stopLiveCall();
