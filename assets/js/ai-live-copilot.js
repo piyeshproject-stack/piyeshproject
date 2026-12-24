@@ -19,10 +19,6 @@
     var MEMORY_KEY = '__rx_ai_memory_v1';
     var PICKS_KEY = '__rx_ai_picks';
     var AI_CLOSED_KEY = '__rx_ai_closed';
-    // Adaptive web-mic noise gate: mute background noise with pure digital-silence PCM frames
-    // (never drop frames — Gemini Live server-side VAD needs continuous silence to detect end-of-speech!)
-    var NOISE_FLOOR_RMS = 0.0045;
-    var NOISE_HANGOVER_MS = 600;
     var REST_TIMEOUT_MS = 12000;
     var DEFAULT_LIVE_MODELS = ['gemini-3.8-live', 'gemini-2.5-flash-native-audio-preview-12-2025', 'gemini-4-live'];
     var FAST_TEXT_MODEL = 'gemini-3.5-flash-lite';
@@ -163,8 +159,7 @@
         orbRafId: null,
         mistParticles: [],
         aiSpeakingNow: false,
-        restBusy: false,
-        lastSpeechMs: 0
+        restBusy: false
     };
 
     function t(key) {
@@ -2205,22 +2200,9 @@
             state.processor.onaudioprocess = function (e) {
                 if (!state.callActive || state.muted || !state.ws || !state.wsReady) return;
                 var input = e.inputBuffer.getChannelData(0);
-                // Zero-Mute Noise Gate: ALWAYS send a continuous 16kHz PCM stream so Gemini's server-side VAD
-                // detects end-of-speech cleanly. Replace background noise with digital silence (zeros)!
-                var sqSum = 0;
-                for (var ri = 0; ri < input.length; ri++) sqSum += input[ri] * input[ri];
-                var rms = Math.sqrt(sqSum / Math.max(1, input.length));
-                var now = Date.now();
-                var isSilent = false;
-                if (rms >= NOISE_FLOOR_RMS) {
-                    state.lastSpeechMs = now;
-                } else if (now - (state.lastSpeechMs || 0) > NOISE_HANGOVER_MS) {
-                    isSilent = true;
-                }
-                var outLen = Math.round(input.length / ((state.inputCtx.sampleRate || 48000) / 16000));
-                var pcm16 = isSilent
-                    ? new Int16Array(Math.max(1, outLen))
-                    : downsampleTo16k(input, state.inputCtx.sampleRate || 48000);
+                // Stream continuous 16kHz PCM straight to gemini-3.8-live native server-side VAD
+                // (browser echoCancellation + noiseSuppression + autoGainControl handles mic cleanup).
+                var pcm16 = downsampleTo16k(input, state.inputCtx.sampleRate || 48000);
                 state.ws.send(JSON.stringify({ realtimeInput: { mediaChunks: [{ mimeType: 'audio/pcm;rate=16000', data: toBase64(pcm16.buffer) }] } }));
             };
             src.connect(state.inputAnalyser);
