@@ -23,6 +23,7 @@
     var NOISE_FLOOR_RMS = 0.0045;
     var NOISE_HANGOVER_MS = 900;
     var REST_TIMEOUT_MS = 12000;
+    var DEFAULT_LIVE_MODELS = ['gemini-4-live', 'gemini-3.8-live', 'gemini-2.5-flash-native-audio-preview-12-2025'];
     var FAST_TEXT_MODEL = 'gemini-3.5-flash-lite';
     var DEFAULT_WS_KEY = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
     var DEFAULT_WS_EPH = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained';
@@ -1671,7 +1672,7 @@
     // ─── FAST Hybrid Text Engine (gemini-3.5-flash-lite REST, ~1s constant) ──
     async function fetchLiveToken() {
         var buildKey = (typeof CONFIG !== 'undefined' && CONFIG.GEMINI_LIVE_API_KEY) ? String(CONFIG.GEMINI_LIVE_API_KEY).trim() : '';
-        var buildModel = (typeof CONFIG !== 'undefined' && CONFIG.GEMINI_LIVE_MODEL) ? String(CONFIG.GEMINI_LIVE_MODEL).trim() : 'gemini-2.5-flash-native-audio-preview-12-2025';
+        var buildModel = (typeof CONFIG !== 'undefined' && CONFIG.GEMINI_LIVE_MODEL) ? String(CONFIG.GEMINI_LIVE_MODEL).trim() : DEFAULT_LIVE_MODELS[0];
         if (buildKey) return { success: true, auth_type: 'key', token: buildKey, model: buildModel, ws_url: DEFAULT_WS_KEY };
         var apiBase = (typeof CONFIG !== 'undefined' ? (CONFIG.PROXY_API_URL || '') : '').replace(/\/+$/, '');
         var urls = ['/api/ai-live-token'];
@@ -1874,121 +1875,153 @@
             var wsBase = tok.ws_url || (isEph ? DEFAULT_WS_EPH : DEFAULT_WS_KEY);
             if (isEph && wsBase.indexOf('BidiGenerateContentConstrained') === -1) wsBase = DEFAULT_WS_EPH;
             var wsUrl = wsBase + '?' + (isEph ? 'access_token' : 'key') + '=' + encodeURIComponent(tok.token);
-            var modelName = tok.model || 'gemini-2.5-flash-native-audio-preview-12-2025';
-            if (modelName.indexOf('models/') !== 0) modelName = 'models/' + modelName;
+            var primaryModel = String(tok.model || DEFAULT_LIVE_MODELS[0]).replace(/^models\//, '');
+            var modelQueue = [primaryModel].concat(DEFAULT_LIVE_MODELS.filter(function (m) { return m !== primaryModel; }));
 
-            return new Promise(function (resolve) {
-                var settled = false;
-                var done = function (ok) { if (settled) return; settled = true; state.connecting = false; state.connectPromise = null; resolve(ok); };
+            async function connectWithModel(idx) {
+                var rawModel = modelQueue[idx];
+                var modelName = rawModel.indexOf('models/') === 0 ? rawModel : ('models/' + rawModel);
+                var supportsThinkingBudget = modelName.indexOf('2.5') !== -1;
 
-                try {
-                    var ws = new WebSocket(wsUrl);
-                    state.ws = ws;
-
-                    ws.onopen = function () {
-                        ws.send(JSON.stringify({
-                            setup: {
-                                model: modelName,
-                                generationConfig: { responseModalities: ['AUDIO'], thinkingConfig: { thinkingBudget: 0 } },
-                                outputAudioTranscription: {},
-                                inputAudioTranscription: {},
-                                contextWindowCompression: { slidingWindow: {} },
-                                sessionResumption: state.resumptionHandle ? { handle: state.resumptionHandle } : {},
-                                systemInstruction: { parts: [{ text: buildSystemPrompt(catalog) }] },
-                                tools: [{ functionDeclarations: TOOL_DECLARATIONS }]
-                            }
-                        }));
+                return new Promise(function (resolve) {
+                    var settled = false;
+                    var gotSetup = false;
+                    var done = function (ok) {
+                        if (settled) return;
+                        settled = true;
+                        state.connecting = false;
+                        state.connectPromise = null;
+                        resolve(ok);
                     };
 
-                    ws.onmessage = async function (evt) {
-                        var raw = evt.data;
-                        if (raw instanceof Blob) raw = await raw.text();
-                        var data = null;
-                        try { data = JSON.parse(raw); } catch (e) { return; }
+                    try {
+                        var ws = new WebSocket(wsUrl);
+                        state.ws = ws;
 
-                        if (data.sessionResumptionUpdate && data.sessionResumptionUpdate.newHandle) {
-                            saveResumptionHandle(data.sessionResumptionUpdate.newHandle);
-                        }
-                        if (data.goAway) {
-                            try { ws.close(); } catch (e) {}
-                            scheduleAutoReconnect();
-                            return;
-                        }
-                        if (data.setupComplete) {
-                            state.wsReady = true;
-                            state.reconnectAttempts = 0;
-                            setStatus(state.callActive ? t('callListening') : '', 'live');
-                            done(true);
-                            return;
-                        }
-                        if (data.toolCall && Array.isArray(data.toolCall.functionCalls)) {
-                            armCallWatchdog();
-                            var responses = [];
-                            for (var i = 0; i < data.toolCall.functionCalls.length; i++) {
-                                var fc = data.toolCall.functionCalls[i];
-                                var out = await executeTool(fc.name, fc.args || {});
-                                responses.push({ id: fc.id, name: fc.name, response: { result: out } });
-                            }
-                            if (state.ws && state.wsReady) ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
-                            setStatus(t('stThinking'), 'live');
-                            return;
-                        }
-
-                        var sc = data.serverContent;
-                        if (!sc) return;
-
-                        if (sc.interrupted) {
-                            clearCallWatchdog();
-                            stopAllPlayingAudio();
-                            finalizeInputTranscript();
-                            finalizeStreamingAssistant();
-                            setStatus(state.callActive ? t('callListening') : '', 'live');
-                            return;
-                        }
-                        if (sc.inputTranscription && sc.inputTranscription.text) {
-                            state.inputTranscriptBuf += sc.inputTranscription.text;
-                            updateLiveBubble('rxAiUserLiveStream', 'user', state.inputTranscriptBuf);
-                            armCallWatchdog();
-                        }
-                        if (sc.modelTurn && Array.isArray(sc.modelTurn.parts)) {
-                            clearCallWatchdog();
-                            finalizeInputTranscript();
-                            sc.modelTurn.parts.forEach(function (part) {
-                                if (part.inlineData && part.inlineData.data && String(part.inlineData.mimeType || '').indexOf('audio/pcm') !== -1) {
-                                    state.aiSpeakingNow = true;
-                                    if (state.callActive) setStatus(t('callSpeaking'), 'live');
-                                    playPcm24k(part.inlineData.data);
+                        ws.onopen = function () {
+                            // CRITICAL: gemini-4-live and gemini-3.8-live REJECT thinkingBudget with code=1007.
+                            // Only send thinkingConfig.thinkingBudget on legacy 2.5 native-audio models.
+                            var genConfig = { responseModalities: ['AUDIO'] };
+                            if (supportsThinkingBudget) genConfig.thinkingConfig = { thinkingBudget: 0 };
+                            ws.send(JSON.stringify({
+                                setup: {
+                                    model: modelName,
+                                    generationConfig: genConfig,
+                                    outputAudioTranscription: {},
+                                    inputAudioTranscription: {},
+                                    contextWindowCompression: { slidingWindow: {} },
+                                    sessionResumption: state.resumptionHandle ? { handle: state.resumptionHandle } : {},
+                                    systemInstruction: { parts: [{ text: buildSystemPrompt(catalog) }] },
+                                    tools: [{ functionDeclarations: TOOL_DECLARATIONS }]
                                 }
-                            });
-                        }
-                        if (sc.outputTranscription && sc.outputTranscription.text) {
-                            clearCallWatchdog();
-                            finalizeInputTranscript();
-                            state.streamingBuf += sc.outputTranscription.text;
-                            updateLiveBubble('rxAiLiveStream', 'assistant', state.streamingBuf);
-                        }
-                        if (sc.turnComplete) {
-                            clearCallWatchdog();
-                            finalizeInputTranscript();
-                            finalizeStreamingAssistant();
-                            if (!state.activeAudioNodes.length) state.aiSpeakingNow = false;
-                            setStatus(state.callActive ? t('callListening') : '', 'live');
-                        }
-                    };
+                            }));
+                        };
 
-                    ws.onerror = function () { state.wsReady = false; done(false); };
-                    ws.onclose = function () {
-                        clearCallWatchdog();
-                        state.wsReady = false;
-                        state.ws = null;
-                        done(false);
-                        if (!state.closingManual && state.active && state.callActive) scheduleAutoReconnect();
-                    };
-                } catch (e) {
-                    done(false);
-                    if (state.callActive) scheduleAutoReconnect();
-                }
-            });
+                        ws.onmessage = async function (evt) {
+                            var raw = evt.data;
+                            if (raw instanceof Blob) raw = await raw.text();
+                            var data = null;
+                            try { data = JSON.parse(raw); } catch (e) { return; }
+
+                            if (data.sessionResumptionUpdate && data.sessionResumptionUpdate.newHandle) {
+                                saveResumptionHandle(data.sessionResumptionUpdate.newHandle);
+                            }
+                            if (data.goAway) {
+                                try { ws.close(); } catch (e) {}
+                                scheduleAutoReconnect();
+                                return;
+                            }
+                            if (data.setupComplete) {
+                                gotSetup = true;
+                                state.wsReady = true;
+                                state.activeLiveModel = rawModel;
+                                state.reconnectAttempts = 0;
+                                setStatus(state.callActive ? t('callListening') : '', 'live');
+                                done(true);
+                                return;
+                            }
+                            if (data.toolCall && Array.isArray(data.toolCall.functionCalls)) {
+                                armCallWatchdog();
+                                var responses = [];
+                                for (var i = 0; i < data.toolCall.functionCalls.length; i++) {
+                                    var fc = data.toolCall.functionCalls[i];
+                                    var out = await executeTool(fc.name, fc.args || {});
+                                    responses.push({ id: fc.id, name: fc.name, response: { result: out } });
+                                }
+                                if (state.ws && state.wsReady) ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+                                setStatus(t('stThinking'), 'live');
+                                return;
+                            }
+
+                            var sc = data.serverContent;
+                            if (!sc) return;
+
+                            if (sc.interrupted) {
+                                clearCallWatchdog();
+                                stopAllPlayingAudio();
+                                finalizeInputTranscript();
+                                finalizeStreamingAssistant();
+                                setStatus(state.callActive ? t('callListening') : '', 'live');
+                                return;
+                            }
+                            if (sc.inputTranscription && sc.inputTranscription.text) {
+                                state.inputTranscriptBuf += sc.inputTranscription.text;
+                                updateLiveBubble('rxAiUserLiveStream', 'user', state.inputTranscriptBuf);
+                                armCallWatchdog();
+                            }
+                            if (sc.modelTurn && Array.isArray(sc.modelTurn.parts)) {
+                                clearCallWatchdog();
+                                finalizeInputTranscript();
+                                sc.modelTurn.parts.forEach(function (part) {
+                                    if (part.inlineData && part.inlineData.data && String(part.inlineData.mimeType || '').indexOf('audio/pcm') !== -1) {
+                                        state.aiSpeakingNow = true;
+                                        if (state.callActive) setStatus(t('callSpeaking'), 'live');
+                                        playPcm24k(part.inlineData.data);
+                                    }
+                                });
+                            }
+                            if (sc.outputTranscription && sc.outputTranscription.text) {
+                                clearCallWatchdog();
+                                finalizeInputTranscript();
+                                state.streamingBuf += sc.outputTranscription.text;
+                                updateLiveBubble('rxAiLiveStream', 'assistant', state.streamingBuf);
+                            }
+                            if (sc.turnComplete) {
+                                clearCallWatchdog();
+                                finalizeInputTranscript();
+                                finalizeStreamingAssistant();
+                                if (!state.activeAudioNodes.length) state.aiSpeakingNow = false;
+                                setStatus(state.callActive ? t('callListening') : '', 'live');
+                            }
+                        };
+
+                        ws.onerror = function () { state.wsReady = false; };
+                        ws.onclose = function (ev) {
+                            clearCallWatchdog();
+                            state.wsReady = false;
+                            state.ws = null;
+                            // Auto-fallback to next Live model if rejected at setup (code 1007/1008)
+                            var code = ev && ev.code;
+                            if (!gotSetup && (code === 1007 || code === 1008) && idx + 1 < modelQueue.length) {
+                                console.warn('[RXAiCopilot] Live model fallback from', rawModel, 'code=', code, 'reason=', ev && ev.reason);
+                                connectWithModel(idx + 1).then(done);
+                                return;
+                            }
+                            done(false);
+                            if (!state.closingManual && state.active && state.callActive) scheduleAutoReconnect();
+                        };
+                    } catch (e) {
+                        if (idx + 1 < modelQueue.length) {
+                            connectWithModel(idx + 1).then(done);
+                        } else {
+                            done(false);
+                            if (state.callActive) scheduleAutoReconnect();
+                        }
+                    }
+                });
+            }
+
+            return connectWithModel(0);
         })();
 
         return state.connectPromise;

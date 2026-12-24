@@ -56,7 +56,7 @@ if (rawProxyUrl && !rawProxyUrl.startsWith('http://') && !rawProxyUrl.startsWith
 
 // ── Build-Time Gemini Live AI Config (0 Worker calls on AI sessions as requested) ──
 const rawGeminiLiveKey = (process.env.GEMINI_LIVE_API_KEY || process.env.GEMINI_API_KEY || '').toString().trim();
-const rawGeminiLiveModel = (process.env.GEMINI_LIVE_MODEL || 'gemini-2.5-flash-native-audio-preview-12-2025').toString().trim();
+const rawGeminiLiveModel = (process.env.GEMINI_LIVE_MODEL || 'gemini-4-live').toString().trim();
 
 const configJs = `// ============================================================
 // Auto-generated during Cloudflare Build
