@@ -501,13 +501,42 @@
                 </div>
             </div>
 
-            <!-- AI Curated Picks Banner (only visible when ?ai_picks=... is active; 0 Worker calls, 0 cache) -->
+            <!-- AI Curated Picks Banner (only visible when ?ai_picks=... or ?ai_q=... is active; 0 Worker calls, 0 cache) -->
             <div id="aiPicksBanner" style="display:none;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 16px;margin-bottom:14px;border-radius:14px;background:#0f172a;color:#fff;box-shadow:0 8px 24px rgba(15,23,42,0.14);">
-                <div>
+                <div style="min-width:180px;">
                     <div id="aiPicksTitle" style="font-size:14px;font-weight:800;letter-spacing:-0.01em;">AI Recommended Picks</div>
                     <div id="aiPicksSub" style="font-size:12px;opacity:0.8;">Curated selections from your assistant</div>
                 </div>
-                <button type="button" onclick="clearAiPicks()" style="border:1px solid rgba(255,255,255,0.28);background:rgba(255,255,255,0.12);color:#fff;padding:7px 14px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;">Show All Products</button>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <button type="button" id="aiPicksMoreBtn" onclick="expandAiPicksAll()" style="display:none;border:1px solid #38bdf8;background:rgba(56,189,248,0.16);color:#e0f2fe;padding:7px 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;">আমাদের আরও পণ্য আছে — সব দেখুন</button>
+                    <button type="button" id="aiPicksCopyBtn" onclick="copyAiShareLink()" style="display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(255,255,255,0.28);background:rgba(255,255,255,0.12);color:#fff;padding:7px 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                        <span id="aiPicksCopyLbl">Copy Link</span>
+                    </button>
+                    <button type="button" onclick="openAiQrModal()" style="display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(255,255,255,0.28);background:rgba(255,255,255,0.12);color:#fff;padding:7px 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM18 14h3M14 18v3"/></svg>
+                        <span>QR Code</span>
+                    </button>
+                    <button type="button" onclick="clearAiPicks()" style="border:1px solid rgba(255,255,255,0.28);background:rgba(255,255,255,0.12);color:#fff;padding:7px 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;">Show All Products</button>
+                </div>
+            </div>
+
+            <!-- In-Device Branded QR Share Modal (Zero external APIs / Zero Worker calls) -->
+            <div id="aiQrModal" onclick="if(event.target===this)closeAiQrModal()" style="display:none;position:fixed;inset:0;z-index:10020;background:rgba(15,23,42,0.48);backdrop-filter:blur(4px);align-items:center;justify-content:center;padding:16px;">
+                <div style="width:100%;max-width:360px;background:#fff;color:#0f172a;border-radius:18px;border:1px solid #e2e8f0;box-shadow:0 24px 60px rgba(15,23,42,0.26);padding:20px;text-align:center;font-family:'DM Sans','Hind Siliguri',system-ui,sans-serif;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+                        <div style="font-size:15px;font-weight:800;color:#0f172a;letter-spacing:-0.01em;">Share Picks QR</div>
+                        <button type="button" onclick="closeAiQrModal()" aria-label="Close" style="width:30px;height:30px;border-radius:8px;border:1px solid #e2e8f0;background:#f8fafc;color:#334155;cursor:pointer;font-size:16px;line-height:1;">&times;</button>
+                    </div>
+                    <div style="display:flex;justify-content:center;padding:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;">
+                        <canvas id="aiQrCanvas" width="300" height="340" style="width:280px;max-width:100%;height:auto;border-radius:10px;background:#fff;"></canvas>
+                    </div>
+                    <div id="aiQrUrlText" style="margin-top:10px;font-size:11.5px;color:#475569;word-break:break-all;font-weight:600;"></div>
+                    <div style="display:flex;gap:8px;margin-top:14px;">
+                        <button type="button" onclick="copyAiShareLink()" style="flex:1;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;padding:9px 12px;border-radius:10px;font-size:12.5px;font-weight:700;cursor:pointer;">Copy Link</button>
+                        <button type="button" onclick="downloadAiQrPng()" style="flex:1;border:0;background:#0f172a;color:#fff;padding:9px 12px;border-radius:10px;font-size:12.5px;font-weight:700;cursor:pointer;">Download PNG</button>
+                    </div>
+                </div>
             </div>
 
             <!-- Responsive Product Grid -->
@@ -716,9 +745,17 @@ document.addEventListener('DOMContentLoaded', function() {
 
     var urlParams = new URLSearchParams(window.location.search);
     var rawAiPicks = urlParams.get('ai_picks') || '';
-    if (rawAiPicks) {
-        window.__aiPickIds = rawAiPicks.split(',').map(function(x) { return x.trim(); }).filter(Boolean);
+    var rawAiQ = urlParams.get('ai_q') || '';
+    var rawAiSort = urlParams.get('ai_sort') || 'popular';
+    var rawAiLimit = parseInt(urlParams.get('ai_limit') || '0', 10) || 0;
+    var rawAiTotal = parseInt(urlParams.get('ai_total') || '0', 10) || 0;
+    if (rawAiPicks || rawAiQ) {
+        window.__aiPickIds = rawAiPicks ? rawAiPicks.split(',').map(function(x) { return x.trim(); }).filter(Boolean) : [];
         window.__aiPickTitle = urlParams.get('ai_title') || '';
+        window.__aiPickQuery = rawAiQ;
+        window.__aiPickSort = rawAiSort;
+        window.__aiPickLimit = rawAiLimit;
+        window.__aiPickTotal = rawAiTotal;
         if (!window.__aiPickTitle) {
             try {
                 var savedPicks = JSON.parse(sessionStorage.getItem('__rx_ai_picks') || 'null');
@@ -1134,9 +1171,378 @@ function showMaintenancePage(msg) {
     document.body.innerHTML = '<style>*{margin:0;padding:0;box-sizing:border-box;}body{background:#0a0a0f;color:#f0f0f0;font-family:Inter,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;flex-direction:column;text-align:center;padding:24px;}.icon{font-size:72px;margin-bottom:24px;animation:float 3s ease-in-out infinite;}@keyframes float{0%,100%{transform:translateY(0);}50%{transform:translateY(-12px);}}.title{font-size:28px;font-weight:800;margin-bottom:12px;}.msg{font-size:15px;color:#888;max-width:420px;line-height:1.8;margin-bottom:28px;}.badge{display:inline-flex;align-items:center;gap:8px;padding:8px 20px;border-radius:30px;font-size:12px;font-weight:700;background:rgba(255,77,77,0.08);color:#ff6b6b;border:1px solid rgba(255,77,77,0.2);}.dot{width:8px;height:8px;border-radius:50%;background:#ff4d4d;animation:pulse 1.5s ease-in-out infinite;}@keyframes pulse{0%,100%{opacity:1;transform:scale(1);}50%{opacity:0.3;transform:scale(0.6);}}</style><div class="icon">\ud83d\udd27</div><div class="title">Site Under Maintenance</div><div class="msg">' + (msg||'\u0986\u09ae\u09b0\u09be \u09b6\u09c0\u0998\u09cd\u09b0\u0987 \u09ab\u09bf\u09b0\u09c7 \u0986\u09b8\u099b\u09bf\u0964') + '</div><div class="badge"><div class="dot"></div> Maintenance Mode Active</div>';
 }
 
+var _aiSynonyms = [
+    ['ঘড়ি', 'watch'], ['ঘড়ি', 'watch'], ['ওয়াচ', 'watch'], ['ওয়াচ', 'watch'], ['হাতঘড়ি', 'watch'],
+    ['পাঞ্জাবি', 'panjabi'], ['পাঞ্জাবী', 'panjabi'],
+    ['পাজামা', 'payjama'], ['পায়জামা', 'payjama'],
+    ['হুডি', 'hoodie'], ['টি-শার্ট', 't-shirt'], ['টিশার্ট', 't-shirt'], ['শার্ট', 'shirt'],
+    ['পাওয়ার ব্যাংক', 'power bank'], ['পাওয়ার ব্যাংক', 'power bank'], ['চার্জার', 'charger'],
+    ['ইয়ারফোন', 'earphone'], ['ইয়ারফোন', 'earphone'], ['হেডফোন', 'headphone'], ['এয়ারবাড', 'buds'],
+    ['কুলার', 'cooler'], ['ফ্যান', 'cooler'], ['লাইট', 'light'], ['নিয়ন', 'neon'], ['রোপ', 'rope'],
+    ['গেম', 'game'], ['কনসোল', 'console'], ['মাইক্রোফোন', 'mic'], ['মাইক', 'mic'],
+    ['ব্যাগ', 'bag'], ['জুতা', 'shoe'], ['রোলেক্স', 'rolex'], ['হুবলট', 'hublot']
+];
+
+function _aiProdFinalPrice(p) {
+    var b = Number(p.base_price || 0);
+    var d = Number(p.flash_sale_price || 0);
+    return d > 0 ? Math.max(0, b - d) : b;
+}
+
+function _aiFilterAndSort(pool, qRaw, sortMode) {
+    var q = String(qRaw || '').trim().toLowerCase();
+    var arr = pool.slice();
+    if (q) {
+        var terms = [q];
+        _aiSynonyms.forEach(function(pair) {
+            if (q.indexOf(pair[0]) !== -1) terms.push(pair[1]);
+            if (q.indexOf(pair[1]) !== -1) terms.push(pair[0]);
+        });
+        q.split(/\s+/).forEach(function(tok) { if (tok.length >= 2) terms.push(tok); });
+        arr = arr.filter(function(p) {
+            var hay = (String(p.name || '') + ' ' + String(p.description || '') + ' ' + String(p.tags || '') + ' ' + String(p.slug || '') + ' ' + String(p.sku || '')).toLowerCase();
+            return terms.some(function(tk) { return hay.indexOf(tk) !== -1; });
+        });
+    }
+    var sm = String(sortMode || 'popular').toLowerCase();
+    if (sm === 'price_low') arr.sort(function(a, b) { return _aiProdFinalPrice(a) - _aiProdFinalPrice(b); });
+    else if (sm === 'price_high') arr.sort(function(a, b) { return _aiProdFinalPrice(b) - _aiProdFinalPrice(a); });
+    else if (sm === 'sale') arr.sort(function(a, b) { return Number(b.flash_sale_price || 0) - Number(a.flash_sale_price || 0); });
+    else arr.sort(function(a, b) {
+        var sa = (a.is_featured ? 100 : 0) + (Number(a.flash_sale_price || 0) > 0 ? 40 : 0) + Number(a.sold_count || a.sales || 0);
+        var sb = (b.is_featured ? 100 : 0) + (Number(b.flash_sale_price || 0) > 0 ? 40 : 0) + Number(b.sold_count || b.sales || 0);
+        return sb !== sa ? sb - sa : Number(b.id || 0) - Number(a.id || 0);
+    });
+    return arr;
+}
+
+function getAiShareUrl() {
+    var base = window.location.origin + '/shop';
+    var qs = new URLSearchParams();
+    var ids = Array.isArray(window.__aiPickIds) ? window.__aiPickIds : [];
+    var q = String(window.__aiPickQuery || '').trim();
+    var sort = String(window.__aiPickSort || 'popular').trim();
+    var lim = Number(window.__aiPickLimit || 0);
+    var title = String(window.__aiPickTitle || '').trim();
+    if (q && (!ids.length || ids.length > 25)) {
+        qs.set('ai_q', q);
+    } else if (ids.length) {
+        qs.set('ai_picks', ids.join(','));
+        if (q) qs.set('ai_q', q);
+    }
+    if (sort && sort !== 'popular') qs.set('ai_sort', sort);
+    if (lim > 0) qs.set('ai_limit', String(lim));
+    if (title) qs.set('ai_title', title);
+    var s = qs.toString();
+    return s ? (base + '?' + s) : window.location.href;
+}
+
+function copyAiShareLink() {
+    var url = getAiShareUrl();
+    var lbl = document.getElementById('aiPicksCopyLbl');
+    function done() {
+        if (lbl) {
+            var prev = lbl.textContent;
+            lbl.textContent = (window.RX_I18N && window.RX_I18N.getLang && window.RX_I18N.getLang() === 'bn') ? 'কপি হয়েছে!' : 'Copied!';
+            setTimeout(function() { lbl.textContent = prev; }, 1600);
+        }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(done).catch(function() {
+            var ta = document.createElement('textarea');
+            ta.value = url; document.body.appendChild(ta); ta.select();
+            try { document.execCommand('copy'); } catch(e) {}
+            ta.remove(); done();
+        });
+    } else {
+        var ta = document.createElement('textarea');
+        ta.value = url; document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); } catch(e) {}
+        ta.remove(); done();
+    }
+}
+
+function expandAiPicksAll() {
+    window.__aiPickLimit = 0;
+    window.__aiPickIds = [];
+    if (window.history && window.history.replaceState) {
+        try { window.history.replaceState({}, document.title, getAiShareUrl()); } catch (e) {}
+    }
+    applyFilters();
+}
+
+function closeAiQrModal() {
+    var m = document.getElementById('aiQrModal');
+    if (m) m.style.display = 'none';
+}
+
+// Compact pure-JS QR Code matrix encoder (Byte mode, EC Level M, versions 1-14) — zero external APIs!
+var _RX_QR = (function() {
+    var EXP = new Array(512), LOG = new Array(256);
+    var v = 1;
+    for (var i = 0; i < 255; i++) { EXP[i] = v; LOG[v] = i; v <<= 1; if (v & 256) v ^= 0x11d; }
+    for (var j = 255; j < 512; j++) EXP[j] = EXP[j - 255];
+    function gmul(a, b) { return (a === 0 || b === 0) ? 0 : EXP[LOG[a] + LOG[b]]; }
+    function polyMul(p, q) {
+        var r = new Array(p.length + q.length - 1).fill(0);
+        for (var i = 0; i < p.length; i++) for (var j = 0; j < q.length; j++) r[i + j] ^= gmul(p[i], q[j]);
+        return r;
+    }
+    function rsGen(deg) {
+        var g = [1];
+        for (var i = 0; i < deg; i++) g = polyMul(g, [1, EXP[i]]);
+        return g;
+    }
+    function rsEncode(data, ecLen) {
+        var gen = rsGen(ecLen);
+        var buf = data.slice().concat(new Array(ecLen).fill(0));
+        for (var i = 0; i < data.length; i++) {
+            var c = buf[i];
+            if (c !== 0) for (var j = 0; j < gen.length; j++) buf[i + j] ^= gmul(gen[j], c);
+        }
+        return buf.slice(data.length);
+    }
+    // Version table for EC Level M: [totalDataCodewords, ecPerBlock, numBlocksGroup1, dataPerBlockG1, numBlocksG2, dataPerBlockG2, alignCenters]
+    var VERS = {
+        1:  [16,  10, 1, 16, 0, 0, []],
+        2:  [28,  16, 1, 28, 0, 0, [6,18]],
+        3:  [44,  26, 1, 44, 0, 0, [6,22]],
+        4:  [64,  18, 2, 32, 0, 0, [6,26]],
+        5:  [86,  24, 2, 43, 0, 0, [6,30]],
+        6:  [108, 16, 4, 27, 0, 0, [6,34]],
+        7:  [124, 18, 4, 31, 0, 0, [6,22,38]],
+        8:  [154, 22, 2, 38, 2, 39, [6,24,42]],
+        9:  [182, 22, 3, 36, 2, 37, [6,26,46]],
+        10: [216, 26, 4, 43, 1, 44, [6,28,50]],
+        11: [254, 30, 1, 50, 4, 51, [6,30,54]],
+        12: [290, 22, 6, 36, 2, 37, [6,32,58]],
+        13: [334, 22, 8, 37, 1, 38, [6,34,62]],
+        14: [365, 24, 4, 40, 5, 41, [6,26,46,66]]
+    };
+    function utf8Bytes(str) {
+        var out = [];
+        for (var i = 0; i < str.length; i++) {
+            var c = str.charCodeAt(i);
+            if (c < 0x80) out.push(c);
+            else if (c < 0x800) { out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f)); }
+            else { out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f)); }
+        }
+        return out;
+    }
+    function bch(val, poly, bits) {
+        var d = val << bits;
+        var pLen = 0; for (var t = poly; t > 0; t >>= 1) pLen++;
+        for (var i = 31; i >= bits; i--) {
+            if ((d >>> i) & 1) d ^= (poly << (i - (pLen - 1)));
+        }
+        return (val << bits) | d;
+    }
+    function encode(text) {
+        var bytes = utf8Bytes(text);
+        var ver = 1;
+        for (ver = 1; ver <= 14; ver++) {
+            var ccBits = ver < 10 ? 8 : 16;
+            var cap = VERS[ver][0];
+            if (Math.ceil((4 + ccBits + bytes.length * 8) / 8) <= cap) break;
+        }
+        if (ver > 14) { bytes = bytes.slice(0, VERS[14][0] - 4); ver = 14; }
+        var spec = VERS[ver];
+        var totalData = spec[0], ecPerBlock = spec[1], g1n = spec[2], g1d = spec[3], g2n = spec[4], g2d = spec[5], aligns = spec[6];
+        var bits = [];
+        function pushBits(val, len) { for (var i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); }
+        pushBits(4, 4); // Byte mode
+        pushBits(bytes.length, ver < 10 ? 8 : 16);
+        for (var bi = 0; bi < bytes.length; bi++) pushBits(bytes[bi], 8);
+        var maxBits = totalData * 8;
+        for (var t = 0; t < 4 && bits.length < maxBits; t++) bits.push(0);
+        while (bits.length % 8 !== 0) bits.push(0);
+        var cw = [];
+        for (var k = 0; k < bits.length; k += 8) {
+            var b = 0; for (var m = 0; m < 8; m++) b = (b << 1) | bits[k + m];
+            cw.push(b);
+        }
+        var pad = [0xec, 0x11], pi = 0;
+        while (cw.length < totalData) { cw.push(pad[pi % 2]); pi++; }
+        var blocks = [], ecBlocks = [], off = 0;
+        for (var b1 = 0; b1 < g1n; b1++) { var s1 = cw.slice(off, off + g1d); blocks.push(s1); ecBlocks.push(rsEncode(s1, ecPerBlock)); off += g1d; }
+        for (var b2 = 0; b2 < g2n; b2++) { var s2 = cw.slice(off, off + g2d); blocks.push(s2); ecBlocks.push(rsEncode(s2, ecPerBlock)); off += g2d; }
+        var inter = [];
+        var maxD = Math.max(g1d, g2d);
+        for (var c = 0; c < maxD; c++) for (var r = 0; r < blocks.length; r++) if (c < blocks[r].length) inter.push(blocks[r][c]);
+        for (var e = 0; e < ecPerBlock; e++) for (var r2 = 0; r2 < ecBlocks.length; r2++) inter.push(ecBlocks[r2][e]);
+
+        var size = ver * 4 + 17;
+        var mat = [], res = [];
+        for (var y = 0; y < size; y++) { mat.push(new Array(size).fill(0)); res.push(new Array(size).fill(false)); }
+        function setM(x, y, val, isRes) { if (x >= 0 && y >= 0 && x < size && y < size) { mat[y][x] = val ? 1 : 0; if (isRes) res[y][x] = true; } }
+        function finder(fx, fy) {
+            for (var dy = -1; dy <= 7; dy++) for (var dx = -1; dx <= 7; dx++) {
+                var xx = fx + dx, yy = fy + dy;
+                if (xx < 0 || yy < 0 || xx >= size || yy >= size) continue;
+                var on = (dx >= 0 && dx <= 6 && dy >= 0 && dy <= 6) && (dx === 0 || dx === 6 || dy === 0 || dy === 6 || (dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4));
+                setM(xx, yy, on, true);
+            }
+        }
+        finder(0, 0); finder(size - 7, 0); finder(0, size - 7);
+        for (var tp = 8; tp < size - 8; tp++) { setM(tp, 6, tp % 2 === 0, true); setM(6, tp, tp % 2 === 0, true); }
+        setM(8, size - 8, 1, true);
+        if (aligns.length) {
+            for (var ai = 0; ai < aligns.length; ai++) for (var aj = 0; aj < aligns.length; aj++) {
+                var ax = aligns[ai], ay = aligns[aj];
+                if (res[ay][ax]) continue;
+                for (var dy2 = -2; dy2 <= 2; dy2++) for (var dx2 = -2; dx2 <= 2; dx2++) {
+                    var on2 = Math.max(Math.abs(dx2), Math.abs(dy2)) !== 1;
+                    setM(ax + dx2, ay + dy2, on2, true);
+                }
+            }
+        }
+        // Reserve format info + version info
+        for (var fi = 0; fi < 9; fi++) { if (fi !== 6) { res[8][fi] = true; res[fi][8] = true; } }
+        for (var fi2 = 0; fi2 < 8; fi2++) { res[8][size - 1 - fi2] = true; res[size - 1 - fi2][8] = true; }
+        if (ver >= 7) {
+            var vBits = bch(ver, 0x1f25, 12);
+            for (var vi = 0; vi < 18; vi++) {
+                var bit = (vBits >>> vi) & 1;
+                var a = Math.floor(vi / 3), b = vi % 3;
+                setM(size - 11 + b, a, bit, true);
+                setM(a, size - 11 + b, bit, true);
+            }
+        }
+        // Place data bits (mask 0: (x+y)%2===0)
+        var allBits = [];
+        for (var ib = 0; ib < inter.length; ib++) for (var sh = 7; sh >= 0; sh--) allBits.push((inter[ib] >>> sh) & 1);
+        var idx = 0, dir = -1;
+        for (var col = size - 1; col > 0; col -= 2) {
+            if (col === 6) col--;
+            for (var step = 0; step < size; step++) {
+                var row = dir === -1 ? (size - 1 - step) : step;
+                for (var cx = 0; cx < 2; cx++) {
+                    var xx2 = col - cx;
+                    if (!res[row][xx2]) {
+                        var rawBit = idx < allBits.length ? allBits[idx++] : 0;
+                        mat[row][xx2] = rawBit ^ (((xx2 + row) % 2 === 0) ? 1 : 0);
+                    }
+                }
+            }
+            dir = -dir;
+        }
+        // Format info for EC M (00) + mask 0 (000) => 00000, masked with 0x5412
+        var fmt = bch(0, 0x537, 10) ^ 0x5412;
+        for (var i2 = 0; i2 < 15; i2++) {
+            var fb = (fmt >>> i2) & 1;
+            if (i2 < 6) mat[i2][8] = fb;
+            else if (i2 < 8) mat[i2 + 1][8] = fb;
+            else mat[size - 15 + i2][8] = fb;
+            if (i2 < 8) mat[8][size - 1 - i2] = fb;
+            else if (i2 < 9) mat[8][7] = fb;
+            else mat[8][14 - i2] = fb;
+        }
+        return { size: size, modules: mat };
+    }
+    return { encode: encode };
+})();
+
+function renderBrandedQrCanvas(urlText) {
+    var canvas = document.getElementById('aiQrCanvas');
+    if (!canvas) return;
+    var ctx = canvas.getContext('2d');
+    var W = 300, H = 344;
+    canvas.width = W; canvas.height = H;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+
+    var qr = _RX_QR.encode(urlText);
+    var qSize = 256, quiet = 12, area = qSize - quiet * 2;
+    var mod = area / qr.size;
+    var ox = (W - qSize) / 2, oy = 14;
+
+    ctx.fillStyle = '#0f172a';
+    for (var y = 0; y < qr.size; y++) {
+        for (var x = 0; x < qr.size; x++) {
+            if (qr.modules[y][x]) {
+                ctx.fillRect(
+                    Math.floor(ox + quiet + x * mod),
+                    Math.floor(oy + quiet + y * mod),
+                    Math.ceil(mod),
+                    Math.ceil(mod)
+                );
+            }
+        }
+    }
+
+    // Store URL printed cleanly below QR
+    var displayHost = window.location.host + '/shop';
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '700 13px "DM Sans", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(displayHost, W / 2, oy + qSize + 24);
+    ctx.fillStyle = '#64748b';
+    ctx.font = '500 10.5px "DM Sans", system-ui, sans-serif';
+    var storeName = (window.siteSettings && window.siteSettings.store_name) || (typeof CONFIG !== 'undefined' && CONFIG.STORE_NAME) || 'Store';
+    ctx.fillText(String(storeName).slice(0, 32), W / 2, oy + qSize + 44);
+
+    // Center white rounded logo badge (safe compact footprint so QR scans reliably)
+    var badgeSize = 46;
+    var bx = (W - badgeSize) / 2;
+    var by = oy + (qSize - badgeSize) / 2;
+    function drawMonogram() {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(bx - 4, by - 4, badgeSize + 8, badgeSize + 8);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(bx, by, badgeSize, badgeSize);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '800 20px "DM Sans", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(storeName || 'R').trim().charAt(0).toUpperCase(), W / 2, by + badgeSize / 2 + 1);
+        ctx.textBaseline = 'alphabetic';
+    }
+    var logoUrl = (window.siteSettings && window.siteSettings.logo_url) ? String(window.siteSettings.logo_url).trim() : '';
+    if (logoUrl) {
+        var img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = function() {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(bx - 4, by - 4, badgeSize + 8, badgeSize + 8);
+            ctx.drawImage(img, bx, by, badgeSize, badgeSize);
+        };
+        img.onerror = drawMonogram;
+        img.src = logoUrl;
+    } else {
+        drawMonogram();
+    }
+}
+
+function openAiQrModal() {
+    var modal = document.getElementById('aiQrModal');
+    if (!modal) return;
+    var shareUrl = getAiShareUrl();
+    var txt = document.getElementById('aiQrUrlText');
+    if (txt) txt.textContent = shareUrl;
+    modal.style.display = 'flex';
+    renderBrandedQrCanvas(shareUrl);
+}
+
+function downloadAiQrPng() {
+    var canvas = document.getElementById('aiQrCanvas');
+    if (!canvas) return;
+    try {
+        var a = document.createElement('a');
+        a.download = 'ai-picks-qr.png';
+        a.href = canvas.toDataURL('image/png');
+        a.click();
+    } catch (e) {
+        alert('Could not export QR image due to browser security policy.');
+    }
+}
+
 function clearAiPicks() {
     window.__aiPickIds = [];
     window.__aiPickTitle = '';
+    window.__aiPickQuery = '';
+    window.__aiPickSort = 'popular';
+    window.__aiPickLimit = 0;
+    window.__aiPickTotal = 0;
     try { sessionStorage.removeItem('__rx_ai_picks'); } catch (e) {}
     var b = document.getElementById('aiPicksBanner');
     if (b) b.style.display = 'none';
@@ -1145,9 +1551,14 @@ function clearAiPicks() {
     }
     applyFilters();
 }
-window.RX_APPLY_AI_PICKS = function(ids, title) {
+window.RX_APPLY_AI_PICKS = function(ids, title, opts) {
+    opts = opts || {};
     window.__aiPickIds = Array.isArray(ids) ? ids.map(String).filter(Boolean) : [];
     window.__aiPickTitle = String(title || '').trim();
+    window.__aiPickQuery = String(opts.query || '').trim();
+    window.__aiPickSort = String(opts.sort || 'popular').trim();
+    window.__aiPickLimit = Number(opts.limit || 0);
+    window.__aiPickTotal = Number(opts.total || 0);
     applyFilters();
     var b = document.getElementById('aiPicksBanner');
     if (b) b.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1155,18 +1566,50 @@ window.RX_APPLY_AI_PICKS = function(ids, title) {
 
 function applyFilters() {
     var picks = Array.isArray(window.__aiPickIds) ? window.__aiPickIds : [];
+    var aiQ = String(window.__aiPickQuery || '').trim();
+    var aiSort = String(window.__aiPickSort || 'popular').trim();
+    var aiLimit = Number(window.__aiPickLimit || 0);
     var pickBanner = document.getElementById('aiPicksBanner');
-    if (picks.length > 0) {
-        filteredProducts = picks.map(function(pid) {
-            return allProducts.find(function(p) { return String(p.id) === String(pid); });
-        }).filter(Boolean);
+    if (picks.length > 0 || aiQ) {
+        var totalMatched = 0;
+        if (aiQ && !picks.length) {
+            var qMatched = _aiFilterAndSort(allProducts, aiQ, aiSort);
+            totalMatched = qMatched.length;
+            filteredProducts = (aiLimit > 0) ? qMatched.slice(0, aiLimit) : qMatched;
+        } else {
+            var byIds = picks.map(function(pid) {
+                return allProducts.find(function(p) { return String(p.id) === String(pid); });
+            }).filter(Boolean);
+            filteredProducts = byIds;
+            totalMatched = Math.max(byIds.length, Number(window.__aiPickTotal || 0));
+            if (aiQ && aiLimit <= 0 && totalMatched <= byIds.length) {
+                // Ensure newly streamed chunks matching ai_q also appear automatically
+                var liveMatched = _aiFilterAndSort(allProducts, aiQ, aiSort);
+                if (liveMatched.length > filteredProducts.length) {
+                    filteredProducts = liveMatched;
+                    totalMatched = liveMatched.length;
+                }
+            }
+        }
         if (pickBanner) {
             pickBanner.style.display = 'flex';
             var pTitle = document.getElementById('aiPicksTitle');
             var pSub = document.getElementById('aiPicksSub');
+            var pMore = document.getElementById('aiPicksMoreBtn');
             var isBn = window.RX_I18N && window.RX_I18N.getLang && window.RX_I18N.getLang() === 'bn';
             if (pTitle) pTitle.textContent = window.__aiPickTitle || (isBn ? 'AI বাছাইকৃত প্রোডাক্ট' : 'AI Recommended Picks');
-            if (pSub) pSub.textContent = filteredProducts.length + (isBn ? ' টি প্রোডাক্ট বাছাই করা হয়েছে — নম্বর দিয়ে বলুন' : ' items selected — pick by number');
+            if (pSub) {
+                if (totalMatched > filteredProducts.length) {
+                    pSub.textContent = filteredProducts.length + ' / ' + totalMatched + (isBn ? ' টি প্রোডাক্ট দেখানো হচ্ছে — আরও পণ্য আছে' : ' items shown — more available');
+                } else {
+                    pSub.textContent = filteredProducts.length + (isBn ? ' টি প্রোডাক্ট দেখানো হচ্ছে — নম্বর দিয়ে বলুন' : ' items shown — pick by number');
+                }
+            }
+            if (pMore) {
+                var showMore = Boolean(aiQ && totalMatched > filteredProducts.length);
+                pMore.style.display = showMore ? 'inline-block' : 'none';
+                pMore.textContent = isBn ? ('আমাদের আরও পণ্য আছে (' + totalMatched + ') — সব দেখুন') : ('See all ' + totalMatched + ' matching items');
+            }
         }
         shopCurrentPage = 1;
         document.getElementById('resultCount').textContent = filteredProducts.length + ' AI pick' + (filteredProducts.length !== 1 ? 's' : '');
@@ -1178,7 +1621,8 @@ function applyFilters() {
             }).join('');
             if (typeof lucide !== 'undefined') lucide.createIcons();
         }
-        updateLoadMoreBtn();
+        var lw = document.getElementById('loadMoreWrap');
+        if (lw) lw.style.display = 'none';
         return;
     } else if (pickBanner) {
         pickBanner.style.display = 'none';
@@ -1436,7 +1880,7 @@ function resetFilters() {
 </nav>
 
 <script src="/assets/js/tracking.js"></script>
-<script src="/assets/js/whatsapp-float.js?v=20261224"></script>
+<script src="/assets/js/whatsapp-float.js?v=20261224h"></script>
 <script src="/assets/js/quick-variant-modal.js"></script>
 <script src="/assets/js/search-ticker.js" defer></script>
 <script>

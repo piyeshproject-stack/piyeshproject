@@ -18,6 +18,10 @@
     var SESSION_KEY = '__rx_ai_session';
     var MEMORY_KEY = '__rx_ai_memory_v1';
     var PICKS_KEY = '__rx_ai_picks';
+    var AI_CLOSED_KEY = '__rx_ai_closed';
+    var NOISE_FLOOR_RMS = 0.022;
+    var NOISE_HANGOVER_MS = 350;
+    var REST_TIMEOUT_MS = 8000;
     var FAST_TEXT_MODEL = 'gemini-3.5-flash-lite';
     var DEFAULT_WS_KEY = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
     var DEFAULT_WS_EPH = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained';
@@ -156,7 +160,8 @@
         orbRafId: null,
         mistParticles: [],
         aiSpeakingNow: false,
-        restBusy: false
+        restBusy: false,
+        lastSpeechMs: 0
     };
 
     function t(key) {
@@ -819,6 +824,94 @@
         return Array.from(new Set(terms));
     }
 
+    function sortProductsList(list, sortMode) {
+        var arr = Array.isArray(list) ? list.slice() : [];
+        var mode = String(sortMode || 'popular').toLowerCase();
+        if (mode === 'price_low') {
+            arr.sort(function (a, b) { return getProductFinalPrice(a) - getProductFinalPrice(b); });
+        } else if (mode === 'price_high') {
+            arr.sort(function (a, b) { return getProductFinalPrice(b) - getProductFinalPrice(a); });
+        } else if (mode === 'sale') {
+            arr.sort(function (a, b) { return Number(b.flash_sale_price || 0) - Number(a.flash_sale_price || 0); });
+        } else {
+            // Popular default: featured / discounted / higher stock-engagement signals first, then newest
+            arr.sort(function (a, b) {
+                var sa = (a.is_featured ? 100 : 0) + (Number(a.flash_sale_price || 0) > 0 ? 40 : 0) + Number(a.sold_count || a.sales || 0);
+                var sb = (b.is_featured ? 100 : 0) + (Number(b.flash_sale_price || 0) > 0 ? 40 : 0) + Number(b.sold_count || b.sales || 0);
+                if (sb !== sa) return sb - sa;
+                return Number(b.id || 0) - Number(a.id || 0);
+            });
+        }
+        return arr;
+    }
+
+    function filterProductsByQuery(pool, qRaw) {
+        var terms = expandQueryTokens(qRaw || '');
+        if (!terms.length) return pool.slice();
+        return pool.filter(function (p) {
+            var hay = (
+                String(p.name || '') + ' ' +
+                String(p.description || '') + ' ' +
+                String(p.tags || '') + ' ' +
+                String(p.slug || '') + ' ' +
+                String(p.category_name || '') + ' ' +
+                String(p.sku || '')
+            ).toLowerCase();
+            return terms.some(function (tk) { return hay.indexOf(tk) !== -1; });
+        });
+    }
+
+    function waitForSelectOptions(sel, maxMs) {
+        var limit = Number(maxMs) || 2500;
+        var started = Date.now();
+        return new Promise(function (resolve) {
+            function check() {
+                if (sel && sel.options && sel.options.length > 1) { resolve(true); return; }
+                if (Date.now() - started >= limit) { resolve(false); return; }
+                setTimeout(check, 80);
+            }
+            check();
+        });
+    }
+
+    function matchAndSelectOption(sel, queryVal) {
+        if (!sel || !queryVal) return '';
+        var target = normLoc(queryVal);
+        if (!target) return '';
+        var best = '';
+        for (var i = 0; i < sel.options.length; i++) {
+            var ov = String(sel.options[i].value || '');
+            var ot = String(sel.options[i].textContent || '');
+            if (!ov) continue;
+            var nv = normLoc(ov);
+            var nt = normLoc(ot);
+            if (nv === target || nt === target) {
+                best = ov;
+                break;
+            }
+            if (!best && (nv.indexOf(target) !== -1 || target.indexOf(nv) !== -1 || nt.indexOf(target) !== -1)) {
+                best = ov;
+            }
+        }
+        if (best) {
+            sel.value = best;
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+            return best;
+        }
+        return '';
+    }
+
+    function isCheckoutPaymentStepActive(w, d) {
+        if (!w || !d) return false;
+        var path = (w.location.pathname || '').toLowerCase();
+        if (path.indexOf('/checkout') === -1) return false;
+        var s3 = d.getElementById('step3');
+        if (s3 && s3.style && s3.style.display && s3.style.display !== 'none') return true;
+        var steps = (typeof w.getCheckoutSteps === 'function') ? w.getCheckoutSteps() : 3;
+        var cur = Number(w.currentStep || 1);
+        return (steps === 2 && cur >= 2) || (steps === 3 && cur >= 3);
+    }
+
     function inspectActivePageMetadata() {
         var w = getActiveWin(), d = getActiveDoc();
         var path = (w.location.pathname || '/').toLowerCase();
@@ -828,10 +921,13 @@
             : path.indexOf('/checkout') !== -1 ? 'checkout'
             : path.indexOf('/cart') !== -1 ? 'cart'
             : path.indexOf('/track') !== -1 ? 'track' : 'home';
+        var checkoutSteps = (typeof w.getCheckoutSteps === 'function')
+            ? w.getCheckoutSteps()
+            : (typeof CONFIG !== 'undefined' && CONFIG.CHECKOUT_STEPS === 2 ? 2 : 3);
         var meta = {
             page: pageType,
             path: path + search,
-            checkout_steps: (typeof w.getCheckoutSteps === 'function') ? w.getCheckoutSteps() : (typeof CONFIG !== 'undefined' && CONFIG.CHECKOUT_STEPS === 2 ? 2 : 3)
+            checkout_steps: checkoutSteps
         };
         try {
             var cartRaw = JSON.parse(localStorage.getItem((typeof CONFIG !== 'undefined' && CONFIG.CART_KEY) || 'fbr_cart') || '[]');
@@ -842,12 +938,22 @@
                 id: String(w.product.id), name: String(w.product.name || ''), price: getProductFinalPrice(w.product),
                 has_variants: hasRealVariants(w.product.variants), variants: normalizeVariants(w.product.variants),
                 selected_color: w.selectedColor ? (w.selectedColor.colorName || w.selectedColor.color || '') : '',
-                selected_size: w.selectedSize ? (w.selectedSize.size || w.selectedSize.name || '') : ''
+                selected_size: w.selectedSize ? (w.selectedSize.size || w.selectedSize.name || '') : '',
+                quantity: Number(w.currentQty || 1)
             };
         } else if (pageType === 'shop' && Array.isArray(w.__aiPickIds) && w.__aiPickIds.length) {
             meta.ai_picks = w.__aiPickIds;
         } else if (pageType === 'checkout') {
             var g = function (id) { var el = d.getElementById(id); return el ? el.value : ''; };
+            var isPay = isCheckoutPaymentStepActive(w, d);
+            var activeStep = isPay ? checkoutSteps : (function () {
+                var s2 = d.getElementById('step2');
+                if (checkoutSteps === 2) return 1;
+                if (s2 && s2.style && s2.style.display && s2.style.display !== 'none') return 2;
+                return 1;
+            })();
+            meta.active_step = activeStep;
+            meta.is_payment_step = isPay;
             meta.checkout = { name: g('custName'), phone: g('custPhone'), division: g('divSelect'), district: g('distSelect'), upazila: g('upaSelect'), address: g('custAddress') };
         }
         return meta;
@@ -857,16 +963,26 @@
         var langRule = state.lang === 'bn' ? 'Reply concisely in natural Bangladeshi Bengali.' : 'Reply concisely in plain English.';
         var mem = loadMemory();
         var digest = buildCatalogDigest(catalog);
+        var pm = inspectActivePageMetadata();
+        var stepGuide = pm.checkout_steps === 2
+            ? 'CHECKOUT MODE: 2-STEP. Step 1 ALREADY contains BOTH personal info AND delivery address/location. NEVER tell the user to click Next to enter delivery address! Step 2 is Payment.'
+            : 'CHECKOUT MODE: 3-STEP. Step 1 = personal info, Step 2 = delivery address/location, Step 3 = Payment.';
+        var payRefusal = state.lang === 'bn'
+            ? 'দুঃখিত, পেমেন্ট ধাপে হস্তক্ষেপ করার অনুমতি আমাকে দেওয়া হয়নি। অনুগ্রহ করে আপনি নিজেই পেমেন্ট সম্পন্ন করুন।'
+            : 'Sorry, I am not permitted to interfere on the payment step. Please complete payment yourself.';
         return 'You are the Live Shopping Copilot inside this e-commerce storefront.\n' +
             langRule + '\n' +
             'RULES:\n' +
             '1. NEVER use markdown (*, #, _, backticks) or surrounding quotes. Plain natural sentences only.\n' +
-            '2. NEVER ask redundant confirmation like "Should I show them?". Act IMMEDIATELY: if user wants watches/shirts/items, immediately call show_products (1 ID -> product page, 2+ IDs -> /shop?ai_picks=...).\n' +
-            '3. If catalog seems missing or stale, call get_all_products to pull the full live catalog from the user device.\n' +
-            '4. Trust STATE below. On a product page, you already know which product is open. NEVER ask for color/size if v:n / has_variants is false.\n' +
-            '5. On purchase intent, ask naturally whether they want only this item (proceed to order) or want to add it to cart and browse more.\n' +
-            '6. Never submit final payment without consent.\n\n' +
-            'STATE: ' + JSON.stringify(inspectActivePageMetadata()) + '\n' +
+            '2. ZERO REDUNDANT CONFIRMATION: When the user asks to see, open, or learn about a product/category, open or show it IMMEDIATELY without asking "Should I open/show it?".\n' +
+            '3. UNLIMITED MATCHING PRODUCTS & SORTING: There is NO 10-item limit! When user asks "show all panjabis" / "সব পাঞ্জাবি দেখাও", call show_products with query and limit=0 (popular first). For cheapest use sort="price_low", for most expensive use sort="price_high", for top discounts use sort="sale". When user asks for N items (e.g. "cheapest 5"), pass limit=5.\n' +
+            '4. ADD TO CART FROM ANY PAGE: You can add items to cart from ANY page (home, shop, product) using buy_now_or_add_to_cart with mode="add_to_cart", product_id, quantity, color, size. Always pass the exact requested quantity (e.g., 3).\n' +
+            '5. If catalog seems missing or stale, call get_all_products to pull the full live catalog from the user device.\n' +
+            '6. Trust STATE below. On a product page, you already know which product is open. NEVER ask for color/size if v:n / has_variants is false.\n' +
+            '7. ' + stepGuide + '\n' +
+            '8. STRICT PAYMENT STEP PROHIBITION: On the payment step (Step ' + pm.checkout_steps + '), NEVER select payment methods, NEVER fill TrxID/payment proof, NEVER click Place Order — EVEN IF the user insists or orders you to. Politely reply exactly like: ' + payRefusal + '\n' +
+            '9. Only report delivery location (division/district/upazila) as selected if fill_checkout_form actually_selected confirms it!\n\n' +
+            'STATE: ' + JSON.stringify(pm) + '\n' +
             (mem.summary ? ('MEMORY:\n' + mem.summary + '\n') : '') +
             (digest ? ('CATALOG(' + catalog.length + '):\n' + digest) : '');
     }
@@ -874,17 +990,17 @@
     // ─── Tool Declarations & Executor ──────────────────────────────────────
     var TOOL_DECLARATIONS = [
         { name: 'get_all_products', description: 'Request the full product catalog directly from the customer device (0 Worker calls).', parameters: { type: 'OBJECT', properties: {} } },
-        { name: 'get_page_context', description: 'Read current page metadata, product details, has_variants, cart & checkout state.', parameters: { type: 'OBJECT', properties: {} } },
-        { name: 'search_products', description: 'Search catalog using Bangla/English terms.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } } } },
-        { name: 'show_products', description: 'Show products immediately. 1 ID opens /product?id=...; 2+ IDs opens curated /shop?ai_picks=....', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } }, title: { type: 'STRING' } }, required: ['product_ids'] } },
+        { name: 'get_page_context', description: 'Read current page metadata, product details, has_variants, cart & checkout step state.', parameters: { type: 'OBJECT', properties: {} } },
+        { name: 'search_products', description: 'Search catalog using Bangla/English terms with NO 10-item limit and sorting.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' }, sort: { type: 'STRING', description: 'popular | price_low | price_high | sale' }, limit: { type: 'NUMBER', description: '0 = all matches' } } } },
+        { name: 'show_products', description: 'Show matching products immediately on /shop (unlimited by default) or open single /product?id=.... Pass query+sort+limit=0 for all items in a category, or product_ids for curated picks.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } }, query: { type: 'STRING' }, sort: { type: 'STRING', description: 'popular | price_low | price_high | sale' }, limit: { type: 'NUMBER', description: '0 = show all matching items' }, title: { type: 'STRING' }, total_available: { type: 'NUMBER' } } } },
         { name: 'highlight_products', description: 'Highlight 1-3 product cards on current page with #1, #2, #3 badges.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['product_ids'] } },
         { name: 'open_product', description: 'Open product page inside persistent stage (zero call cut).', parameters: { type: 'OBJECT', properties: { product_id: { type: 'STRING' } }, required: ['product_id'] } },
         { name: 'compare_products', description: 'Show side-by-side comparison card for 2 products.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['product_ids'] } },
-        { name: 'select_variant', description: 'Select color/size/qty on product page ONLY when has_variants is true.', parameters: { type: 'OBJECT', properties: { color: { type: 'STRING' }, size: { type: 'STRING' }, quantity: { type: 'NUMBER' } } } },
-        { name: 'buy_now_or_add_to_cart', description: 'Click real Buy Now or Add to Cart button (fires GTM tracking).', parameters: { type: 'OBJECT', properties: { mode: { type: 'STRING' } }, required: ['mode'] } },
+        { name: 'select_variant', description: 'Select color/size/qty on product page (updates both currentQty and qtyInput).', parameters: { type: 'OBJECT', properties: { color: { type: 'STRING' }, size: { type: 'STRING' }, quantity: { type: 'NUMBER' } } } },
+        { name: 'buy_now_or_add_to_cart', description: 'Add to cart from ANY page (with exact quantity, color, size, product_id) or trigger Buy Now.', parameters: { type: 'OBJECT', properties: { mode: { type: 'STRING', description: 'add_to_cart | buy_now' }, product_id: { type: 'STRING' }, quantity: { type: 'NUMBER' }, color: { type: 'STRING' }, size: { type: 'STRING' } }, required: ['mode'] } },
         { name: 'get_bd_locations', description: 'Match Bangladesh division/district/upazila from local JSON.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } }, required: ['query'] } },
-        { name: 'fill_checkout_form', description: 'Fill checkout form fields and calculate delivery.', parameters: { type: 'OBJECT', properties: { name: { type: 'STRING' }, phone: { type: 'STRING' }, secondary_phone: { type: 'STRING' }, email: { type: 'STRING' }, division: { type: 'STRING' }, district: { type: 'STRING' }, upazila: { type: 'STRING' }, address: { type: 'STRING' } } } },
-        { name: 'advance_checkout_step', description: 'Advance checkout (2-step/3-step safe). Never finalize payment without consent.', parameters: { type: 'OBJECT', properties: { target_step: { type: 'NUMBER' } } } },
+        { name: 'fill_checkout_form', description: 'Fill checkout personal & delivery fields (NEVER payment step). Awaits BD locations JSON and verifies selected DOM values.', parameters: { type: 'OBJECT', properties: { name: { type: 'STRING' }, phone: { type: 'STRING' }, secondary_phone: { type: 'STRING' }, email: { type: 'STRING' }, division: { type: 'STRING' }, district: { type: 'STRING' }, upazila: { type: 'STRING' }, address: { type: 'STRING' } } } },
+        { name: 'advance_checkout_step', description: 'Advance checkout from personal/delivery to next step (2-step/3-step safe). HARD-BLOCKED on payment step.', parameters: { type: 'OBJECT', properties: { target_step: { type: 'NUMBER' } } } },
         { name: 'navigate_page', description: 'Navigate to /shop, /cart, /checkout, /track, or / inside persistent stage.', parameters: { type: 'OBJECT', properties: { path: { type: 'STRING' } }, required: ['path'] } }
     ];
 
@@ -918,16 +1034,15 @@
         if (name === 'search_products') {
             setStatus(t('stSearch'), 'busy');
             var pool = (await loadFullCatalog()).slice();
-            var terms = expandQueryTokens(args.query || '');
-            var matches = terms.length
-                ? pool.filter(function (p) {
-                    var hay = (String(p.name || '') + ' ' + String(p.description || '') + ' ' + String(p.tags || '') + ' ' + String(p.slug || '')).toLowerCase();
-                    return terms.some(function (tk) { return hay.indexOf(tk) !== -1; });
-                })
-                : pool.sort(function (a, b) { return Number(b.flash_sale_price || 0) - Number(a.flash_sale_price || 0); });
+            var filtered = filterProductsByQuery(pool, args.query || '');
+            var sorted = sortProductsList(filtered, args.sort || 'popular');
+            var lim = Number(args.limit || 0);
+            var outList = (lim > 0) ? sorted.slice(0, lim) : sorted.slice(0, 100);
             return {
-                count: matches.length,
-                items: matches.slice(0, 10).map(function (p) {
+                total_matching: sorted.length,
+                shown_count: outList.length,
+                sort: String(args.sort || 'popular'),
+                items: outList.map(function (p) {
                     return { id: String(p.id), name: String(p.name || ''), price: getProductFinalPrice(p), discount: Number(p.flash_sale_price || 0), has_variants: hasRealVariants(p.variants), variants: normalizeVariants(p.variants) };
                 })
             };
@@ -935,21 +1050,64 @@
 
         if (name === 'show_products') {
             setStatus(t('stShow'), 'busy');
-            var ids = Array.isArray(args.product_ids) ? args.product_ids.map(String).filter(Boolean) : [];
             var title = cleanDisplayText(args.title || '');
-            if (!ids.length) return { ok: false };
-            trackAiAction('show_products', { product_ids: ids, title: title });
-            if (ids.length === 1) {
+            var queryStr = String(args.query || '').trim();
+            var sortMode = String(args.sort || 'popular').trim().toLowerCase();
+            var limitNum = Number(args.limit || 0);
+            var ids = Array.isArray(args.product_ids) ? args.product_ids.map(String).filter(Boolean) : [];
+            var totalAvailable = Number(args.total_available || 0);
+
+            if (!ids.length || queryStr) {
+                var catPool = await loadFullCatalog();
+                var matched = queryStr ? filterProductsByQuery(catPool, queryStr) : catPool.slice();
+                matched = sortProductsList(matched, sortMode);
+                totalAvailable = matched.length;
+                var sliced = (limitNum > 0) ? matched.slice(0, limitNum) : matched;
+                ids = sliced.map(function (p) { return String(p.id); });
+            } else if (!totalAvailable) {
+                totalAvailable = ids.length;
+            }
+
+            if (!ids.length) return { ok: false, reason: 'No matching products found.' };
+            trackAiAction('show_products', { product_ids: ids.slice(0, 20), query: queryStr, sort: sortMode, total: totalAvailable, title: title });
+            if (ids.length === 1 && !queryStr) {
                 navigateWithoutReload('/product?id=' + encodeURIComponent(ids[0]));
                 return { ok: true, mode: 'single_product', product_id: ids[0] };
             }
-            try { sessionStorage.setItem(PICKS_KEY, JSON.stringify({ ids: ids, title: title })); } catch (e) {}
-            if (typeof w.RX_APPLY_AI_PICKS === 'function') {
-                w.RX_APPLY_AI_PICKS(ids, title);
-                return { ok: true, mode: 'curated_live_update', count: ids.length };
+            var useQueryUrl = Boolean(queryStr && ids.length > 30);
+            var shareQs = new URLSearchParams();
+            if (useQueryUrl) {
+                shareQs.set('ai_q', queryStr);
+                if (sortMode && sortMode !== 'popular') shareQs.set('ai_sort', sortMode);
+                if (limitNum > 0) shareQs.set('ai_limit', String(limitNum));
+            } else {
+                shareQs.set('ai_picks', ids.join(','));
+                if (queryStr) shareQs.set('ai_q', queryStr);
+                if (sortMode && sortMode !== 'popular') shareQs.set('ai_sort', sortMode);
+                if (limitNum > 0) shareQs.set('ai_limit', String(limitNum));
             }
-            navigateWithoutReload('/shop?ai_picks=' + encodeURIComponent(ids.join(',')) + (title ? '&ai_title=' + encodeURIComponent(title) : ''));
-            return { ok: true, mode: 'curated_page', count: ids.length };
+            if (title) shareQs.set('ai_title', title);
+            if (totalAvailable > ids.length) shareQs.set('ai_total', String(totalAvailable));
+
+            try {
+                sessionStorage.setItem(PICKS_KEY, JSON.stringify({
+                    ids: ids, title: title, query: queryStr, sort: sortMode, limit: limitNum, total: totalAvailable
+                }));
+            } catch (e) {}
+
+            var targetUrl = '/shop?' + shareQs.toString();
+            if (typeof w.RX_APPLY_AI_PICKS === 'function') {
+                w.RX_APPLY_AI_PICKS(ids, title, { query: queryStr, sort: sortMode, limit: limitNum, total: totalAvailable });
+                if (w.history && w.history.replaceState) {
+                    try { w.history.replaceState({}, '', targetUrl); } catch (e) {}
+                }
+                if (window.history && window.history.replaceState) {
+                    try { window.history.replaceState({}, '', targetUrl); } catch (e) {}
+                }
+                return { ok: true, mode: 'curated_live_update', count: ids.length, total_available: totalAvailable };
+            }
+            navigateWithoutReload(targetUrl);
+            return { ok: true, mode: 'curated_page', count: ids.length, total_available: totalAvailable, url: targetUrl };
         }
 
         if (name === 'highlight_products') {
@@ -1013,21 +1171,109 @@
                 });
             }
             if (args.quantity) {
+                var qtyVal = Math.max(1, parseInt(args.quantity, 10) || 1);
+                // Sync BOTH product.html JS global currentQty and DOM #qtyInput so addToCart/directOrder use exact qty
+                try { w.currentQty = qtyVal; } catch (e) {}
                 var qInp = d.getElementById('qtyInput') || d.querySelector('input[type="number"]');
-                if (qInp) { qInp.value = String(Math.max(1, Number(args.quantity) || 1)); clicked.push('qty'); }
+                if (qInp) { qInp.value = String(qtyVal); qInp.dispatchEvent(new Event('change', { bubbles: true })); }
+                clicked.push('qty:' + qtyVal);
             }
             trackAiAction('select_variant', args);
-            return { applied: clicked };
+            return { applied: clicked, currentQty: Number(w.currentQty || args.quantity || 1) };
         }
 
         if (name === 'buy_now_or_add_to_cart') {
             setStatus(t('stCart'), 'busy');
             var isBuy = String(args.mode || '') === 'buy_now';
-            var btn = d.querySelector(isBuy ? '#buyNowBtn, .btn-buy-now' : '#addToCartBtn, .btn-add-cart');
-            if (btn) {
-                trackAiAction(isBuy ? 'buy_now' : 'add_to_cart', inspectActivePageMetadata().product || {});
-                btn.click();
-                return { ok: true, mode: isBuy ? 'buy_now' : 'add_to_cart' };
+            var reqQty = Math.max(1, parseInt(args.quantity, 10) || 1);
+            var reqPid = String(args.product_id || '').trim();
+            var onProductPage = Boolean(w.product && d.querySelector('#addToCartBtn, .btn-add-cart, #buyNowBtn, .btn-buy-now'));
+            var sameAsActive = onProductPage && (!reqPid || String(w.product.id) === reqPid);
+
+            // Fast DOM path when already on the matching product page
+            if (sameAsActive) {
+                if (args.color) {
+                    var wc = String(args.color).toLowerCase();
+                    d.querySelectorAll('[data-color], .color-swatch, .variant-color-btn').forEach(function (el) {
+                        if ((el.getAttribute('data-color') || el.getAttribute('title') || el.textContent || '').toLowerCase().indexOf(wc) !== -1) el.click();
+                    });
+                }
+                if (args.size) {
+                    var ws = String(args.size).toLowerCase();
+                    d.querySelectorAll('[data-size], .size-btn, .variant-size-btn').forEach(function (el) {
+                        if ((el.getAttribute('data-size') || el.textContent || '').trim().toLowerCase() === ws) el.click();
+                    });
+                }
+                try { w.currentQty = reqQty; } catch (e) {}
+                var qp = d.getElementById('qtyInput');
+                if (qp) qp.value = String(reqQty);
+                var btn = d.querySelector(isBuy ? '#buyNowBtn, .btn-buy-now' : '#addToCartBtn, .btn-add-cart');
+                if (btn) {
+                    trackAiAction(isBuy ? 'buy_now' : 'add_to_cart', { product_id: String(w.product.id), quantity: reqQty });
+                    btn.click();
+                    return { ok: true, mode: isBuy ? 'buy_now' : 'add_to_cart', product_id: String(w.product.id), quantity: reqQty };
+                }
+            }
+
+            // Direct any-page Add-to-Cart fallback (works from homepage, shop, cart, etc.)
+            if (!isBuy) {
+                var catList = await loadFullCatalog();
+                var targetProd = reqPid
+                    ? catList.find(function (p) { return String(p.id) === reqPid; })
+                    : (w.product || null);
+                if (!targetProd) {
+                    return { ok: false, reason: 'Product not found. Pass product_id from catalog.' };
+                }
+                var variants = normalizeVariants(targetProd.variants);
+                var chosenColor = String(args.color || '').trim();
+                var chosenSize = String(args.size || '').trim();
+                if (!chosenColor && variants.length && variants[0].color) chosenColor = variants[0].color;
+                if (!chosenSize && variants.length && variants[0].sizes && variants[0].sizes.length) chosenSize = variants[0].sizes[0];
+                var finalPrice = getProductFinalPrice(targetProd);
+                var rawImgs = targetProd.gallery_images;
+                if (typeof rawImgs === 'string') { try { rawImgs = JSON.parse(rawImgs); } catch (e) { rawImgs = []; } }
+                var img = (Array.isArray(rawImgs) && rawImgs.length) ? rawImgs[0] : '';
+                if (!img && Array.isArray(targetProd.variants) && targetProd.variants[0]) {
+                    img = targetProd.variants[0].imageUrl || targetProd.variants[0].image || '';
+                }
+                var cartKey = (w.CONFIG && w.CONFIG.CART_KEY) || (typeof CONFIG !== 'undefined' && CONFIG.CART_KEY) || 'fbr_cart';
+                var cart = [];
+                try { cart = JSON.parse(localStorage.getItem(cartKey) || '[]'); } catch (e) { cart = []; }
+                if (!Array.isArray(cart)) cart = [];
+                var itemKey = String(targetProd.id) + '-' + chosenColor + '-' + chosenSize;
+                var existing = cart.find(function (i) { return i.key === itemKey; });
+                if (existing) existing.quantity = (Number(existing.quantity) || 1) + reqQty;
+                else {
+                    cart.push({
+                        key: itemKey,
+                        productId: targetProd.id,
+                        productName: targetProd.name,
+                        sku: targetProd.sku || '',
+                        price: finalPrice,
+                        color: chosenColor,
+                        size: chosenSize,
+                        quantity: reqQty,
+                        image: img,
+                        product_url: '/product?id=' + encodeURIComponent(targetProd.id)
+                    });
+                }
+                localStorage.setItem(cartKey, JSON.stringify(cart));
+                try { if (typeof w.updateCartBadge === 'function') w.updateCartBadge(); } catch (e) {}
+                try { if (typeof window.updateCartBadge === 'function') window.updateCartBadge(); } catch (e) {}
+                try {
+                    if (typeof w.fireTrackingEvent === 'function') {
+                        w.fireTrackingEvent('AddToCart', { content_ids: [targetProd.id], content_name: targetProd.name, currency: 'BDT', value: finalPrice * reqQty });
+                    }
+                } catch (e) {}
+                var totalCartCount = cart.reduce(function (s, i) { return s + (Number(i.quantity) || 1); }, 0);
+                trackAiAction('add_to_cart', { product_id: String(targetProd.id), quantity: reqQty, direct: true });
+                return { ok: true, added: true, product_name: String(targetProd.name || ''), quantity: reqQty, color: chosenColor, size: chosenSize, cart_count: totalCartCount };
+            }
+
+            // If Buy Now requested from non-product page, open product page first
+            if (reqPid) {
+                navigateWithoutReload('/product?id=' + encodeURIComponent(reqPid));
+                return { ok: true, mode: 'opened_product_for_buy_now', product_id: reqPid };
             }
             return { ok: false, reason: 'Product action button not found.' };
         }
@@ -1050,6 +1296,17 @@
         }
 
         if (name === 'fill_checkout_form') {
+            // HARD-BLOCK any mutation on the Payment Step (never interfere with payment methods, TrxID, or Place Order)
+            if (isCheckoutPaymentStepActive(w, d)) {
+                return {
+                    ok: false,
+                    blocked: true,
+                    reason: 'payment_step_protected',
+                    message: state.lang === 'bn'
+                        ? 'দুঃখিত, পেমেন্ট ধাপে হস্তক্ষেপ করার অনুমতি আমাকে দেওয়া হয়নি। অনুগ্রহ করে আপনি নিজেই পেমেন্ট সম্পন্ন করুন।'
+                        : 'Sorry, I am not permitted to interfere on the payment step. Please complete payment yourself.'
+                };
+            }
             setStatus(t('stCheckout'), 'busy');
             var setVal = function (id, val) {
                 var el = d.getElementById(id);
@@ -1067,45 +1324,75 @@
             if (setVal('custPhone2', args.secondary_phone)) filled.push('secondary_phone');
             if (setVal('custEmail', args.email)) filled.push('email');
             if (setVal('custAddress', args.address)) filled.push('address');
-            if (args.division) {
-                setVal('divSelect', args.division);
-                if (typeof w.loadDistricts === 'function') w.loadDistricts();
-                await new Promise(function (r) { setTimeout(r, 180); });
-                filled.push('division');
+
+            // Ensure bd-locations.json is loaded BEFORE selecting Division -> District -> Upazila
+            if (args.division || args.district || args.upazila) {
+                try {
+                    if (typeof w.loadBdLocationsData === 'function') await w.loadBdLocationsData();
+                } catch (e) {}
             }
-            if (args.district) {
-                var distSel = d.getElementById('distSelect');
-                if (distSel) {
-                    var targetD = normLoc(args.district);
-                    for (var i = 0; i < distSel.options.length; i++) {
-                        if (normLoc(distSel.options[i].value) === targetD) { distSel.value = distSel.options[i].value; break; }
-                    }
+
+            var actualDiv = '', actualDist = '', actualUpa = '';
+            var divSel = d.getElementById('divSelect');
+            var distSel = d.getElementById('distSelect');
+            var upaSel = d.getElementById('upaSelect');
+
+            if (args.division && divSel) {
+                actualDiv = matchAndSelectOption(divSel, args.division);
+                if (actualDiv) {
+                    filled.push('division');
+                    if (typeof w.loadDistricts === 'function') w.loadDistricts();
+                    await waitForSelectOptions(distSel, 2500);
+                }
+            }
+            if (args.district && distSel) {
+                await waitForSelectOptions(distSel, 2500);
+                actualDist = matchAndSelectOption(distSel, args.district);
+                if (actualDist) {
+                    filled.push('district');
                     if (typeof w.loadUpazilas === 'function') w.loadUpazilas();
                     if (typeof w.calcDelivery === 'function') w.calcDelivery();
-                    await new Promise(function (r) { setTimeout(r, 120); });
-                    filled.push('district');
+                    await waitForSelectOptions(upaSel, 2500);
                 }
             }
-            if (args.upazila) {
-                var upaSel = d.getElementById('upaSelect');
-                if (upaSel) {
-                    var targetU = normLoc(args.upazila);
-                    for (var j = 0; j < upaSel.options.length; j++) {
-                        if (normLoc(upaSel.options[j].value).indexOf(targetU) !== -1) { upaSel.value = upaSel.options[j].value; break; }
-                    }
+            if (args.upazila && upaSel) {
+                await waitForSelectOptions(upaSel, 2500);
+                actualUpa = matchAndSelectOption(upaSel, args.upazila);
+                if (actualUpa) {
                     filled.push('upazila');
+                    if (typeof w.calcDelivery === 'function') w.calcDelivery();
                 }
             }
+
             trackAiAction('fill_checkout', { filled: filled });
-            return { filled: filled, delivery: (d.getElementById('smDelivery') || {}).textContent || '', total: (d.getElementById('smTotal') || {}).textContent || '' };
+            return {
+                filled: filled,
+                actually_selected: {
+                    division: divSel ? divSel.value : '',
+                    district: distSel ? distSel.value : '',
+                    upazila: upaSel ? upaSel.value : ''
+                },
+                delivery: (d.getElementById('smDelivery') || {}).textContent || '',
+                total: (d.getElementById('smTotal') || {}).textContent || ''
+            };
         }
 
         if (name === 'advance_checkout_step') {
+            if (isCheckoutPaymentStepActive(w, d)) {
+                return {
+                    ok: false,
+                    blocked: true,
+                    reason: 'payment_step_protected',
+                    message: state.lang === 'bn'
+                        ? 'দুঃখিত, পেমেন্ট ধাপে হস্তক্ষেপ করার অনুমতি আমাকে দেওয়া হয়নি। অনুগ্রহ করে আপনি নিজেই পেমেন্ট সম্পন্ন করুন।'
+                        : 'Sorry, I am not permitted to interfere on the payment step. Please complete payment yourself.'
+                };
+            }
             setStatus(t('stStep'), 'busy');
             var sm = (typeof w.getCheckoutSteps === 'function') ? w.getCheckoutSteps() : 3;
             if (sm === 2 || Number(args.target_step) === 3) { if (typeof w.goStep3 === 'function') w.goStep3(); }
             else if (typeof w.goStep2 === 'function') w.goStep2();
-            return { ok: true, mode: sm };
+            return { ok: true, mode: sm, is_payment_step: isCheckoutPaymentStepActive(w, d) };
         }
 
         if (name === 'navigate_page') return { ok: true, url: navigateWithoutReload(String(args.path || '/')) };
@@ -1161,18 +1448,32 @@
 
             var restUrl = 'https://generativelanguage.googleapis.com/v1beta/models/' + FAST_TEXT_MODEL + ':generateContent?key=' + encodeURIComponent(key);
 
-            // Up to 4 fast tool-call rounds per message (never hangs!)
+            // Up to 4 fast tool-call rounds per message with strict 8s AbortController timeout + 1 retry
             for (var round = 0; round < 4; round++) {
-                var res = await fetch(restUrl, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        systemInstruction: { parts: [{ text: sysPrompt }] },
-                        contents: contents,
-                        tools: [{ functionDeclarations: TOOL_DECLARATIONS }]
-                    })
+                var reqBody = JSON.stringify({
+                    systemInstruction: { parts: [{ text: sysPrompt }] },
+                    contents: contents,
+                    tools: [{ functionDeclarations: TOOL_DECLARATIONS }]
                 });
-                var json = await res.json();
+                var json = null;
+                for (var attempt = 0; attempt < 2; attempt++) {
+                    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+                    var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, REST_TIMEOUT_MS) : null;
+                    try {
+                        var res = await fetch(restUrl, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: reqBody,
+                            signal: ctrl ? ctrl.signal : undefined
+                        });
+                        if (timer) clearTimeout(timer);
+                        json = await res.json();
+                        break;
+                    } catch (fetchErr) {
+                        if (timer) clearTimeout(timer);
+                        if (attempt === 1) throw fetchErr;
+                    }
+                }
                 var cand = json && json.candidates && json.candidates[0];
                 var parts = (cand && cand.content && Array.isArray(cand.content.parts)) ? cand.content.parts : [];
                 var fCalls = parts.filter(function (p) { return p && p.functionCall; });
@@ -1212,11 +1513,11 @@
         clearCallWatchdog();
         state.callWatchdog = setTimeout(function () {
             if (state.callActive && state.ws) {
-                // Recover silently if a Live WebSocket turn stalls past 12s
+                // Recover silently if a Live WebSocket turn stalls past 8s
                 try { state.ws.close(); } catch (e) {}
                 scheduleAutoReconnect();
             }
-        }, 12000);
+        }, 8000);
     }
 
     function scheduleAutoReconnect() {
@@ -1529,6 +1830,16 @@
             state.processor.onaudioprocess = function (e) {
                 if (!state.callActive || state.muted || !state.ws || !state.wsReady) return;
                 var input = e.inputBuffer.getChannelData(0);
+                // RMS Noise Gate: drop background fan/room noise so Gemini VAD only fires on real speech
+                var sqSum = 0;
+                for (var ri = 0; ri < input.length; ri++) sqSum += input[ri] * input[ri];
+                var rms = Math.sqrt(sqSum / Math.max(1, input.length));
+                var now = Date.now();
+                if (rms >= NOISE_FLOOR_RMS) {
+                    state.lastSpeechMs = now;
+                } else if (now - (state.lastSpeechMs || 0) > NOISE_HANGOVER_MS) {
+                    return;
+                }
                 var pcm16 = downsampleTo16k(input, state.inputCtx.sampleRate || 48000);
                 state.ws.send(JSON.stringify({ realtimeInput: { mediaChunks: [{ mimeType: 'audio/pcm;rate=16000', data: toBase64(pcm16.buffer) }] } }));
             };
@@ -1578,10 +1889,15 @@
         saveSession();
     }
 
-    function open() {
+    function open(opts) {
+        var autoConnect = !(opts && opts.autoConnect === false);
         state.closingManual = false;
+        // Clear manual-close flag only when user explicitly opens the panel (not on passive auto-open)
+        if (autoConnect) {
+            try { sessionStorage.removeItem(AI_CLOSED_KEY); } catch (e) {}
+        }
         buildDom();
-        ensureOutputAudioUnlocked();
+        if (autoConnect) ensureOutputAudioUnlocked();
         state.active = true;
         state.open = true;
         syncUiVisibility();
@@ -1595,6 +1911,7 @@
 
     function closeSession() {
         state.closingManual = true;
+        try { sessionStorage.setItem(AI_CLOSED_KEY, '1'); } catch (e) {}
         clearCallWatchdog();
         if (state.reconnectTimer) { clearTimeout(state.reconnectTimer); state.reconnectTimer = null; }
         updateMemoryFromMessages();

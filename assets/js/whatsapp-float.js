@@ -15,9 +15,10 @@
     var path = (window.location.pathname || '').toLowerCase();
     if (path.indexOf('/admin') !== -1) return;
 
-    var AI_CSS_URL = '/assets/css/ai-live-copilot.css?v=20261224g';
-    var AI_JS_URL = '/assets/js/ai-live-copilot.js?v=20261224g';
+    var AI_CSS_URL = '/assets/css/ai-live-copilot.css?v=20261224h';
+    var AI_JS_URL = '/assets/js/ai-live-copilot.js?v=20261224h';
     var NUDGE_DISMISS_KEY = '__rx_dock_nudge_dismissed';
+    var AI_CLOSED_KEY = '__rx_ai_closed';
     var aiLoading = false;
     var dockOpen = false;
 
@@ -199,9 +200,9 @@
         return list;
     }
 
-    function loadAiCopilot(autoOpen) {
+    function loadAiCopilot(autoOpen, openOpts) {
         if (window.RXAiCopilot && typeof window.RXAiCopilot.open === 'function') {
-            if (autoOpen) window.RXAiCopilot.open();
+            if (autoOpen) window.RXAiCopilot.open(openOpts);
             return;
         }
         if (aiLoading) return;
@@ -220,7 +221,7 @@
         sc.onload = function () {
             aiLoading = false;
             if (autoOpen && window.RXAiCopilot && typeof window.RXAiCopilot.open === 'function') {
-                window.RXAiCopilot.open();
+                window.RXAiCopilot.open(openOpts);
             }
         };
         sc.onerror = function () {
@@ -476,10 +477,26 @@
     function maybeResumeAiSession() {
         try {
             var raw = sessionStorage.getItem('__rx_ai_session');
-            if (!raw) return;
-            var sess = JSON.parse(raw);
-            if (sess && sess.active) {
-                loadAiCopilot(false);
+            if (raw) {
+                var sess = JSON.parse(raw);
+                if (sess && sess.active) {
+                    loadAiCopilot(false);
+                    return;
+                }
+            }
+        } catch (e) {}
+        // On desktop (>= 1024px), open the split-screen AI panel by default in idle mode
+        // with zero Gemini API/WebSocket calls until the user sends a message or starts Live Call.
+        try {
+            if (window.innerWidth >= 1024 && sessionStorage.getItem(AI_CLOSED_KEY) !== '1') {
+                var cfg = getSupportDockConfig();
+                if (cfg.aiEnabled) {
+                    setTimeout(function () {
+                        if (window.innerWidth >= 1024 && sessionStorage.getItem(AI_CLOSED_KEY) !== '1') {
+                            loadAiCopilot(true, { autoConnect: false });
+                        }
+                    }, 450);
+                }
             }
         } catch (e) {}
     }

@@ -20,7 +20,16 @@
     opacity: 1;
     pointer-events: auto;
 }
-@media (min-width: 769px) {
+@media (min-width: 1024px) {
+    /* Responsive split-screen push layout on PC so the docked AI panel never covers storefront content */
+    body.rx-ai-panel-open {
+        padding-right: 400px;
+        box-sizing: border-box;
+        transition: padding-right 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.rx-ai-panel-open .rx-ai-backdrop { display: none; }
+}
+@media (min-width: 769px) and (max-width: 1023px) {
     .rx-ai-backdrop { display: none; }
 }
 
@@ -567,20 +576,28 @@
     position: fixed;
     top: 0;
     left: 0;
+    right: 0;
     width: 100vw;
     height: 100dvh;
     border: 0;
     z-index: 9970;
     background: #ffffff;
-    transition: width 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: width 0.3s cubic-bezier(0.22, 1, 0.36, 1), right 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
-@media (min-width: 769px) {
+@media (min-width: 1024px) {
+    body.rx-ai-panel-open .rx-ai-live-stage {
+        width: calc(100vw - 400px);
+        right: 400px;
+    }
+}
+@media (min-width: 769px) and (max-width: 1023px) {
     body.rx-ai-panel-open .rx-ai-live-stage {
         width: calc(100vw - 400px);
     }
 }
 body.rx-ai-stage-active {
     overflow: hidden !important;
+    padding-right: 0 !important;
 }
 
 .rx-ai-act-btn.recording {
