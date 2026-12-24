@@ -19,9 +19,10 @@
     var MEMORY_KEY = '__rx_ai_memory_v1';
     var PICKS_KEY = '__rx_ai_picks';
     var AI_CLOSED_KEY = '__rx_ai_closed';
-    // Adaptive web-mic noise gate: typical laptop/PC speech RMS is 0.005-0.018 (0.022 dropped speech!)
+    // Adaptive web-mic noise gate: mute background noise with pure digital-silence PCM frames
+    // (never drop frames — Gemini Live server-side VAD needs continuous silence to detect end-of-speech!)
     var NOISE_FLOOR_RMS = 0.0045;
-    var NOISE_HANGOVER_MS = 900;
+    var NOISE_HANGOVER_MS = 600;
     var REST_TIMEOUT_MS = 12000;
     var DEFAULT_LIVE_MODELS = ['gemini-3.8-live', 'gemini-2.5-flash-native-audio-preview-12-2025', 'gemini-4-live'];
     var FAST_TEXT_MODEL = 'gemini-3.5-flash-lite';
@@ -301,22 +302,29 @@
     function loadMemory() {
         try {
             var raw = localStorage.getItem(MEMORY_KEY);
-            if (!raw) return { summary: '', sessions: [], resumptionHandle: null };
+            if (!raw) return { summary: '', sessions: [], resumptionHandle: null, resumptionModel: null };
             var m = JSON.parse(raw);
             return (m && typeof m === 'object')
-                ? { summary: String(m.summary || ''), sessions: Array.isArray(m.sessions) ? m.sessions : [], resumptionHandle: m.resumptionHandle || null }
-                : { summary: '', sessions: [], resumptionHandle: null };
+                ? {
+                    summary: String(m.summary || ''),
+                    sessions: Array.isArray(m.sessions) ? m.sessions : [],
+                    resumptionHandle: m.resumptionHandle || null,
+                    resumptionModel: m.resumptionModel || null
+                }
+                : { summary: '', sessions: [], resumptionHandle: null, resumptionModel: null };
         } catch (e) {
-            return { summary: '', sessions: [], resumptionHandle: null };
+            return { summary: '', sessions: [], resumptionHandle: null, resumptionModel: null };
         }
     }
 
-    function saveResumptionHandle(handle) {
+    function saveResumptionHandle(handle, modelName) {
         if (!handle) return;
         state.resumptionHandle = handle;
+        if (modelName) state.resumptionModel = modelName;
         try {
             var mem = loadMemory();
             mem.resumptionHandle = handle;
+            mem.resumptionModel = modelName || state.resumptionModel || null;
             localStorage.setItem(MEMORY_KEY, JSON.stringify(mem));
         } catch (e) {}
     }
@@ -1692,6 +1700,22 @@
         if (!clean || state.restBusy) return;
         ensureOutputAudioUnlocked();
         pushMessage('user', clean);
+
+        // If a Live Call WebSocket is active, send typed text directly over the live socket
+        // so the AI replies with live voice + transcript instead of silent REST!
+        if (state.callActive && state.ws && state.wsReady) {
+            setStatus(t('stThinking'), 'live');
+            armCallWatchdog();
+            try {
+                state.ws.send(JSON.stringify({
+                    clientContent: { turns: [{ role: 'user', parts: [{ text: clean }] }], turnComplete: true }
+                }));
+                return;
+            } catch (wsErr) {
+                console.warn('[RXAiCopilot] WS text send failed, falling back to REST:', wsErr);
+            }
+        }
+
         setStatus(t('stThinking'), 'busy');
 
         var key = (typeof CONFIG !== 'undefined' && CONFIG.GEMINI_LIVE_API_KEY) ? String(CONFIG.GEMINI_LIVE_API_KEY).trim() : '';
@@ -1827,11 +1851,11 @@
         clearCallWatchdog();
         state.callWatchdog = setTimeout(function () {
             if (state.callActive && state.ws) {
-                // Recover silently if a Live WebSocket turn stalls past 8s
+                // Recover silently if a Live WebSocket turn stalls past 12s (allows multi-step tool + audio)
                 try { state.ws.close(); } catch (e) {}
                 scheduleAutoReconnect();
             }
-        }, 8000);
+        }, 12000);
     }
 
     function scheduleAutoReconnect() {
@@ -1903,6 +1927,11 @@
                             // Only send thinkingConfig.thinkingBudget on legacy 2.5 native-audio models.
                             var genConfig = { responseModalities: ['AUDIO'] };
                             if (supportsThinkingBudget) genConfig.thinkingConfig = { thinkingBudget: 0 };
+                            // Model-scoped resumption handle prevents stale handles from 2.5/4-live breaking 3.8-live setup
+                            var memForResume = loadMemory();
+                            var validHandle = (state.resumptionHandle && state.resumptionModel === rawModel)
+                                ? state.resumptionHandle
+                                : ((memForResume.resumptionHandle && memForResume.resumptionModel === rawModel) ? memForResume.resumptionHandle : null);
                             ws.send(JSON.stringify({
                                 setup: {
                                     model: modelName,
@@ -1910,7 +1939,7 @@
                                     outputAudioTranscription: {},
                                     inputAudioTranscription: {},
                                     contextWindowCompression: { slidingWindow: {} },
-                                    sessionResumption: state.resumptionHandle ? { handle: state.resumptionHandle } : {},
+                                    sessionResumption: validHandle ? { handle: validHandle } : {},
                                     systemInstruction: { parts: [{ text: buildSystemPrompt(catalog) }] },
                                     tools: [{ functionDeclarations: TOOL_DECLARATIONS }]
                                 }
@@ -1924,7 +1953,7 @@
                             try { data = JSON.parse(raw); } catch (e) { return; }
 
                             if (data.sessionResumptionUpdate && data.sessionResumptionUpdate.newHandle) {
-                                saveResumptionHandle(data.sessionResumptionUpdate.newHandle);
+                                saveResumptionHandle(data.sessionResumptionUpdate.newHandle, rawModel);
                             }
                             if (data.goAway) {
                                 try { ws.close(); } catch (e) {}
@@ -2176,17 +2205,22 @@
             state.processor.onaudioprocess = function (e) {
                 if (!state.callActive || state.muted || !state.ws || !state.wsReady) return;
                 var input = e.inputBuffer.getChannelData(0);
-                // RMS Noise Gate: drop background fan/room noise so Gemini VAD only fires on real speech
+                // Zero-Mute Noise Gate: ALWAYS send a continuous 16kHz PCM stream so Gemini's server-side VAD
+                // detects end-of-speech cleanly. Replace background noise with digital silence (zeros)!
                 var sqSum = 0;
                 for (var ri = 0; ri < input.length; ri++) sqSum += input[ri] * input[ri];
                 var rms = Math.sqrt(sqSum / Math.max(1, input.length));
                 var now = Date.now();
+                var isSilent = false;
                 if (rms >= NOISE_FLOOR_RMS) {
                     state.lastSpeechMs = now;
                 } else if (now - (state.lastSpeechMs || 0) > NOISE_HANGOVER_MS) {
-                    return;
+                    isSilent = true;
                 }
-                var pcm16 = downsampleTo16k(input, state.inputCtx.sampleRate || 48000);
+                var outLen = Math.round(input.length / ((state.inputCtx.sampleRate || 48000) / 16000));
+                var pcm16 = isSilent
+                    ? new Int16Array(Math.max(1, outLen))
+                    : downsampleTo16k(input, state.inputCtx.sampleRate || 48000);
                 state.ws.send(JSON.stringify({ realtimeInput: { mediaChunks: [{ mimeType: 'audio/pcm;rate=16000', data: toBase64(pcm16.buffer) }] } }));
             };
             src.connect(state.inputAnalyser);

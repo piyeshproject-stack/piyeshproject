@@ -1276,241 +1276,123 @@ function closeAiQrModal() {
     if (m) m.style.display = 'none';
 }
 
-// Compact pure-JS QR Code matrix encoder (Byte mode, EC Level M, versions 1-14) — zero external APIs!
-var _RX_QR = (function() {
-    var EXP = new Array(512), LOG = new Array(256);
-    var v = 1;
-    for (var i = 0; i < 255; i++) { EXP[i] = v; LOG[v] = i; v <<= 1; if (v & 256) v ^= 0x11d; }
-    for (var j = 255; j < 512; j++) EXP[j] = EXP[j - 255];
-    function gmul(a, b) { return (a === 0 || b === 0) ? 0 : EXP[LOG[a] + LOG[b]]; }
-    function polyMul(p, q) {
-        var r = new Array(p.length + q.length - 1).fill(0);
-        for (var i = 0; i < p.length; i++) for (var j = 0; j < q.length; j++) r[i + j] ^= gmul(p[i], q[j]);
-        return r;
-    }
-    function rsGen(deg) {
-        var g = [1];
-        for (var i = 0; i < deg; i++) g = polyMul(g, [1, EXP[i]]);
-        return g;
-    }
-    function rsEncode(data, ecLen) {
-        var gen = rsGen(ecLen);
-        var buf = data.slice().concat(new Array(ecLen).fill(0));
-        for (var i = 0; i < data.length; i++) {
-            var c = buf[i];
-            if (c !== 0) for (var j = 0; j < gen.length; j++) buf[i + j] ^= gmul(gen[j], c);
-        }
-        return buf.slice(data.length);
-    }
-    // Version table for EC Level M: [totalDataCodewords, ecPerBlock, numBlocksGroup1, dataPerBlockG1, numBlocksG2, dataPerBlockG2, alignCenters]
-    var VERS = {
-        1:  [16,  10, 1, 16, 0, 0, []],
-        2:  [28,  16, 1, 28, 0, 0, [6,18]],
-        3:  [44,  26, 1, 44, 0, 0, [6,22]],
-        4:  [64,  18, 2, 32, 0, 0, [6,26]],
-        5:  [86,  24, 2, 43, 0, 0, [6,30]],
-        6:  [108, 16, 4, 27, 0, 0, [6,34]],
-        7:  [124, 18, 4, 31, 0, 0, [6,22,38]],
-        8:  [154, 22, 2, 38, 2, 39, [6,24,42]],
-        9:  [182, 22, 3, 36, 2, 37, [6,26,46]],
-        10: [216, 26, 4, 43, 1, 44, [6,28,50]],
-        11: [254, 30, 1, 50, 4, 51, [6,30,54]],
-        12: [290, 22, 6, 36, 2, 37, [6,32,58]],
-        13: [334, 22, 8, 37, 1, 38, [6,34,62]],
-        14: [365, 24, 4, 40, 5, 41, [6,26,46,66]]
-    };
-    function utf8Bytes(str) {
-        var out = [];
-        for (var i = 0; i < str.length; i++) {
-            var c = str.charCodeAt(i);
-            if (c < 0x80) out.push(c);
-            else if (c < 0x800) { out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f)); }
-            else { out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f)); }
-        }
-        return out;
-    }
-    function bch(val, poly, bits) {
-        var d = val << bits;
-        var pLen = 0; for (var t = poly; t > 0; t >>= 1) pLen++;
-        for (var i = 31; i >= bits; i--) {
-            if ((d >>> i) & 1) d ^= (poly << (i - (pLen - 1)));
-        }
-        return (val << bits) | d;
-    }
-    function encode(text) {
-        var bytes = utf8Bytes(text);
-        var ver = 1;
-        for (ver = 1; ver <= 14; ver++) {
-            var ccBits = ver < 10 ? 8 : 16;
-            var cap = VERS[ver][0];
-            if (Math.ceil((4 + ccBits + bytes.length * 8) / 8) <= cap) break;
-        }
-        if (ver > 14) { bytes = bytes.slice(0, VERS[14][0] - 4); ver = 14; }
-        var spec = VERS[ver];
-        var totalData = spec[0], ecPerBlock = spec[1], g1n = spec[2], g1d = spec[3], g2n = spec[4], g2d = spec[5], aligns = spec[6];
-        var bits = [];
-        function pushBits(val, len) { for (var i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); }
-        pushBits(4, 4); // Byte mode
-        pushBits(bytes.length, ver < 10 ? 8 : 16);
-        for (var bi = 0; bi < bytes.length; bi++) pushBits(bytes[bi], 8);
-        var maxBits = totalData * 8;
-        for (var t = 0; t < 4 && bits.length < maxBits; t++) bits.push(0);
-        while (bits.length % 8 !== 0) bits.push(0);
-        var cw = [];
-        for (var k = 0; k < bits.length; k += 8) {
-            var b = 0; for (var m = 0; m < 8; m++) b = (b << 1) | bits[k + m];
-            cw.push(b);
-        }
-        var pad = [0xec, 0x11], pi = 0;
-        while (cw.length < totalData) { cw.push(pad[pi % 2]); pi++; }
-        var blocks = [], ecBlocks = [], off = 0;
-        for (var b1 = 0; b1 < g1n; b1++) { var s1 = cw.slice(off, off + g1d); blocks.push(s1); ecBlocks.push(rsEncode(s1, ecPerBlock)); off += g1d; }
-        for (var b2 = 0; b2 < g2n; b2++) { var s2 = cw.slice(off, off + g2d); blocks.push(s2); ecBlocks.push(rsEncode(s2, ecPerBlock)); off += g2d; }
-        var inter = [];
-        var maxD = Math.max(g1d, g2d);
-        for (var c = 0; c < maxD; c++) for (var r = 0; r < blocks.length; r++) if (c < blocks[r].length) inter.push(blocks[r][c]);
-        for (var e = 0; e < ecPerBlock; e++) for (var r2 = 0; r2 < ecBlocks.length; r2++) inter.push(ecBlocks[r2][e]);
-
-        var size = ver * 4 + 17;
-        var mat = [], res = [];
-        for (var y = 0; y < size; y++) { mat.push(new Array(size).fill(0)); res.push(new Array(size).fill(false)); }
-        function setM(x, y, val, isRes) { if (x >= 0 && y >= 0 && x < size && y < size) { mat[y][x] = val ? 1 : 0; if (isRes) res[y][x] = true; } }
-        function finder(fx, fy) {
-            for (var dy = -1; dy <= 7; dy++) for (var dx = -1; dx <= 7; dx++) {
-                var xx = fx + dx, yy = fy + dy;
-                if (xx < 0 || yy < 0 || xx >= size || yy >= size) continue;
-                var on = (dx >= 0 && dx <= 6 && dy >= 0 && dy <= 6) && (dx === 0 || dx === 6 || dy === 0 || dy === 6 || (dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4));
-                setM(xx, yy, on, true);
-            }
-        }
-        finder(0, 0); finder(size - 7, 0); finder(0, size - 7);
-        for (var tp = 8; tp < size - 8; tp++) { setM(tp, 6, tp % 2 === 0, true); setM(6, tp, tp % 2 === 0, true); }
-        setM(8, size - 8, 1, true);
-        if (aligns.length) {
-            for (var ai = 0; ai < aligns.length; ai++) for (var aj = 0; aj < aligns.length; aj++) {
-                var ax = aligns[ai], ay = aligns[aj];
-                if (res[ay][ax]) continue;
-                for (var dy2 = -2; dy2 <= 2; dy2++) for (var dx2 = -2; dx2 <= 2; dx2++) {
-                    var on2 = Math.max(Math.abs(dx2), Math.abs(dy2)) !== 1;
-                    setM(ax + dx2, ay + dy2, on2, true);
-                }
-            }
-        }
-        // Reserve format info + version info
-        for (var fi = 0; fi < 9; fi++) { if (fi !== 6) { res[8][fi] = true; res[fi][8] = true; } }
-        for (var fi2 = 0; fi2 < 8; fi2++) { res[8][size - 1 - fi2] = true; res[size - 1 - fi2][8] = true; }
-        if (ver >= 7) {
-            var vBits = bch(ver, 0x1f25, 12);
-            for (var vi = 0; vi < 18; vi++) {
-                var bit = (vBits >>> vi) & 1;
-                var a = Math.floor(vi / 3), b = vi % 3;
-                setM(size - 11 + b, a, bit, true);
-                setM(a, size - 11 + b, bit, true);
-            }
-        }
-        // Place data bits (mask 0: (x+y)%2===0)
-        var allBits = [];
-        for (var ib = 0; ib < inter.length; ib++) for (var sh = 7; sh >= 0; sh--) allBits.push((inter[ib] >>> sh) & 1);
-        var idx = 0, dir = -1;
-        for (var col = size - 1; col > 0; col -= 2) {
-            if (col === 6) col--;
-            for (var step = 0; step < size; step++) {
-                var row = dir === -1 ? (size - 1 - step) : step;
-                for (var cx = 0; cx < 2; cx++) {
-                    var xx2 = col - cx;
-                    if (!res[row][xx2]) {
-                        var rawBit = idx < allBits.length ? allBits[idx++] : 0;
-                        mat[row][xx2] = rawBit ^ (((xx2 + row) % 2 === 0) ? 1 : 0);
-                    }
-                }
-            }
-            dir = -dir;
-        }
-        // Format info for EC M (00) + mask 0 (000) => 00000, masked with 0x5412
-        var fmt = bch(0, 0x537, 10) ^ 0x5412;
-        for (var i2 = 0; i2 < 15; i2++) {
-            var fb = (fmt >>> i2) & 1;
-            if (i2 < 6) mat[i2][8] = fb;
-            else if (i2 < 8) mat[i2 + 1][8] = fb;
-            else mat[size - 15 + i2][8] = fb;
-            if (i2 < 8) mat[8][size - 1 - i2] = fb;
-            else if (i2 < 9) mat[8][7] = fb;
-            else mat[8][14 - i2] = fb;
-        }
-        return { size: size, modules: mat };
-    }
-    return { encode: encode };
-})();
+// Lazy-load ISO/IEC 18004 pure-JS QR encoder ONLY when customer opens QR modal (0 server load, 0 initial bloat)
+var _rxQrScriptPromise = null;
+function loadRxQrGenerator() {
+    if (window.RXQrGen && typeof window.RXQrGen.encode === 'function') return Promise.resolve(window.RXQrGen);
+    if (_rxQrScriptPromise) return _rxQrScriptPromise;
+    _rxQrScriptPromise = new Promise(function(resolve, reject) {
+        var s = document.createElement('script');
+        s.src = '/assets/js/qrcode-gen.js?v=20261224l';
+        s.async = true;
+        s.onload = function() {
+            if (window.RXQrGen && typeof window.RXQrGen.encode === 'function') resolve(window.RXQrGen);
+            else reject(new Error('RXQrGen missing'));
+        };
+        s.onerror = function() {
+            _rxQrScriptPromise = null;
+            reject(new Error('Failed to load QR encoder'));
+        };
+        document.head.appendChild(s);
+    });
+    return _rxQrScriptPromise;
+}
 
 function renderBrandedQrCanvas(urlText) {
     var canvas = document.getElementById('aiQrCanvas');
     if (!canvas) return;
     var ctx = canvas.getContext('2d');
-    var W = 300, H = 344;
+    var W = 320, H = 368;
     canvas.width = W; canvas.height = H;
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, W, H);
-
-    var qr = _RX_QR.encode(urlText);
-    var qSize = 256, quiet = 12, area = qSize - quiet * 2;
-    var mod = area / qr.size;
-    var ox = (W - qSize) / 2, oy = 14;
-
-    ctx.fillStyle = '#0f172a';
-    for (var y = 0; y < qr.size; y++) {
-        for (var x = 0; x < qr.size; x++) {
-            if (qr.modules[y][x]) {
-                ctx.fillRect(
-                    Math.floor(ox + quiet + x * mod),
-                    Math.floor(oy + quiet + y * mod),
-                    Math.ceil(mod),
-                    Math.ceil(mod)
-                );
-            }
-        }
-    }
-
-    // Store URL printed cleanly below QR
-    var displayHost = window.location.host + '/shop';
-    ctx.fillStyle = '#0f172a';
-    ctx.font = '700 13px "DM Sans", system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(displayHost, W / 2, oy + qSize + 24);
     ctx.fillStyle = '#64748b';
-    ctx.font = '500 10.5px "DM Sans", system-ui, sans-serif';
-    var storeName = (window.siteSettings && window.siteSettings.store_name) || (typeof CONFIG !== 'undefined' && CONFIG.STORE_NAME) || 'Store';
-    ctx.fillText(String(storeName).slice(0, 32), W / 2, oy + qSize + 44);
+    ctx.font = '600 13px "DM Sans", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Generating QR...', W / 2, W / 2);
 
-    // Center white rounded logo badge (safe compact footprint so QR scans reliably)
-    var badgeSize = 46;
-    var bx = (W - badgeSize) / 2;
-    var by = oy + (qSize - badgeSize) / 2;
-    function drawMonogram() {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(bx - 4, by - 4, badgeSize + 8, badgeSize + 8);
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(bx, by, badgeSize, badgeSize);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '800 20px "DM Sans", system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(String(storeName || 'R').trim().charAt(0).toUpperCase(), W / 2, by + badgeSize / 2 + 1);
-        ctx.textBaseline = 'alphabetic';
-    }
-    var logoUrl = (window.siteSettings && window.siteSettings.logo_url) ? String(window.siteSettings.logo_url).trim() : '';
-    if (logoUrl) {
-        var img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.onload = function() {
+    // Give browser one frame to paint the loading message before CPU-encoding EC-H QR locally
+    setTimeout(function() {
+        try {
+            var qr = window.RXQrGen.encode(urlText, 'H');
+            var count = qr.size;
+            var quietMods = 4; // ISO standard 4-module white quiet zone
+            var totalMods = count + quietMods * 2;
+            var targetPx = 280;
+            var modPx = Math.max(2, Math.floor(targetPx / totalMods));
+            var drawSize = totalMods * modPx;
+            var ox = Math.floor((W - drawSize) / 2);
+            var oy = Math.floor((targetPx - drawSize) / 2) + 18;
+
             ctx.fillStyle = '#ffffff';
-            ctx.fillRect(bx - 4, by - 4, badgeSize + 8, badgeSize + 8);
-            ctx.drawImage(img, bx, by, badgeSize, badgeSize);
-        };
-        img.onerror = drawMonogram;
-        img.src = logoUrl;
-    } else {
-        drawMonogram();
-    }
+            ctx.fillRect(0, 0, W, H);
+
+            ctx.fillStyle = '#0f172a';
+            for (var r = 0; r < count; r++) {
+                for (var c = 0; c < count; c++) {
+                    if (qr.modules[r][c]) {
+                        ctx.fillRect(
+                            ox + (c + quietMods) * modPx,
+                            oy + (r + quietMods) * modPx,
+                            modPx,
+                            modPx
+                        );
+                    }
+                }
+            }
+
+            // Store URL & name printed cleanly below QR
+            var displayHost = window.location.host + '/shop';
+            var storeName = (window.siteSettings && window.siteSettings.store_name) || (typeof CONFIG !== 'undefined' && CONFIG.STORE_NAME) || 'Store';
+            ctx.fillStyle = '#0f172a';
+            ctx.font = '700 13.5px "DM Sans", system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(displayHost, W / 2, oy + drawSize + 22);
+            ctx.fillStyle = '#64748b';
+            ctx.font = '500 11px "DM Sans", system-ui, sans-serif';
+            ctx.fillText(String(storeName).slice(0, 34), W / 2, oy + drawSize + 40);
+
+            // Compact 18% centered white rounded badge (safe within EC Level H 30% recovery)
+            var innerPx = count * modPx;
+            var badgeSize = Math.max(30, Math.min(48, Math.floor(innerPx * 0.18)));
+            var bx = Math.floor(ox + quietMods * modPx + (innerPx - badgeSize) / 2);
+            var by = Math.floor(oy + quietMods * modPx + (innerPx - badgeSize) / 2);
+
+            function drawWhitePad(pad) {
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(bx - pad, by - pad, badgeSize + pad * 2, badgeSize + pad * 2);
+            }
+            function drawMonogram() {
+                drawWhitePad(4);
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(bx, by, badgeSize, badgeSize);
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '800 ' + Math.round(badgeSize * 0.48) + 'px "DM Sans", system-ui, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(String(storeName || 'R').trim().charAt(0).toUpperCase(), bx + badgeSize / 2, by + badgeSize / 2 + 1);
+                ctx.textBaseline = 'alphabetic';
+            }
+
+            var logoUrl = (window.siteSettings && window.siteSettings.logo_url) ? String(window.siteSettings.logo_url).trim() : '';
+            if (logoUrl) {
+                var img = new Image();
+                img.crossOrigin = 'anonymous';
+                img.onload = function() {
+                    drawWhitePad(4);
+                    ctx.drawImage(img, bx, by, badgeSize, badgeSize);
+                };
+                img.onerror = drawMonogram;
+                img.src = logoUrl;
+            } else {
+                drawMonogram();
+            }
+        } catch (err) {
+            ctx.fillStyle = '#dc2626';
+            ctx.font = '600 12px "DM Sans", system-ui, sans-serif';
+            ctx.fillText('QR generation failed', W / 2, W / 2);
+        }
+    }, 20);
 }
 
 function openAiQrModal() {
@@ -1520,7 +1402,27 @@ function openAiQrModal() {
     var txt = document.getElementById('aiQrUrlText');
     if (txt) txt.textContent = shareUrl;
     modal.style.display = 'flex';
-    renderBrandedQrCanvas(shareUrl);
+    var canvas = document.getElementById('aiQrCanvas');
+    if (canvas) {
+        var ctx = canvas.getContext('2d');
+        canvas.width = 320; canvas.height = 368;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, 320, 368);
+        ctx.fillStyle = '#64748b';
+        ctx.font = '600 13px "DM Sans", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Generating QR...', 160, 160);
+    }
+    loadRxQrGenerator()
+        .then(function() { renderBrandedQrCanvas(shareUrl); })
+        .catch(function() {
+            if (canvas) {
+                var ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 320, 368);
+                ctx.fillStyle = '#dc2626'; ctx.font = '600 12px system-ui'; ctx.textAlign = 'center';
+                ctx.fillText('Could not load QR generator', 160, 160);
+            }
+        });
 }
 
 function downloadAiQrPng() {
@@ -1880,7 +1782,7 @@ function resetFilters() {
 </nav>
 
 <script src="/assets/js/tracking.js"></script>
-<script src="/assets/js/whatsapp-float.js?v=20261224i"></script>
+<script src="/assets/js/whatsapp-float.js?v=20261224l"></script>
 <script src="/assets/js/quick-variant-modal.js"></script>
 <script src="/assets/js/search-ticker.js" defer></script>
 <script>

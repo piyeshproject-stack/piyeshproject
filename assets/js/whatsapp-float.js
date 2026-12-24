@@ -15,8 +15,8 @@
     var path = (window.location.pathname || '').toLowerCase();
     if (path.indexOf('/admin') !== -1) return;
 
-    var AI_CSS_URL = '/assets/css/ai-live-copilot.css?v=20261224k';
-    var AI_JS_URL = '/assets/js/ai-live-copilot.js?v=20261224k';
+    var AI_CSS_URL = '/assets/css/ai-live-copilot.css?v=20261224l';
+    var AI_JS_URL = '/assets/js/ai-live-copilot.js?v=20261224l';
     var NUDGE_DISMISS_KEY = '__rx_dock_nudge_dismissed';
     var AI_CLOSED_KEY = '__rx_ai_closed';
     var aiLoading = false;
