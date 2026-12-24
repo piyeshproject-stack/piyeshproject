@@ -13,7 +13,7 @@
 
 const WS_EPHEMERAL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained";
 const WS_KEY = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
-const DEFAULT_LIVE_MODEL = "gemini-4-live";
+const DEFAULT_LIVE_MODEL = "gemini-3.8-live";
 
 const JSON_HEADERS = {
     "Content-Type": "application/json",

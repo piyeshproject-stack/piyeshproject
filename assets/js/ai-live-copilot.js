@@ -23,7 +23,7 @@
     var NOISE_FLOOR_RMS = 0.0045;
     var NOISE_HANGOVER_MS = 900;
     var REST_TIMEOUT_MS = 12000;
-    var DEFAULT_LIVE_MODELS = ['gemini-4-live', 'gemini-3.8-live', 'gemini-2.5-flash-native-audio-preview-12-2025'];
+    var DEFAULT_LIVE_MODELS = ['gemini-3.8-live', 'gemini-2.5-flash-native-audio-preview-12-2025', 'gemini-4-live'];
     var FAST_TEXT_MODEL = 'gemini-3.5-flash-lite';
     var DEFAULT_WS_KEY = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
     var DEFAULT_WS_EPH = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained';
