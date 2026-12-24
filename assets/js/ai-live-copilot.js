@@ -2203,7 +2203,8 @@
                 // Stream continuous 16kHz PCM straight to gemini-3.8-live native server-side VAD
                 // (browser echoCancellation + noiseSuppression + autoGainControl handles mic cleanup).
                 var pcm16 = downsampleTo16k(input, state.inputCtx.sampleRate || 48000);
-                state.ws.send(JSON.stringify({ realtimeInput: { mediaChunks: [{ mimeType: 'audio/pcm;rate=16000', data: toBase64(pcm16.buffer) }] } }));
+                // gemini-3.8-live / 4-live ignore deprecated realtimeInput.mediaChunks; MUST use realtimeInput.audio
+                state.ws.send(JSON.stringify({ realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: toBase64(pcm16.buffer) } } }));
             };
             src.connect(state.inputAnalyser);
             state.inputAnalyser.connect(state.processor);
