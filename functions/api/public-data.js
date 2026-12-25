@@ -383,9 +383,14 @@ export async function onRequestGet(context) {
                 default_lang: defaultLang,
                 features: envFeatures,
                 feature_flags_raw: rawFeatureFlagsExpr,
-                // Ride along cached D1 whatsapp_number & support_dock so Floating Support Dock needs 0 extra API calls
+                // Ride along cached D1 whatsapp_number, support_dock & ai_max_discount (0 extra API calls)
                 whatsapp_number: rawWa,
-                support_dock: supportDock
+                support_dock: supportDock,
+                ai_max_discount: (() => {
+                    const v = Number(parsedAiCfg?.maxAiDiscount);
+                    if (Number.isFinite(v) && v >= 0) return Math.min(5000, Math.round(v));
+                    return 50;
+                })()
             }
         };
 

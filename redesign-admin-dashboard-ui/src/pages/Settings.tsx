@@ -423,13 +423,27 @@ export function Settings() {
                       </div>
 
                       {(hasFeature("aic") || hasFeature("aiv")) && (
-                        <div className="rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-2">
+                        <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3">
                           <Toggle
                             checked={dock.aiEnabled}
                             onChange={(v) => setDock({ aiEnabled: v })}
                             label="Live AI Copilot"
                             hint="Opens direct Gemini Live WebSocket assistant on demand using secret Cloudflare ENV (GEMINI_LIVE_API_KEY)."
                           />
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2">
+                            <div>
+                              <div className="text-xs font-semibold text-slate-800">AI Max Bargaining Discount (৳)</div>
+                              <div className="text-[11px] text-slate-500">Private product-only discount cap AI can negotiate (default ৳50, never applies to delivery).</div>
+                            </div>
+                            <Input
+                              type="number"
+                              min={0}
+                              max={5000}
+                              value={(draft as any).maxAiDiscount ?? 50}
+                              onChange={(e) => d({ maxAiDiscount: Math.max(0, Math.min(5000, Number(e.target.value) || 0)) } as any)}
+                              className="h-9 w-24 text-xs"
+                            />
+                          </div>
                         </div>
                       )}
                     </div>

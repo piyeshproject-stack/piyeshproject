@@ -23,6 +23,54 @@ export async function onRequestPost(context) {
         const itemsArr = Array.isArray(body.items) ? body.items : [];
         const district = String(body.district || "").trim();
 
+        // Private AI bargaining discount codes (RXAI<amount>) — validated server-side ONLY on product subtotal
+        // (never on delivery charge or addons) against settings.ai_config.maxAiDiscount (default ৳50).
+        const aiBargainMatch = /^RXAI(\d{1,4})$/i.exec(cleanCode);
+        if (aiBargainMatch) {
+            const reqAmt = parseInt(aiBargainMatch[1], 10);
+            let maxAiDiscount = 50;
+            try {
+                const sRow = await env.DB.prepare("SELECT ai_config FROM settings WHERE id = 1").first();
+                if (sRow && sRow.ai_config) {
+                    const cfg = typeof sRow.ai_config === "string" ? JSON.parse(sRow.ai_config) : sRow.ai_config;
+                    const parsed = Number(cfg?.maxAiDiscount);
+                    if (Number.isFinite(parsed) && parsed >= 0) maxAiDiscount = Math.min(5000, Math.round(parsed));
+                }
+            } catch (e) {}
+
+            if (maxAiDiscount <= 0) {
+                return new Response(JSON.stringify({ success: false, error: "⛔ AI discount is currently disabled" }), { status: 400, headers: CORS });
+            }
+            if (!Number.isFinite(reqAmt) || reqAmt < 1 || reqAmt > maxAiDiscount) {
+                return new Response(JSON.stringify({ success: false, error: `⛔ Maximum allowed discount is ৳${maxAiDiscount}` }), { status: 400, headers: CORS });
+            }
+
+            let productSubtotal = 0;
+            for (const it of itemsArr) {
+                if (!it || typeof it !== "object") continue;
+                productSubtotal += Number(it.price || 0) * Math.max(1, Number(it.quantity || 1));
+            }
+            if (productSubtotal <= reqAmt) {
+                return new Response(JSON.stringify({ success: false, error: "⛔ Discount cannot exceed product subtotal" }), { status: 400, headers: CORS });
+            }
+
+            return new Response(JSON.stringify({
+                success: true,
+                promo: {
+                    code: `RXAI${reqAmt}`,
+                    discount_type: "fixed",
+                    discount_value: reqAmt,
+                    is_active: true,
+                    is_ai_private: true,
+                    applicable_products: [],
+                    applicable_categories: [],
+                    applicable_districts: [],
+                    applicable_payments: []
+                },
+                eligible_subtotal: productSubtotal
+            }), { headers: CORS });
+        }
+
         let pr = await env.DB.prepare(
             "SELECT * FROM promos WHERE (UPPER(code) = ? OR UPPER(code) LIKE ?) AND COALESCE(is_repeated_config, 0) = 0 LIMIT 1"
         ).bind(cleanCode, `${cleanCode}|V1|%`).first();

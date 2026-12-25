@@ -3888,10 +3888,22 @@ function copyElementText(elId) {
                     }
                 } catch(err) {}
             }
+            // Auto-apply any pending private AI bargaining discount negotiated before entering /checkout
+            try {
+                var pendingAiPromo = sessionStorage.getItem('__rx_pending_ai_promo');
+                if (pendingAiPromo && typeof applyPromo === 'function') {
+                    sessionStorage.removeItem('__rx_pending_ai_promo');
+                    setTimeout(function() {
+                        var pInp = document.getElementById('promoInput');
+                        if (pInp) pInp.value = pendingAiPromo;
+                        try { applyPromo(pendingAiPromo); } catch(e) {}
+                    }, 900);
+                }
+            } catch(e) {}
         });
     </script>
     <script src="/assets/js/quick-variant-modal.js"></script>
-    <script src="/assets/js/whatsapp-float.js?v=20261225a" defer></script>
+    <script src="/assets/js/whatsapp-float.js?v=20261225b" defer></script>
 </body>
 </html>
 

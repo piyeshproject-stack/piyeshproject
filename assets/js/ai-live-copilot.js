@@ -115,18 +115,23 @@
     };
 
     var SYNONYMS = [
-        ['ঘড়ি', 'watch'], ['ঘড়ি', 'watch'], ['ওয়াচ', 'watch'], ['ওয়াচ', 'watch'], ['হাতঘড়ি', 'watch'],
-        ['পাঞ্জাবি', 'panjabi'], ['পাঞ্জাবী', 'panjabi'],
-        ['পাজামা', 'payjama'], ['পায়জামা', 'payjama'],
-        ['হুডি', 'hoodie'], ['টি-শার্ট', 't-shirt'], ['টিশার্ট', 't-shirt'], ['শার্ট', 'shirt'],
+        ['ঘড়ি', 'watch'], ['ঘড়ি', 'watch'], ['ঘরি', 'watch'], ['ওয়াচ', 'watch'], ['ওয়াচ', 'watch'], ['হাতঘড়ি', 'watch'],
+        ['পাঞ্জাবি', 'panjabi'], ['পাঞ্জাবী', 'panjabi'], ['পান্জাবি', 'panjabi'], ['পঞ্জাবি', 'panjabi'],
+        ['পাজামা', 'payjama'], ['পায়জামা', 'payjama'], ['পাইজামা', 'payjama'],
+        ['হুডি', 'hoodie'], ['টি-শার্ট', 't-shirt'], ['টিশার্ট', 't-shirt'], ['টি শার্ট', 't-shirt'], ['শার্ট', 'shirt'], ['সার্ট', 'shirt'],
+        ['প্যান্ট', 'pant'], ['জিন্স', 'jeans'],
         ['পাওয়ার ব্যাংক', 'power bank'], ['পাওয়ার ব্যাংক', 'power bank'], ['চার্জার', 'charger'],
-        ['ইয়ারফোন', 'earphone'], ['ইয়ারফোন', 'earphone'], ['হেডফোন', 'headphone'], ['এয়ারবাড', 'buds'],
+        ['ইয়ারফোন', 'earphone'], ['ইয়ারফোন', 'earphone'], ['হেডফোন', 'headphone'], ['এয়ারবাড', 'buds'], ['এয়ারবাড', 'buds'],
         ['কুলার', 'cooler'], ['ফ্যান', 'cooler'],
         ['লাইট', 'light'], ['নিয়ন', 'neon'], ['রোপ', 'rope'],
         ['গেম', 'game'], ['কনসোল', 'console'],
         ['মাইক্রোফোন', 'mic'], ['মাইক', 'mic'],
-        ['ব্যাগ', 'bag'], ['জুতা', 'shoe'], ['রোলেক্স', 'rolex'], ['হুবলট', 'hublot']
+        ['ব্যাগ', 'bag'], ['ওয়ালেট', 'wallet'], ['ওয়ালেট', 'wallet'], ['মানিব্যাগ', 'wallet'],
+        ['চশমা', 'glass'], ['সানগ্লাস', 'sunglass'], ['পারফিউম', 'perfume'], ['আতর', 'attar'],
+        ['জুতা', 'shoe'], ['জুতো', 'shoe'], ['স্যান্ডেল', 'sandal'],
+        ['রোলেক্স', 'rolex'], ['হুবলট', 'hublot']
     ];
+    var PROFILES_KEY = '__rx_customer_profiles_v1';
 
     var state = {
         open: false,
@@ -173,8 +178,70 @@
         lastTask: null,
         lastCatalogCount: 0,
         lastTelemetryUrl: '',
-        telemetryTimer: null
+        telemetryTimer: null,
+        orbMood: 'idle',
+        orbMoodTimer: null,
+        trackedOrderCache: {}
     };
+
+    function flashOrbMood(mood, durationMs) {
+        state.orbMood = mood || 'idle';
+        if (state.orbMoodTimer) clearTimeout(state.orbMoodTimer);
+        state.orbMoodTimer = setTimeout(function () {
+            state.orbMood = 'idle';
+            state.orbMoodTimer = null;
+        }, durationMs || 2200);
+        syncOrbStageVisibility();
+    }
+
+    function getAiMaxDiscount() {
+        try {
+            var raw = localStorage.getItem('rx_site_config');
+            if (raw) {
+                var sc = JSON.parse(raw);
+                var v = Number(sc && sc.ai_max_discount);
+                if (isFinite(v) && v >= 0) return Math.min(5000, Math.round(v));
+            }
+        } catch (e) {}
+        return 50;
+    }
+
+    function loadSavedProfiles() {
+        try {
+            var raw = localStorage.getItem(PROFILES_KEY);
+            var arr = raw ? JSON.parse(raw) : [];
+            return Array.isArray(arr) ? arr.slice(0, 5) : [];
+        } catch (e) { return []; }
+    }
+
+    function saveCustomerProfile(profile) {
+        if (!profile || (!profile.phone && !profile.address && !profile.name)) return;
+        try {
+            var clean = {
+                name: String(profile.name || '').trim(),
+                phone: String(profile.phone || '').trim(),
+                secondary_phone: String(profile.secondary_phone || '').trim(),
+                email: String(profile.email || '').trim(),
+                division: String(profile.division || '').trim(),
+                district: String(profile.district || '').trim(),
+                upazila: String(profile.upazila || '').trim(),
+                address: String(profile.address || '').trim()
+            };
+            var list = loadSavedProfiles();
+            var matchIdx = list.findIndex(function (x) {
+                return (clean.phone && x.phone === clean.phone) || (clean.name && clean.address && x.name === clean.name && x.address === clean.address);
+            });
+            if (matchIdx >= 0) {
+                list[matchIdx] = Object.assign({}, list[matchIdx], Object.keys(clean).reduce(function (acc, k) {
+                    if (clean[k]) acc[k] = clean[k];
+                    return acc;
+                }, {}));
+            } else {
+                list.unshift(clean);
+            }
+            localStorage.setItem(PROFILES_KEY, JSON.stringify(list.slice(0, 5)));
+        } catch (e) {}
+    }
 
     function t(key) {
         return (TXT[state.lang] && TXT[state.lang][key]) || TXT.en[key] || key;
@@ -466,11 +533,12 @@
     function syncOrbStageVisibility() {
         var stage = document.getElementById('rxAiOrbStage');
         var cap = document.getElementById('rxAiOrbCaption');
-        var showPanelOrb = state.open && (state.callActive || state.dictating || state.aiSpeakingNow);
+        var showPanelOrb = state.open && (state.callActive || state.dictating || state.aiSpeakingNow || state.restBusy || state.orbMood !== 'idle');
         var showBubbleOrb = state.active && !state.open;
         if (stage) stage.classList.toggle('hidden', !showPanelOrb);
         if (cap) {
             cap.textContent = state.aiSpeakingNow ? t('callSpeaking')
+                : state.restBusy ? t('stThinking')
                 : state.callActive ? t('callListening')
                 : state.dictating ? t('stRecording') : t('idle');
         }
@@ -481,8 +549,138 @@
         }
     }
 
-    // ─── Realistic Solid Circle + Clear Gap + Outer Reactive Wave Ring ─────
-    function drawVoiceRingOrb(canvas, logicalW, logicalH, coreR, bins, amp, mode, phase) {
+    // ─── Reference Video 2-State Orb Animation ─────────────────────────────
+    // State A (AI Speaking): Siri Glowing Sphere with iridescent rim + silky FFT sine ribbons
+    // State B (Idle / User Speaking / Thinking / Success / Alert): Expressive Neon AI Robo Face
+    function drawSiriSphere(ctx, cx, cy, R, bins, amp, phase) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, 0, Math.PI * 2);
+        ctx.fillStyle = '#040710';
+        ctx.fill();
+        ctx.clip();
+
+        // Soft multi-color iridescent ambient rim glow
+        var rims = [
+            { a: phase * 0.6, col: 'rgba(56, 189, 248, 0.55)' },
+            { a: phase * 0.6 + 2.1, col: 'rgba(99, 102, 241, 0.50)' },
+            { a: phase * 0.6 + 4.2, col: 'rgba(251, 146, 60, 0.42)' }
+        ];
+        rims.forEach(function (rm) {
+            var gx = cx + Math.cos(rm.a) * R * 0.72;
+            var gy = cy + Math.sin(rm.a) * R * 0.72;
+            var rg = ctx.createRadialGradient(gx, gy, R * 0.05, gx, gy, R * 0.95);
+            rg.addColorStop(0, rm.col);
+            rg.addColorStop(1, 'rgba(4, 7, 16, 0)');
+            ctx.fillStyle = rg;
+            ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+        });
+
+        // 4 additive-blended silky horizontal wave ribbons pinched to zero at left/right edges
+        ctx.globalCompositeOperation = 'lighter';
+        var ribbons = [
+            { col: 'rgba(56, 189, 248, 0.85)', freq: 2.1, spd: 2.6, scale: 0.95, lw: Math.max(2, R * 0.14), blur: 10 },
+            { col: 'rgba(251, 146, 60, 0.72)', freq: 1.8, spd: -2.1, scale: 0.80, lw: Math.max(1.8, R * 0.12), blur: 10 },
+            { col: 'rgba(139, 92, 246, 0.78)', freq: 2.6, spd: 3.1, scale: 0.70, lw: Math.max(1.6, R * 0.11), blur: 8 },
+            { col: 'rgba(255, 255, 255, 0.96)', freq: 2.0, spd: 2.4, scale: 0.45, lw: Math.max(1.4, R * 0.08), blur: 6 }
+        ];
+        var steps = 48;
+        ribbons.forEach(function (rb, rIdx) {
+            ctx.beginPath();
+            for (var s = 0; s <= steps; s++) {
+                var u = s / steps; // 0..1 left to right
+                var x = (cx - R) + u * R * 2;
+                // Smooth sin^2 pinch envelope so ribbons taper seamlessly to 0 at edges
+                var env = Math.sin(u * Math.PI);
+                env = env * env;
+                var fft = 0.25;
+                if (bins && bins.length && amp > 0.03) {
+                    fft = bins[Math.floor(u * Math.min(bins.length, 24))] / 255;
+                }
+                var yOff = Math.sin(u * Math.PI * rb.freq + phase * rb.spd + rIdx * 0.9) *
+                           (R * 0.42 * rb.scale * (0.28 + Math.max(amp, fft) * 0.95)) * env;
+                var y = cy + yOff;
+                if (s === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.strokeStyle = rb.col;
+            ctx.lineWidth = rb.lw;
+            ctx.lineCap = 'round';
+            ctx.shadowColor = rb.col;
+            ctx.shadowBlur = rb.blur;
+            ctx.stroke();
+        });
+        ctx.shadowBlur = 0;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.restore();
+
+        // Crisp subtle outer glass rim
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+    }
+
+    function drawRoboFace(ctx, cx, cy, R, bins, amp, mood, phase) {
+        var palette = {
+            idle:     ['#3b82f6', '#8b5cf6', '#38bdf8'],
+            user:     ['#06b6d4', '#3b82f6', '#a855f7'],
+            thinking: ['#a855f7', '#6366f1', '#22d3ee'],
+            success:  ['#10b981', '#34d399', '#059669'],
+            alert:    ['#ef4444', '#f59e0b', '#dc2626']
+        }[mood] || ['#3b82f6', '#8b5cf6', '#38bdf8'];
+
+        var ringR = R + Math.min(3.5, amp * 5.5);
+        var lw = Math.max(2.6, R * 0.14);
+
+        // Glowing neon outer ring (rotating gradient sweep like the reference Robo animation)
+        ctx.save();
+        var grad = ctx.createConicGradient ? ctx.createConicGradient(phase * (mood === 'thinking' ? 2.4 : 0.7), cx, cy) : null;
+        if (grad) {
+            grad.addColorStop(0, palette[0]);
+            grad.addColorStop(0.45, palette[1]);
+            grad.addColorStop(0.75, palette[2]);
+            grad.addColorStop(1, palette[0]);
+        }
+        ctx.beginPath();
+        ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+        ctx.fillStyle = '#070b14';
+        ctx.fill();
+        ctx.strokeStyle = grad || palette[0];
+        ctx.lineWidth = lw;
+        ctx.shadowColor = palette[0];
+        ctx.shadowBlur = mood === 'idle' ? 8 : 14;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        // Expressive blinking vertical pill eyes (| |)
+        var blinkCycle = phase % 9.5;
+        var isBlink = blinkCycle > 9.15;
+        var eyeSpread = R * 0.28;
+        var eyeW = Math.max(3, R * 0.16);
+        var baseEyeH = R * 0.44;
+        var eyeH = isBlink ? Math.max(2, eyeW * 0.5) : baseEyeH * (mood === 'user' ? (1 + amp * 0.28) : mood === 'success' ? 0.85 : 1);
+        var lookX = mood === 'thinking' ? Math.sin(phase * 1.9) * (R * 0.18) : (mood === 'user' ? Math.sin(phase * 0.9) * (R * 0.04) : 0);
+        var lookY = mood === 'success' ? -R * 0.06 : (mood === 'thinking' ? -R * 0.04 : 0);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = palette[2];
+        ctx.shadowBlur = 8;
+        [-eyeSpread, eyeSpread].forEach(function (dx) {
+            var ex = cx + dx + lookX - eyeW / 2;
+            var ey = cy + lookY - eyeH / 2;
+            var rad = Math.min(eyeW, eyeH) / 2;
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(ex, ey, eyeW, eyeH, rad);
+            else ctx.rect(ex, ey, eyeW, eyeH);
+            ctx.fill();
+        });
+        ctx.shadowBlur = 0;
+        ctx.restore();
+    }
+
+    function drawReferenceOrb(canvas, logicalW, logicalH, R, bins, amp, mode, mood, phase) {
         if (!canvas) return;
         var ctx = canvas.getContext('2d');
         var dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -495,54 +693,18 @@
 
         var cx = logicalW / 2;
         var cy = logicalH / 2;
-        var solidHex = mode === 'ai' ? '#2563eb' : (mode === 'user' ? '#10b981' : '#0f172a');
-        var rgb = mode === 'ai' ? '37, 99, 235' : (mode === 'user' ? '16, 185, 129' : '15, 23, 42');
-        var gap = Math.max(5, coreR * 0.42); // Crisp open empty gap separating solid circle from wave ring
-        var ringBaseR = coreR + gap;
-        var maxDisp = Math.max(2.5, coreR * 0.48);
-        var segs = 72;
-
-        // Outer continuous harmonic wave ring (primary + subtle echo), ZERO floating dust
-        for (var ringIdx = 1; ringIdx >= 0; ringIdx--) {
-            ctx.beginPath();
-            for (var i = 0; i <= segs; i++) {
-                var idx = i % segs;
-                var ang = (idx / segs) * Math.PI * 2;
-                var freqVal = 0;
-                if (bins && bins.length && amp > 0.03) {
-                    var bIdx = Math.floor((idx / segs) * Math.min(bins.length, 48)) % 24;
-                    freqVal = bins[bIdx] / 255;
-                } else if (mode === 'ai' || (mode === 'user' && state.dictating)) {
-                    freqVal = 0.28 + 0.24 * Math.sin(ang * 5 + phase * (ringIdx ? -2.2 : 2.8));
-                }
-                var idleDrift = Math.sin(ang * 3 + phase * (ringIdx ? -1.4 : 1.7)) * (ringIdx ? 0.7 : 1.1);
-                var voiceWave = (freqVal * maxDisp * (0.45 + amp * 0.9)) * (ringIdx ? 1.25 : 0.95);
-                var r = ringBaseR + (ringIdx ? 3.5 : 0) + idleDrift + voiceWave;
-                // Hard floor keeps a clean gap so the wave NEVER touches the solid center circle
-                if (r < coreR + gap * 0.65) r = coreR + gap * 0.65;
-                var px = cx + Math.cos(ang) * r;
-                var py = cy + Math.sin(ang) * r;
-                if (i === 0) ctx.moveTo(px, py);
-                else ctx.lineTo(px, py);
-            }
-            ctx.closePath();
-            ctx.strokeStyle = 'rgba(' + rgb + ',' + (ringIdx ? (0.18 + amp * 0.22) : (0.55 + amp * 0.42)).toFixed(3) + ')';
-            ctx.lineWidth = ringIdx ? 1.1 : (coreR >= 18 ? 2.1 : 1.6);
-            ctx.stroke();
+        if (mode === 'ai') {
+            drawSiriSphere(ctx, cx, cy, R + 4, bins, amp, phase);
+        } else {
+            drawRoboFace(ctx, cx, cy, R, bins, amp, mood, phase);
         }
-
-        // Perfectly round, crisp inner solid circle (never deforms)
-        ctx.beginPath();
-        ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
-        ctx.fillStyle = solidHex;
-        ctx.fill();
     }
 
     function startOrbLoop() {
         var phase = 0;
 
         function tick() {
-            var showPanelOrb = state.open && (state.callActive || state.dictating || state.aiSpeakingNow);
+            var showPanelOrb = state.open && (state.callActive || state.dictating || state.aiSpeakingNow || state.restBusy || state.orbMood !== 'idle');
             var showBubbleOrb = state.active && !state.open;
             if (!showPanelOrb && !showBubbleOrb) { state.orbRafId = null; return; }
             phase += 0.055;
@@ -551,12 +713,15 @@
             var aiBins = state.aiSpeakingNow ? getFreqBins(state.outputAnalyser) : null;
             var micAmp = avgEnergy(micBins);
             var aiAmp = avgEnergy(aiBins);
-            var mode = state.aiSpeakingNow ? 'ai' : (micAmp > 0.04 || state.dictating ? 'user' : 'idle');
+            var mode = state.aiSpeakingNow ? 'ai' : 'robo';
+            var mood = state.orbMood !== 'idle'
+                ? state.orbMood
+                : (state.restBusy ? 'thinking' : ((micAmp > 0.04 || state.dictating) ? 'user' : 'idle'));
             var activeBins = mode === 'ai' ? aiBins : micBins;
-            var amp = mode === 'ai' ? Math.max(0.14, aiAmp) : (mode === 'user' ? Math.max(micAmp, state.dictating ? 0.28 : 0) : 0.01);
+            var amp = mode === 'ai' ? Math.max(0.22, aiAmp) : (mood === 'user' ? Math.max(micAmp, state.dictating ? 0.3 : 0.05) : 0.04);
 
-            if (showPanelOrb) drawVoiceRingOrb(document.getElementById('rxAiOrbCanvas'), 240, 112, 22, activeBins, amp, mode, phase);
-            if (showBubbleOrb) drawVoiceRingOrb(document.getElementById('rxAiBubbleOrbCanvas'), 58, 58, 12, activeBins, amp, mode, phase);
+            if (showPanelOrb) drawReferenceOrb(document.getElementById('rxAiOrbCanvas'), 240, 118, 38, activeBins, amp, mode, mood, phase);
+            if (showBubbleOrb) drawReferenceOrb(document.getElementById('rxAiBubbleOrbCanvas'), 58, 58, 20, activeBins, amp, mode, mood, phase);
 
             state.orbRafId = requestAnimationFrame(tick);
         }
@@ -908,6 +1073,28 @@
                 if (navigator.clipboard && navigator.clipboard.writeText) {
                     navigator.clipboard.writeText(txt).then(copied).catch(function () { copied(); });
                 } else { copied(); }
+                return;
+            }
+            var miniAdd = e.target && e.target.closest ? e.target.closest('[data-mini-add]') : null;
+            if (miniAdd) {
+                var pidAdd = miniAdd.getAttribute('data-mini-add');
+                executeTool('buy_now_or_add_to_cart', { mode: 'add_to_cart', product_id: pidAdd, quantity: 1 }).then(function (r) {
+                    if (r && r.ok) {
+                        flashOrbMood('success', 2000);
+                        miniAdd.textContent = state.lang === 'bn' ? 'যোগ হয়েছে!' : 'Added!';
+                        setTimeout(function () { miniAdd.textContent = state.lang === 'bn' ? '+ কার্ট' : '+ Cart'; }, 1500);
+                    }
+                });
+                return;
+            }
+            var miniOpen = e.target && e.target.closest ? e.target.closest('[data-mini-open]') : null;
+            if (miniOpen) {
+                var pidOpen = miniOpen.getAttribute('data-mini-open');
+                executeTool('open_product', { product_id: pidOpen }).then(function (r) {
+                    if (r && r.blocked_on_checkout) {
+                        pushMessage('assistant', r.message);
+                    }
+                });
             }
         });
 
@@ -1166,8 +1353,13 @@
             '    - Pass each step args as JSON string in args_json (e.g. {"name":"Rahim","phone":"017..."}).\n' +
             '    - Never include payment selection/TrxID/place order in run_task_plan!\n' +
             '11. CHECKOUT EXIT GUARDRAIL & ZERO CART DELETION: If the customer is on /checkout and asks about another product, NEVER navigate away silently — use fetch_device_data(target="products") to answer right there, OR ask permission before leaving Checkout (only pass confirm_leave_checkout=true after they say yes!). NEVER delete items from the cart; if customer has e.g. 5 cart items and wants to buy only 2, call select_cart_items_for_checkout to keep all 5 saved and check out only the chosen 2!\n' +
-            '12. ON-DEMAND DATA FETCH: Use fetch_device_data(target="coupons" | "cart" | "products" | "page_url") anytime you need live coupons, cart items, product details, or any store page content without reloading.\n\n' +
+            '12. ON-DEMAND DATA FETCH: Use fetch_device_data(target="coupons" | "cart" | "products" | "page_url") anytime you need live coupons, cart items, product details, or any store page content without reloading.\n' +
+            '13. ORDER TRACKING: Use track_my_order(order_id, phone) when customer wants order status. If from_cache=true, clearly say this is the latest cached update (data refreshes quickly) and direct them to click the live tracking button below for real-time courier status.\n' +
+            '14. SAVED CUSTOMER PROFILES: If SAVED_PROFILES has entries, ask whether to reuse the saved name/phone/address (or ask which profile #1/#2/#3 to use when multiple exist) before filling checkout!\n' +
+            '15. PRIVATE AI BARGAINING DISCOUNT: Maximum allowed private discount is ৳' + getAiMaxDiscount() + ' on PRODUCT SUBTOTAL ONLY (never delivery charge). Negotiate politely using small round figures first (e.g. ৳10, ৳20, ৳30) up to max ৳' + getAiMaxDiscount() + '. When agreed, call apply_ai_bargain_discount(amount). NEVER reveal internal code names!\n' +
+            '16. VISUAL MINI CARDS & BUDGET/SIZE: When on /checkout or when a quick visual preview helps, call show_mini_cards so customer sees photo/price/+Cart/Full View inside chat without leaving Checkout! Help pick sizes/budgets thoughtfully.\n\n' +
             'STATE: ' + JSON.stringify(pm) + '\n' +
+            (loadSavedProfiles().length ? ('SAVED_PROFILES: ' + JSON.stringify(loadSavedProfiles()) + '\n') : '') +
             (mem.pageTrail && mem.pageTrail.length ? ('RECENT_PAGES: ' + mem.pageTrail.map(function (p) { return p.label + '(' + p.path + ')'; }).join(' -> ') + '\n') : '') +
             (mem.lastTask ? ('LAST_TASK: ' + JSON.stringify(mem.lastTask) + '\n') : '') +
             (mem.summary ? ('MEMORY:\n' + mem.summary + '\n') : '') +
@@ -1190,6 +1382,9 @@
         { name: 'get_bd_locations', description: 'Match Bangladesh division/district/upazila from local JSON.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } }, required: ['query'] } },
         { name: 'fill_checkout_form', description: 'Fill checkout personal & delivery fields (NEVER payment step). Awaits BD locations JSON and verifies selected DOM values.', parameters: { type: 'OBJECT', properties: { name: { type: 'STRING' }, phone: { type: 'STRING' }, secondary_phone: { type: 'STRING' }, email: { type: 'STRING' }, division: { type: 'STRING' }, district: { type: 'STRING' }, upazila: { type: 'STRING' }, address: { type: 'STRING' } } } },
         { name: 'apply_promo_code', description: 'Apply and verify a promo/coupon code on checkout page and return verified discount ACK.', parameters: { type: 'OBJECT', properties: { code: { type: 'STRING' } }, required: ['code'] } },
+        { name: 'apply_ai_bargain_discount', description: 'Apply private negotiated product-only AI discount (never delivery charge, max configured by admin, default 50 BDT).', parameters: { type: 'OBJECT', properties: { amount: { type: 'NUMBER' } }, required: ['amount'] } },
+        { name: 'track_my_order', description: 'Track customer order by Order ID and Phone number. Returns cached/live status and renders a live tracking card button.', parameters: { type: 'OBJECT', properties: { order_id: { type: 'STRING' }, phone: { type: 'STRING' } }, required: ['order_id', 'phone'] } },
+        { name: 'show_mini_cards', description: 'Render compact inline mini product cards (photo, price, +Cart, Full View) inside chat without leaving checkout or current page.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } }, query: { type: 'STRING' }, limit: { type: 'NUMBER' } } } },
         { name: 'advance_checkout_step', description: 'Advance checkout from personal/delivery to next step (2-step/3-step safe). HARD-BLOCKED on payment step.', parameters: { type: 'OBJECT', properties: { target_step: { type: 'NUMBER' } } } },
         { name: 'run_task_plan', description: 'Execute a multi-step ordered workflow silently in the background with a clean Task Box progress bar + tick and verified Website->AI ACK per step (payment step hard-blocked).', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, steps: { type: 'ARRAY', items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, label: { type: 'STRING' }, action: { type: 'STRING', description: 'fill_personal_info | fill_delivery_address | advance_step | apply_coupon | add_to_cart | open_product | navigate | show_products' }, args_json: { type: 'STRING', description: 'JSON object string of arguments for this step' } }, required: ['label', 'action'] } } }, required: ['title', 'steps'] } },
         { name: 'navigate_page', description: 'Navigate to /shop, /cart, /checkout, /track, or / inside persistent stage. On /checkout, MUST pass confirm_leave_checkout=true only after asking user.', parameters: { type: 'OBJECT', properties: { path: { type: 'STRING' }, confirm_leave_checkout: { type: 'BOOLEAN' } }, required: ['path'] } }
@@ -1674,6 +1869,18 @@
             }
 
             trackAiAction('fill_checkout', { filled: filled });
+            // Persist customer profile locally for effortless future autofill
+            saveCustomerProfile({
+                name: (d.getElementById('custName') || {}).value || args.name,
+                phone: (d.getElementById('custPhone') || {}).value || args.phone,
+                secondary_phone: (d.getElementById('custPhone2') || {}).value || args.secondary_phone,
+                email: (d.getElementById('custEmail') || {}).value || args.email,
+                division: divSel ? divSel.value : '',
+                district: distSel ? distSel.value : '',
+                upazila: upaSel ? upaSel.value : '',
+                address: (d.getElementById('custAddress') || {}).value || args.address
+            });
+            flashOrbMood('success', 1800);
             return {
                 filled: filled,
                 actually_selected: {
@@ -1684,6 +1891,138 @@
                 delivery: (d.getElementById('smDelivery') || {}).textContent || '',
                 total: (d.getElementById('smTotal') || {}).textContent || ''
             };
+        }
+
+        if (name === 'apply_ai_bargain_discount') {
+            var maxDisc = getAiMaxDiscount();
+            var reqAmt = Math.round(Number(args.amount) || 0);
+            if (maxDisc <= 0) {
+                flashOrbMood('alert', 2000);
+                return { ok: false, reason: 'ai_discount_disabled', max_allowed: 0 };
+            }
+            if (reqAmt < 1 || reqAmt > maxDisc) {
+                flashOrbMood('alert', 2000);
+                return { ok: false, reason: 'exceeds_max_discount', max_allowed: maxDisc };
+            }
+            var privCode = 'RXAI' + reqAmt;
+            if (inspectActivePageMetadata().page === 'checkout') {
+                var promoAck = await executeTool('apply_promo_code', { code: privCode });
+                flashOrbMood(promoAck && promoAck.ok ? 'success' : 'alert', 2200);
+                return { ok: Boolean(promoAck && promoAck.ok), discount_applied: promoAck && promoAck.ok ? reqAmt : 0, max_allowed: maxDisc, message: promoAck && promoAck.message };
+            }
+            try { sessionStorage.setItem('__rx_pending_ai_promo', privCode); } catch (e) {}
+            flashOrbMood('success', 2000);
+            return { ok: true, pending_checkout: true, discount_amount: reqAmt, max_allowed: maxDisc, message: 'Discount saved — will apply automatically at checkout.' };
+        }
+
+        if (name === 'track_my_order') {
+            var oid = String(args.order_id || '').trim().toUpperCase();
+            var ph = String(args.phone || '').replace(/[^\d]/g, '');
+            if (!oid || ph.length < 10) {
+                flashOrbMood('alert', 2000);
+                return { ok: false, reason: 'Valid order_id and phone required' };
+            }
+            var cKey = oid + ':' + ph;
+            var cachedEntry = state.trackedOrderCache[cKey] || null;
+            var fromCache = Boolean(cachedEntry);
+            var orderRow = cachedEntry ? cachedEntry.order : null;
+
+            if (!orderRow) {
+                setStatus(state.lang === 'bn' ? 'অর্ডার খোঁজা হচ্ছে...' : 'Tracking order...', 'busy');
+                var apiBase = ((typeof CONFIG !== 'undefined' && (CONFIG.PROXY_API_URL || CONFIG.HF_API_BASE)) || '').replace(/\/+$/, '');
+                try {
+                    var trRes = await fetch(apiBase ? (apiBase + '/d1-query') : '/api/d1-query', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            sql: 'SELECT o.id, o.status, o.total_amount, o.payment_status, o.courier_name, o.tracking_code, o.created_at FROM orders o WHERE (o.id = ? OR o.order_group_id = ?) AND o.customer_phone = ? LIMIT 1',
+                            params: [oid, oid, ph]
+                        })
+                    }).then(function (r) { return r.json(); });
+                    if (trRes && trRes.success && trRes.result && trRes.result[0] && trRes.result[0].results && trRes.result[0].results[0]) {
+                        orderRow = trRes.result[0].results[0];
+                    }
+                } catch (e) {}
+                if (!orderRow) {
+                    try {
+                        var locOrders = JSON.parse(localStorage.getItem('my_orders') || '[]');
+                        orderRow = locOrders.find(function (o) { return String(o.id || '').toUpperCase() === oid && String(o.customer_phone || '').replace(/[^\d]/g, '') === ph; }) || null;
+                    } catch (e) {}
+                }
+                if (orderRow) state.trackedOrderCache[cKey] = { ts: Date.now(), order: orderRow };
+            }
+
+            if (!orderRow) {
+                flashOrbMood('alert', 2000);
+                return { ok: false, reason: 'Order not found for that ID and phone.' };
+            }
+
+            var trackUrl = '/track?order_id=' + encodeURIComponent(oid) + '&phone=' + encodeURIComponent(ph);
+            var cardHtml = '<div class="rx-ai-track-card">' +
+                '<div class="rx-ai-track-head"><span>' + esc(orderRow.id || oid) + '</span><span class="rx-ai-track-badge">' + esc(orderRow.status || 'pending') + '</span></div>' +
+                '<div class="rx-ai-track-meta">' +
+                    (orderRow.total_amount ? ('মোট: ৳' + esc(orderRow.total_amount) + ' • ') : '') +
+                    'পেমেন্ট: ' + esc(orderRow.payment_status || 'pending') +
+                    (orderRow.courier_name ? ('<br>কুরিয়ার: ' + esc(orderRow.courier_name) + (orderRow.tracking_code ? (' (' + esc(orderRow.tracking_code) + ')') : '')) : '') +
+                    (fromCache ? ('<br><em>' + (state.lang === 'bn' ? 'সর্বশেষ সংরক্ষিত আপডেট — একদম লাইভ জানতে নিচে ক্লিক করুন।' : 'Latest cached update — click below for live courier status.') + '</em>') : '') +
+                '</div>' +
+                '<a class="rx-ai-track-link" href="' + esc(trackUrl) + '">' + (state.lang === 'bn' ? 'লাইভ ট্র্যাক পেজে দেখুন' : 'View Live Tracking') + '</a>' +
+            '</div>';
+            state.messages.push({ role: 'assistant', text: '', html: cardHtml });
+            saveSession();
+            renderMessages();
+            flashOrbMood('success', 2000);
+            return {
+                ok: true,
+                from_cache: fromCache,
+                order: orderRow,
+                track_url: trackUrl,
+                guidance: fromCache
+                    ? 'Tell user this is the latest update received so far (data updates very quickly) and for the absolute latest live courier status click the View Live Tracking button below.'
+                    : 'Share the order status clearly and mention the View Live Tracking button below.'
+            };
+        }
+
+        if (name === 'show_mini_cards') {
+            var poolM = await loadFullCatalog();
+            var mIds = Array.isArray(args.product_ids) ? args.product_ids.map(String) : [];
+            var mLim = Math.max(1, Math.min(6, Number(args.limit) || 4));
+            var pickedM = mIds.length
+                ? mIds.map(function (id) { return poolM.find(function (p) { return String(p.id) === id; }); }).filter(Boolean)
+                : sortProductsList(args.query ? filterProductsByQuery(poolM, args.query) : poolM, 'popular');
+            pickedM = pickedM.slice(0, mLim);
+            if (!pickedM.length) return { ok: false, reason: 'No products matched.' };
+            var miniHtml = '<div class="rx-ai-mini-grid">' + pickedM.map(function (p) {
+                var rawI = '';
+                try {
+                    var g = typeof p.gallery_images === 'string' ? JSON.parse(p.gallery_images) : p.gallery_images;
+                    if (Array.isArray(g) && g.length) rawI = g[0];
+                } catch (e) {}
+                if (!rawI) {
+                    try {
+                        var vs = typeof p.variants === 'string' ? JSON.parse(p.variants) : p.variants;
+                        if (Array.isArray(vs) && vs[0]) rawI = vs[0].imageUrl || vs[0].image || '';
+                    } catch (e) {}
+                }
+                var priceNow = getProductFinalPrice(p);
+                var oldHtml = Number(p.flash_sale_price || 0) > 0 ? '<span class="rx-ai-mini-old">৳' + esc(p.base_price) + '</span>' : '';
+                return '<div class="rx-ai-mini-card">' +
+                    (rawI ? '<img class="rx-ai-mini-img" src="' + esc(rawI) + '" alt="' + esc(p.name) + '" loading="lazy">' : '<div class="rx-ai-mini-img"></div>') +
+                    '<div class="rx-ai-mini-info">' +
+                        '<div class="rx-ai-mini-name">' + esc(p.name) + '</div>' +
+                        '<div class="rx-ai-mini-price">৳' + esc(priceNow) + oldHtml + '</div>' +
+                        '<div class="rx-ai-mini-actions">' +
+                            '<button type="button" class="rx-ai-mini-btn primary" data-mini-add="' + esc(p.id) + '">' + (state.lang === 'bn' ? '+ কার্ট' : '+ Cart') + '</button>' +
+                            '<button type="button" class="rx-ai-mini-btn" data-mini-open="' + esc(p.id) + '">' + (state.lang === 'bn' ? 'পূর্ণরূপ' : 'Full View') + '</button>' +
+                        '</div>' +
+                    '</div>' +
+                '</div>';
+            }).join('') + '</div>';
+            state.messages.push({ role: 'assistant', text: '', html: miniHtml });
+            saveSession();
+            renderMessages();
+            flashOrbMood('success', 1600);
+            return { ok: true, shown: pickedM.length, ids: pickedM.map(function (p) { return String(p.id); }) };
         }
 
         if (name === 'apply_promo_code') {
