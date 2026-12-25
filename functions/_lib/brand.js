@@ -713,5 +713,29 @@ export function redirectDuplicateHostPath(request, rawSlug, pathParts = [], env 
     return Response.redirect(u.toString(), 301);
 }
 
+/**
+ * Sets consistent Cloudflare Edge Cache headers on public SSR HTML responses
+ * so Googlebot & repeat visitors hit the edge with zero D1/Worker overhead.
+ * Browser cache stays max-age=0 so Cloudflare zone purges take effect immediately.
+ * Pass ?nocache=1 to bypass edge caching during live debugging.
+ */
+export function applyEdgeCacheHeaders(headers, request, sMaxAge = 3600) {
+    if (!headers) return;
+    let bypass = false;
+    try {
+        bypass = new URL(request.url).searchParams.get('nocache') === '1';
+    } catch (e) {}
+    if (bypass) {
+        headers.set('Cache-Control', 'private, no-store, max-age=0');
+        headers.delete('CDN-Cache-Control');
+        headers.set('X-SSR-SEO', '1-bypass');
+        return;
+    }
+    const ttl = Math.max(60, parseInt(sMaxAge, 10) || 3600);
+    headers.set('Cache-Control', `public, max-age=0, s-maxage=${ttl}, stale-while-revalidate=300`);
+    headers.set('CDN-Cache-Control', `public, max-age=${ttl}, stale-while-revalidate=300`);
+    headers.set('X-SSR-SEO', '1');
+}
+
 
 

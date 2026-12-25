@@ -1,3 +1,5 @@
+import { applyEdgeCacheHeaders } from './_lib/brand.js';
+
 export async function onRequestGet(context) {
     const { request, env } = context;
     let response;
@@ -34,6 +36,7 @@ export async function onRequestGet(context) {
             .transform(response);
         const headers = new Headers(transformed.headers);
         headers.set('Content-Type', 'text/html; charset=utf-8');
+        applyEdgeCacheHeaders(headers, request, 3600);
         return new Response(transformed.body, { status: transformed.status, headers });
     } catch (e) {
         return response || new Response('Internal Server Error', { status: 500 });

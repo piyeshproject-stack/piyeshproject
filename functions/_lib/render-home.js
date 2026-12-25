@@ -5,7 +5,8 @@ import {
     buildBrandHeadInjection,
     rewriteAnchorHref,
     escapeAttr,
-    filterCatalogForBrandContext
+    filterCatalogForBrandContext,
+    applyEdgeCacheHeaders
 } from './brand.js';
 
 export async function renderHomePage(context, brand = null) {
@@ -271,6 +272,7 @@ export async function renderHomePage(context, brand = null) {
         const transformed = rewriter.transform(response);
         const headers = new Headers(transformed.headers);
         headers.set('Content-Type', 'text/html; charset=utf-8');
+        applyEdgeCacheHeaders(headers, request, 3600);
         return new Response(transformed.body, {
             status: transformed.status,
             statusText: transformed.statusText,

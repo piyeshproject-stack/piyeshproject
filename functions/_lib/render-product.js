@@ -7,7 +7,8 @@ import {
     buildBrandHeadInjection,
     rewriteAnchorHref,
     escapeAttr,
-    resolveProductCanonicalBrand
+    resolveProductCanonicalBrand,
+    applyEdgeCacheHeaders
 } from './brand.js';
 
 export async function renderProductPage(context, brand = null) {
@@ -45,6 +46,8 @@ export async function renderProductPage(context, brand = null) {
                 .transform(response);
             const nfHeaders = new Headers(notFoundTransformed.headers);
             nfHeaders.set('Content-Type', 'text/html; charset=utf-8');
+            // Cache 404 responses for 5 min at edge to shield D1 from bot/scanner floods
+            applyEdgeCacheHeaders(nfHeaders, request, 300);
             return new Response(notFoundTransformed.body, {
                 status: 404,
                 headers: nfHeaders
@@ -326,6 +329,7 @@ export async function renderProductPage(context, brand = null) {
     <script type="application/ld+json">${JSON.stringify(prodSchema)}</script>\n`, { html: true });
                 }
             })
+            .on('#pageLoader', { element(e) { e.setAttribute('style', 'display:none;'); } })
             .on('#navBrand', { element(e) { e.setInnerContent(storeName); } })
             .on('#footerBrand', { element(e) { e.setInnerContent(storeName); } })
             .on('#productPage', { element(e) { e.setAttribute('style', 'display:grid;'); } })
@@ -370,6 +374,7 @@ export async function renderProductPage(context, brand = null) {
         const transformed = rewriter.transform(response);
         const headers = new Headers(transformed.headers);
         headers.set('Content-Type', 'text/html; charset=utf-8');
+        applyEdgeCacheHeaders(headers, request, 3600);
         return new Response(transformed.body, {
             status: transformed.status,
             statusText: transformed.statusText,

@@ -32,7 +32,11 @@
         phone: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
         mic: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>',
         stop: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
-        send: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>'
+        send: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
+        speaker: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
+        stopSm: '<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>',
+        check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+        alert: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><line x1="12" y1="7" x2="12" y2="13"/><circle cx="12" cy="17" r="1" fill="currentColor"/></svg>'
     };
 
     var TXT = {
@@ -157,9 +161,19 @@
         lastMetaSent: '',
         stageFrame: null,
         orbRafId: null,
-        mistParticles: [],
         aiSpeakingNow: false,
-        restBusy: false
+        restBusy: false,
+        resumptionModel: null,
+        activeLiveModel: null,
+        ttsCache: {},
+        ttsPlayingIdx: -1,
+        ttsSource: null,
+        taskErrorLogs: {},
+        pageTrail: [],
+        lastTask: null,
+        lastCatalogCount: 0,
+        lastTelemetryUrl: '',
+        telemetryTimer: null
     };
 
     function t(key) {
@@ -297,18 +311,20 @@
     function loadMemory() {
         try {
             var raw = localStorage.getItem(MEMORY_KEY);
-            if (!raw) return { summary: '', sessions: [], resumptionHandle: null, resumptionModel: null };
+            if (!raw) return { summary: '', sessions: [], pageTrail: [], lastTask: null, resumptionHandle: null, resumptionModel: null };
             var m = JSON.parse(raw);
             return (m && typeof m === 'object')
                 ? {
                     summary: String(m.summary || ''),
                     sessions: Array.isArray(m.sessions) ? m.sessions : [],
+                    pageTrail: Array.isArray(m.pageTrail) ? m.pageTrail : [],
+                    lastTask: (m.lastTask && typeof m.lastTask === 'object') ? m.lastTask : null,
                     resumptionHandle: m.resumptionHandle || null,
                     resumptionModel: m.resumptionModel || null
                 }
-                : { summary: '', sessions: [], resumptionHandle: null, resumptionModel: null };
+                : { summary: '', sessions: [], pageTrail: [], lastTask: null, resumptionHandle: null, resumptionModel: null };
         } catch (e) {
-            return { summary: '', sessions: [], resumptionHandle: null, resumptionModel: null };
+            return { summary: '', sessions: [], pageTrail: [], lastTask: null, resumptionHandle: null, resumptionModel: null };
         }
     }
 
@@ -324,26 +340,85 @@
         } catch (e) {}
     }
 
+    function recordPageTrail(meta) {
+        try {
+            var p = String((meta && meta.path) || '/');
+            var label = (meta && meta.product && meta.product.name) ? meta.product.name : (meta && meta.page ? meta.page : 'home');
+            var last = state.pageTrail[state.pageTrail.length - 1];
+            if (!last || last.path !== p) {
+                state.pageTrail.push({ path: p, label: String(label).slice(0, 48) });
+                if (state.pageTrail.length > 6) state.pageTrail = state.pageTrail.slice(-6);
+                updateMemoryFromMessages();
+            }
+        } catch (e) {}
+    }
+
+    function startDeviceTelemetryWatcher() {
+        if (state.telemetryTimer) return;
+        state.telemetryTimer = setInterval(function () {
+            try {
+                var w = getActiveWin();
+                var curUrl = String((w.location && (w.location.pathname + w.location.search)) || '/');
+                var catCount = (Array.isArray(w.allProducts) ? w.allProducts.length : 0);
+                var urlChanged = curUrl !== state.lastTelemetryUrl;
+                var catChanged = catCount > 0 && catCount !== state.lastCatalogCount;
+                if (!urlChanged && !catChanged) return;
+                state.lastTelemetryUrl = curUrl;
+                if (catCount > 0) state.lastCatalogCount = catCount;
+                var meta = inspectActivePageMetadata();
+                if (urlChanged) recordPageTrail(meta);
+                // Push silent telemetry to active Live WebSocket without triggering unsolicited AI replies
+                if (state.ws && state.wsReady) {
+                    var syncPayload = {
+                        page: meta.page,
+                        path: meta.path,
+                        catalog_count: catCount || state.catalogCache.length,
+                        page_trail: state.pageTrail.slice(-4),
+                        last_task: state.lastTask || null
+                    };
+                    if (catChanged && Array.isArray(w.allProducts)) {
+                        syncPayload.new_items_sample = w.allProducts.slice(-8).map(function (p) { return String(p.id) + ':' + String(p.name || '').slice(0, 28); });
+                    }
+                    state.ws.send(JSON.stringify({
+                        clientContent: { turns: [{ role: 'user', parts: [{ text: '[SILENT DEVICE SYNC - DO NOT REPLY] ' + JSON.stringify(syncPayload) }] }], turnComplete: false }
+                    }));
+                }
+            } catch (e) {}
+        }, 2500);
+    }
+
+    // Filter out greetings/fillers/noise so memory keeps only meaningful shopping facts & task context
+    function isSubstantiveMemoryLine(text) {
+        var s = String(text || '').trim().toLowerCase();
+        if (!s || s.length < 4) return false;
+        var junk = /^(hi|hello|hey|ok|okay|hmm|hm|thx|thanks|thank you|bye|yes|no|হ্যালো|হাই|হুম|হ্যাঁ|হ্যা|না|ওকে|আচ্ছা|ঠিক আছে|ধন্যবাদ|ভালো|কেমন আছো|কেমন আছেন)[\.\!\?\s]*$/i;
+        return !junk.test(s);
+    }
+
     function updateMemoryFromMessages() {
         try {
             var mem = loadMemory();
             var lines = state.messages
-                .filter(function (m) { return (m.role === 'user' || m.role === 'assistant') && m.text; })
-                .slice(-14)
+                .filter(function (m) { return (m.role === 'user' || m.role === 'assistant') && m.text && isSubstantiveMemoryLine(m.text); })
+                .slice(-8)
                 .map(function (m) { return (m.role === 'user' ? 'User: ' : 'AI: ') + String(m.text).slice(0, 140); });
-            if (!lines.length) return;
-            var digest = lines.join(' | ');
             var sessions = mem.sessions.slice(-5);
-            var last = sessions[sessions.length - 1];
-            var sid = state.sessionStartId || (state.sessionStartId = String(Date.now()));
-            if (last && last.id === sid) last.digest = digest;
-            else sessions.push({ id: sid, ts: new Date().toISOString().slice(0, 10), digest: digest });
+            if (lines.length) {
+                var digest = lines.join(' | ');
+                var last = sessions[sessions.length - 1];
+                var sid = state.sessionStartId || (state.sessionStartId = String(Date.now()));
+                if (last && last.id === sid) last.digest = digest;
+                else sessions.push({ id: sid, ts: new Date().toISOString().slice(0, 10), digest: digest });
+            }
             var rolling = sessions.map(function (s, i) { return 'S' + (i + 1) + '(' + s.ts + '): ' + s.digest; }).join('\n');
-            if (rolling.length > 1800) rolling = rolling.slice(-1800);
+            if (rolling.length > 1600) rolling = rolling.slice(-1600);
             localStorage.setItem(MEMORY_KEY, JSON.stringify({
                 summary: rolling,
                 sessions: sessions.slice(-5),
-                resumptionHandle: state.resumptionHandle || mem.resumptionHandle || null
+                pageTrail: (state.pageTrail && state.pageTrail.length) ? state.pageTrail.slice(-6) : (mem.pageTrail || []),
+                lastTask: state.lastTask || mem.lastTask || null,
+                resumptionHandle: state.resumptionHandle || mem.resumptionHandle || null,
+                resumptionModel: state.resumptionModel || mem.resumptionModel || null
             }));
         } catch (e) {}
     }
@@ -406,7 +481,8 @@
         }
     }
 
-    function drawOceanSpeaker(canvas, logicalW, logicalH, baseR, bins, amp, mode, phase, mistArr) {
+    // ─── Realistic Solid Circle + Clear Gap + Outer Reactive Wave Ring ─────
+    function drawVoiceRingOrb(canvas, logicalW, logicalH, coreR, bins, amp, mode, phase) {
         if (!canvas) return;
         var ctx = canvas.getContext('2d');
         var dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -419,108 +495,68 @@
 
         var cx = logicalW / 2;
         var cy = logicalH / 2;
+        var solidHex = mode === 'ai' ? '#2563eb' : (mode === 'user' ? '#10b981' : '#0f172a');
         var rgb = mode === 'ai' ? '37, 99, 235' : (mode === 'user' ? '16, 185, 129' : '15, 23, 42');
-        var rgb2 = mode === 'ai' ? '56, 189, 248' : (mode === 'user' ? '52, 211, 153' : '100, 116, 139');
-        var segs = 36;
-        var maxWave = baseR * (amp > 0.04 ? 0.58 : 0.14);
+        var gap = Math.max(5, coreR * 0.42); // Crisp open empty gap separating solid circle from wave ring
+        var ringBaseR = coreR + gap;
+        var maxDisp = Math.max(2.5, coreR * 0.48);
+        var segs = 72;
 
-        // Two layered multi-angle liquid speaker wave shells driven by real FFT frequency bins
-        for (var layer = 1; layer >= 0; layer--) {
+        // Outer continuous harmonic wave ring (primary + subtle echo), ZERO floating dust
+        for (var ringIdx = 1; ringIdx >= 0; ringIdx--) {
             ctx.beginPath();
             for (var i = 0; i <= segs; i++) {
                 var idx = i % segs;
                 var ang = (idx / segs) * Math.PI * 2;
                 var freqVal = 0;
-                if (bins && bins.length) {
-                    var bIdx = Math.floor((idx / segs) * Math.min(bins.length, 48));
-                    var bMirror = bIdx % 24;
-                    freqVal = bins[bMirror] / 255;
-                } else if (mode === 'user' && state.dictating) {
-                    freqVal = 0.25 + 0.22 * Math.sin(ang * 5 + phase * 3);
-                } else if (mode === 'ai') {
-                    freqVal = 0.25 + 0.28 * Math.cos(ang * 4 - phase * 3.5);
+                if (bins && bins.length && amp > 0.03) {
+                    var bIdx = Math.floor((idx / segs) * Math.min(bins.length, 48)) % 24;
+                    freqVal = bins[bIdx] / 255;
+                } else if (mode === 'ai' || (mode === 'user' && state.dictating)) {
+                    freqVal = 0.28 + 0.24 * Math.sin(ang * 5 + phase * (ringIdx ? -2.2 : 2.8));
                 }
-                var tide = Math.sin(ang * (3 + layer) + phase * (layer ? -1.4 : 1.9)) * (baseR * 0.045);
-                var wave = (freqVal * maxWave) * (layer ? 1.18 : 0.85) + tide;
-                var r = baseR + wave;
+                var idleDrift = Math.sin(ang * 3 + phase * (ringIdx ? -1.4 : 1.7)) * (ringIdx ? 0.7 : 1.1);
+                var voiceWave = (freqVal * maxDisp * (0.45 + amp * 0.9)) * (ringIdx ? 1.25 : 0.95);
+                var r = ringBaseR + (ringIdx ? 3.5 : 0) + idleDrift + voiceWave;
+                // Hard floor keeps a clean gap so the wave NEVER touches the solid center circle
+                if (r < coreR + gap * 0.65) r = coreR + gap * 0.65;
                 var px = cx + Math.cos(ang) * r;
                 var py = cy + Math.sin(ang) * r;
                 if (i === 0) ctx.moveTo(px, py);
                 else ctx.lineTo(px, py);
             }
             ctx.closePath();
-            if (layer === 1) {
-                ctx.fillStyle = 'rgba(' + rgb2 + ',' + (0.12 + amp * 0.18).toFixed(3) + ')';
-                ctx.fill();
-            } else {
-                var g = ctx.createRadialGradient(cx - baseR * 0.22, cy - baseR * 0.22, baseR * 0.12, cx, cy, baseR * 1.45);
-                g.addColorStop(0, 'rgba(' + rgb2 + ', 0.92)');
-                g.addColorStop(0.58, 'rgba(' + rgb + ', 0.94)');
-                g.addColorStop(1, 'rgba(' + rgb + ', 0.82)');
-                ctx.fillStyle = g;
-                ctx.fill();
-            }
+            ctx.strokeStyle = 'rgba(' + rgb + ',' + (ringIdx ? (0.18 + amp * 0.22) : (0.55 + amp * 0.42)).toFixed(3) + ')';
+            ctx.lineWidth = ringIdx ? 1.1 : (coreR >= 18 ? 2.1 : 1.6);
+            ctx.stroke();
         }
 
-        // Ultra-fine microscopic sea-spray mist drifting outward off crests & pulled back by central gravity
-        for (var m = 0; m < mistArr.length; m++) {
-            var d = mistArr[m];
-            var scale = baseR / 22;
-            var dist = Math.max(baseR + 1.5, d.dist * scale);
-            var mx = cx + Math.cos(d.ang) * dist;
-            var my = cy + Math.sin(d.ang) * dist;
-            ctx.beginPath();
-            ctx.arc(mx, my, Math.max(0.55, d.size * Math.min(1, scale + 0.2)), 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(' + rgb + ',' + Math.min(0.52, d.alpha * (0.45 + amp * 0.9)).toFixed(3) + ')';
-            ctx.fill();
-        }
-    }
-
-    function initMist() {
-        state.mistParticles = [];
-        for (var i = 0; i < 34; i++) {
-            state.mistParticles.push({
-                ang: Math.random() * Math.PI * 2,
-                dist: 24 + Math.random() * 8,
-                baseDist: 23 + Math.random() * 4,
-                vel: 0,
-                size: 0.6 + Math.random() * 0.65,
-                alpha: 0.22 + Math.random() * 0.3,
-                spd: (0.002 + Math.random() * 0.005) * (Math.random() < 0.5 ? 1 : -1)
-            });
-        }
+        // Perfectly round, crisp inner solid circle (never deforms)
+        ctx.beginPath();
+        ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
+        ctx.fillStyle = solidHex;
+        ctx.fill();
     }
 
     function startOrbLoop() {
-        if (!state.mistParticles.length) initMist();
         var phase = 0;
 
         function tick() {
             var showPanelOrb = state.open && (state.callActive || state.dictating || state.aiSpeakingNow);
             var showBubbleOrb = state.active && !state.open;
             if (!showPanelOrb && !showBubbleOrb) { state.orbRafId = null; return; }
-            phase += 0.05;
+            phase += 0.055;
 
             var micBins = (state.callActive && !state.muted) ? getFreqBins(state.inputAnalyser) : null;
             var aiBins = state.aiSpeakingNow ? getFreqBins(state.outputAnalyser) : null;
             var micAmp = avgEnergy(micBins);
             var aiAmp = avgEnergy(aiBins);
-            var mode = state.aiSpeakingNow ? 'ai' : (micAmp > 0.05 || state.dictating ? 'user' : 'idle');
+            var mode = state.aiSpeakingNow ? 'ai' : (micAmp > 0.04 || state.dictating ? 'user' : 'idle');
             var activeBins = mode === 'ai' ? aiBins : micBins;
-            var amp = mode === 'ai' ? Math.max(0.14, aiAmp) : (mode === 'user' ? Math.max(micAmp, state.dictating ? 0.3 : 0) : 0.02);
+            var amp = mode === 'ai' ? Math.max(0.14, aiAmp) : (mode === 'user' ? Math.max(micAmp, state.dictating ? 0.28 : 0) : 0.01);
 
-            // Step shared micro-mist droplets: local wave energy flicks them gently out; gravity pulls them back
-            for (var i = 0; i < state.mistParticles.length; i++) {
-                var p = state.mistParticles[i];
-                p.ang += p.spd + amp * 0.008;
-                var localWave = activeBins ? (activeBins[i % Math.min(activeBins.length, 24)] / 255) : (amp * 0.6);
-                var target = p.baseDist + localWave * 16;
-                p.vel = (p.vel + (target - p.dist) * 0.09) * 0.82;
-                p.dist = Math.max(22, Math.min(43, p.dist + p.vel));
-            }
-
-            if (showPanelOrb) drawOceanSpeaker(document.getElementById('rxAiOrbCanvas'), 240, 112, 26, activeBins, amp, mode, phase, state.mistParticles);
-            if (showBubbleOrb) drawOceanSpeaker(document.getElementById('rxAiBubbleOrbCanvas'), 58, 58, 13.5, activeBins, amp, mode, phase, state.mistParticles);
+            if (showPanelOrb) drawVoiceRingOrb(document.getElementById('rxAiOrbCanvas'), 240, 112, 22, activeBins, amp, mode, phase);
+            if (showBubbleOrb) drawVoiceRingOrb(document.getElementById('rxAiBubbleOrbCanvas'), 58, 58, 12, activeBins, amp, mode, phase);
 
             state.orbRafId = requestAnimationFrame(tick);
         }
@@ -553,6 +589,90 @@
         syncOrbStageVisibility();
     }
 
+    // ─── Read-Aloud TTS Playback (Gemini TTS primary + speechSynthesis fallback) ──
+    function stopTtsPlayback() {
+        try { if (state.ttsSource) { state.ttsSource.stop(); state.ttsSource = null; } } catch (e) {}
+        try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+        state.ttsPlayingIdx = -1;
+        state.aiSpeakingNow = false;
+        document.querySelectorAll('.rx-ai-listen-btn.playing').forEach(function (b) {
+            b.classList.remove('playing');
+            b.innerHTML = ICONS.speaker + '<span>' + (state.lang === 'bn' ? 'শুনুন' : 'Listen') + '</span>';
+        });
+        syncOrbStageVisibility();
+    }
+
+    async function speakMessageText(idx, rawText) {
+        var text = cleanDisplayText(rawText);
+        if (!text) return;
+        if (state.ttsPlayingIdx === idx) { stopTtsPlayback(); return; }
+        stopTtsPlayback();
+        state.ttsPlayingIdx = idx;
+        var btn = document.querySelector('.rx-ai-listen-btn[data-msg-idx="' + idx + '"]');
+        if (btn) {
+            btn.classList.add('playing');
+            btn.innerHTML = ICONS.stopSm + '<span>' + (state.lang === 'bn' ? 'থামান' : 'Stop') + '</span>';
+        }
+        ensureOutputAudioUnlocked();
+
+        function fallbackBrowserSpeech() {
+            if (!window.speechSynthesis || state.ttsPlayingIdx !== idx) { stopTtsPlayback(); return; }
+            try {
+                var u = new SpeechSynthesisUtterance(text);
+                u.lang = /[\u0980-\u09FF]/.test(text) ? 'bn-BD' : 'en-US';
+                u.onend = function () { if (state.ttsPlayingIdx === idx) stopTtsPlayback(); };
+                u.onerror = function () { if (state.ttsPlayingIdx === idx) stopTtsPlayback(); };
+                state.aiSpeakingNow = true;
+                syncOrbStageVisibility();
+                window.speechSynthesis.speak(u);
+            } catch (e) { stopTtsPlayback(); }
+        }
+
+        function playBuffer(audioBuf) {
+            if (!state.outputCtx || state.ttsPlayingIdx !== idx) return;
+            var src = state.outputCtx.createBufferSource();
+            src.buffer = audioBuf;
+            src.connect(state.outputAnalyser || state.outputCtx.destination);
+            src.onended = function () { if (state.ttsPlayingIdx === idx) stopTtsPlayback(); };
+            state.ttsSource = src;
+            state.aiSpeakingNow = true;
+            syncOrbStageVisibility();
+            src.start(0);
+        }
+
+        try {
+            if (state.ttsCache[text]) { playBuffer(state.ttsCache[text]); return; }
+            var key = (typeof CONFIG !== 'undefined' && CONFIG.GEMINI_LIVE_API_KEY) ? String(CONFIG.GEMINI_LIVE_API_KEY).trim() : '';
+            if (!key) { fallbackBrowserSpeech(); return; }
+            var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+            var tmr = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 5000) : null;
+            var res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite-tts:generateContent?key=' + encodeURIComponent(key), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    contents: [{ parts: [{ text: text }] }],
+                    generationConfig: {
+                        responseModalities: ['AUDIO'],
+                        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } } }
+                    }
+                }),
+                signal: ctrl ? ctrl.signal : undefined
+            });
+            if (tmr) clearTimeout(tmr);
+            var json = await res.json();
+            var inline = json && json.candidates && json.candidates[0] && json.candidates[0].content && json.candidates[0].content.parts && json.candidates[0].content.parts[0] && json.candidates[0].content.parts[0].inlineData;
+            if (!res.ok || !inline || !inline.data || !state.outputCtx) { fallbackBrowserSpeech(); return; }
+            var bin = atob(inline.data);
+            var bytes = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            var decoded = await state.outputCtx.decodeAudioData(bytes.buffer.slice(0));
+            state.ttsCache[text] = decoded;
+            playBuffer(decoded);
+        } catch (err) {
+            fallbackBrowserSpeech();
+        }
+    }
+
     function renderMessages() {
         var body = document.getElementById('rxAiBody');
         if (!body) return;
@@ -570,9 +690,14 @@
             });
             return;
         }
-        body.innerHTML = state.messages.map(function (m) {
-            if (m.html) return '<div class="rx-ai-msg ' + esc(m.role) + '">' + m.html + '</div>';
-            return '<div class="rx-ai-msg ' + esc(m.role) + '">' + esc(m.text).replace(/\n/g, '<br>') + '</div>';
+        var listenLbl = state.lang === 'bn' ? 'শুনুন' : 'Listen';
+        var stopLbl = state.lang === 'bn' ? 'থামান' : 'Stop';
+        body.innerHTML = state.messages.map(function (m, idx) {
+            if (m.html) return '<div class="rx-ai-msg ' + esc(m.role) + '" style="padding:0;background:transparent;border:0;width:100%;max-width:100%;">' + m.html + '</div>';
+            var listenHtml = (m.role === 'assistant' && m.text)
+                ? '<div class="rx-ai-msg-foot"><button type="button" class="rx-ai-listen-btn' + (state.ttsPlayingIdx === idx ? ' playing' : '') + '" data-msg-idx="' + idx + '">' + (state.ttsPlayingIdx === idx ? ICONS.stopSm : ICONS.speaker) + '<span>' + (state.ttsPlayingIdx === idx ? stopLbl : listenLbl) + '</span></button></div>'
+                : '';
+            return '<div class="rx-ai-msg ' + esc(m.role) + '">' + esc(m.text).replace(/\n/g, '<br>') + listenHtml + '</div>';
         }).join('');
         body.scrollTop = body.scrollHeight;
     }
@@ -760,6 +885,34 @@
         document.getElementById('rxAiInput').addEventListener('keydown', function (e) {
             if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); document.getElementById('rxAiSendBtn').click(); }
         });
+
+        // Delegated click handler on chat body keeps Listen & Copy Error Log buttons working across re-renders
+        document.getElementById('rxAiBody').addEventListener('click', function (e) {
+            var listenBtn = e.target && e.target.closest ? e.target.closest('[data-msg-idx]') : null;
+            if (listenBtn) {
+                var mIdx = parseInt(listenBtn.getAttribute('data-msg-idx'), 10);
+                var msgObj = state.messages[mIdx];
+                if (msgObj && msgObj.text) speakMessageText(mIdx, msgObj.text);
+                return;
+            }
+            var copyErrBtn = e.target && e.target.closest ? e.target.closest('[data-task-err-id]') : null;
+            if (copyErrBtn) {
+                var tid = copyErrBtn.getAttribute('data-task-err-id');
+                var payload = state.taskErrorLogs[tid] || { task_id: tid, note: 'No log captured' };
+                var txt = JSON.stringify(payload, null, 2);
+                function copied() {
+                    var prev = copyErrBtn.textContent;
+                    copyErrBtn.textContent = state.lang === 'bn' ? 'কপি হয়েছে!' : 'Copied!';
+                    setTimeout(function () { copyErrBtn.textContent = prev; }, 1600);
+                }
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(txt).then(copied).catch(function () { copied(); });
+                } else { copied(); }
+            }
+        });
+
+        // Start silent live device telemetry watcher (sends compact updates without triggering AI replies)
+        startDeviceTelemetryWatcher();
 
         bindLinkInterceptor(document);
         syncLanguageLabels();
@@ -1006,13 +1159,17 @@
             '7. ' + stepGuide + '\n' +
             '8. STRICT PAYMENT STEP PROHIBITION: On the payment step (Step ' + pm.checkout_steps + '), NEVER select payment methods, NEVER fill TrxID/payment proof, NEVER click Place Order — EVEN IF the user insists or orders you to. Politely reply exactly like: ' + payRefusal + '\n' +
             '9. Only report delivery location (division/district/upazila) as selected if fill_checkout_form actually_selected confirms it!\n' +
-            '10. MULTI-STEP TASK SYSTEM (Website <-> AI ACK): When the user gives a multi-step instruction (e.g., fill name/phone/email + go to next step + fill address + apply coupon code, OR add to cart + open checkout + fill form), call run_task_plan with ordered steps. Each step runs sequentially, waits for page load/DOM update, and returns a verified ACK (success/skipped/failed) to you.\n' +
+            '10. MULTI-STEP TASK SYSTEM (Website <-> AI ACK): When the user gives a multi-step instruction (e.g., fill name/phone/email + go to next step + fill address + apply coupon code, OR add to cart + open checkout + fill form), call run_task_plan with ordered steps. Each step runs silently in the background with verified ACKs.\n' +
             '    - Valid step actions: fill_personal_info, fill_delivery_address, advance_step, apply_coupon, add_to_cart, open_product, navigate, show_products.\n' +
             '    - In 2-step checkout (checkout_steps=2), advance_step before fill_delivery_address is auto-skipped cleanly because personal info and delivery address share Step 1.\n' +
             '    - In 3-step checkout (checkout_steps=3), order is: fill_personal_info -> advance_step -> fill_delivery_address -> apply_coupon.\n' +
             '    - Pass each step args as JSON string in args_json (e.g. {"name":"Rahim","phone":"017..."}).\n' +
-            '    - Never include payment selection/TrxID/place order in run_task_plan!\n\n' +
+            '    - Never include payment selection/TrxID/place order in run_task_plan!\n' +
+            '11. CHECKOUT EXIT GUARDRAIL & ZERO CART DELETION: If the customer is on /checkout and asks about another product, NEVER navigate away silently — use fetch_device_data(target="products") to answer right there, OR ask permission before leaving Checkout (only pass confirm_leave_checkout=true after they say yes!). NEVER delete items from the cart; if customer has e.g. 5 cart items and wants to buy only 2, call select_cart_items_for_checkout to keep all 5 saved and check out only the chosen 2!\n' +
+            '12. ON-DEMAND DATA FETCH: Use fetch_device_data(target="coupons" | "cart" | "products" | "page_url") anytime you need live coupons, cart items, product details, or any store page content without reloading.\n\n' +
             'STATE: ' + JSON.stringify(pm) + '\n' +
+            (mem.pageTrail && mem.pageTrail.length ? ('RECENT_PAGES: ' + mem.pageTrail.map(function (p) { return p.label + '(' + p.path + ')'; }).join(' -> ') + '\n') : '') +
+            (mem.lastTask ? ('LAST_TASK: ' + JSON.stringify(mem.lastTask) + '\n') : '') +
             (mem.summary ? ('MEMORY:\n' + mem.summary + '\n') : '') +
             (digest ? ('CATALOG(' + catalog.length + '):\n' + digest) : '');
     }
@@ -1022,18 +1179,20 @@
         { name: 'get_all_products', description: 'Request the full product catalog directly from the customer device (0 Worker calls).', parameters: { type: 'OBJECT', properties: {} } },
         { name: 'get_page_context', description: 'Read current page metadata, product details, has_variants, cart & checkout step state.', parameters: { type: 'OBJECT', properties: {} } },
         { name: 'search_products', description: 'Search catalog using Bangla/English terms with NO 10-item limit and sorting.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' }, sort: { type: 'STRING', description: 'popular | price_low | price_high | sale' }, limit: { type: 'NUMBER', description: '0 = all matches' } } } },
-        { name: 'show_products', description: 'Show matching products immediately on /shop (unlimited by default) or open single /product?id=.... Pass query+sort+limit=0 for all items in a category, or product_ids for curated picks.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } }, query: { type: 'STRING' }, sort: { type: 'STRING', description: 'popular | price_low | price_high | sale' }, limit: { type: 'NUMBER', description: '0 = show all matching items' }, title: { type: 'STRING' }, total_available: { type: 'NUMBER' } } } },
+        { name: 'show_products', description: 'Show matching products immediately on /shop (unlimited by default) or open single /product?id=.... Pass confirm_leave_checkout=true ONLY if user agreed to leave checkout.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } }, query: { type: 'STRING' }, sort: { type: 'STRING', description: 'popular | price_low | price_high | sale' }, limit: { type: 'NUMBER', description: '0 = show all matching items' }, title: { type: 'STRING' }, total_available: { type: 'NUMBER' }, confirm_leave_checkout: { type: 'BOOLEAN' } } } },
         { name: 'highlight_products', description: 'Highlight 1-3 product cards on current page with #1, #2, #3 badges.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['product_ids'] } },
-        { name: 'open_product', description: 'Open product page inside persistent stage (zero call cut).', parameters: { type: 'OBJECT', properties: { product_id: { type: 'STRING' } }, required: ['product_id'] } },
+        { name: 'open_product', description: 'Open product page inside persistent stage. On /checkout, MUST pass confirm_leave_checkout=true only after asking user.', parameters: { type: 'OBJECT', properties: { product_id: { type: 'STRING' }, confirm_leave_checkout: { type: 'BOOLEAN' } }, required: ['product_id'] } },
+        { name: 'fetch_device_data', description: 'Fetch live on-device coupons, full cart items, detailed product info, or any same-origin page content URL without leaving the current page.', parameters: { type: 'OBJECT', properties: { target: { type: 'STRING', description: 'coupons | cart | products | page_url' }, url_or_query: { type: 'STRING' } }, required: ['target'] } },
+        { name: 'select_cart_items_for_checkout', description: 'Select a subset of cart items to check out (e.g. 2 out of 5) WITHOUT deleting any cart item.', parameters: { type: 'OBJECT', properties: { item_ids_or_queries: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['item_ids_or_queries'] } },
         { name: 'compare_products', description: 'Show side-by-side comparison card for 2 products.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['product_ids'] } },
         { name: 'select_variant', description: 'Select color/size/qty on product page (updates both currentQty and qtyInput).', parameters: { type: 'OBJECT', properties: { color: { type: 'STRING' }, size: { type: 'STRING' }, quantity: { type: 'NUMBER' } } } },
-        { name: 'buy_now_or_add_to_cart', description: 'Add to cart from ANY page (with exact quantity, color, size, product_id) or trigger Buy Now.', parameters: { type: 'OBJECT', properties: { mode: { type: 'STRING', description: 'add_to_cart | buy_now' }, product_id: { type: 'STRING' }, quantity: { type: 'NUMBER' }, color: { type: 'STRING' }, size: { type: 'STRING' } }, required: ['mode'] } },
+        { name: 'buy_now_or_add_to_cart', description: 'Add to cart from ANY page (with exact quantity, color, size, product_id) or trigger Buy Now. Never deletes cart items.', parameters: { type: 'OBJECT', properties: { mode: { type: 'STRING', description: 'add_to_cart | buy_now' }, product_id: { type: 'STRING' }, quantity: { type: 'NUMBER' }, color: { type: 'STRING' }, size: { type: 'STRING' } }, required: ['mode'] } },
         { name: 'get_bd_locations', description: 'Match Bangladesh division/district/upazila from local JSON.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } }, required: ['query'] } },
         { name: 'fill_checkout_form', description: 'Fill checkout personal & delivery fields (NEVER payment step). Awaits BD locations JSON and verifies selected DOM values.', parameters: { type: 'OBJECT', properties: { name: { type: 'STRING' }, phone: { type: 'STRING' }, secondary_phone: { type: 'STRING' }, email: { type: 'STRING' }, division: { type: 'STRING' }, district: { type: 'STRING' }, upazila: { type: 'STRING' }, address: { type: 'STRING' } } } },
         { name: 'apply_promo_code', description: 'Apply and verify a promo/coupon code on checkout page and return verified discount ACK.', parameters: { type: 'OBJECT', properties: { code: { type: 'STRING' } }, required: ['code'] } },
         { name: 'advance_checkout_step', description: 'Advance checkout from personal/delivery to next step (2-step/3-step safe). HARD-BLOCKED on payment step.', parameters: { type: 'OBJECT', properties: { target_step: { type: 'NUMBER' } } } },
-        { name: 'run_task_plan', description: 'Execute a multi-step ordered workflow sequentially with live progress card and verified Website->AI ACK per step (2-step/3-step checkout aware, payment step hard-blocked).', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, steps: { type: 'ARRAY', items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, label: { type: 'STRING' }, action: { type: 'STRING', description: 'fill_personal_info | fill_delivery_address | advance_step | apply_coupon | add_to_cart | open_product | navigate | show_products' }, args_json: { type: 'STRING', description: 'JSON object string of arguments for this step' } }, required: ['label', 'action'] } } }, required: ['title', 'steps'] } },
-        { name: 'navigate_page', description: 'Navigate to /shop, /cart, /checkout, /track, or / inside persistent stage.', parameters: { type: 'OBJECT', properties: { path: { type: 'STRING' } }, required: ['path'] } }
+        { name: 'run_task_plan', description: 'Execute a multi-step ordered workflow silently in the background with a clean Task Box progress bar + tick and verified Website->AI ACK per step (payment step hard-blocked).', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, steps: { type: 'ARRAY', items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, label: { type: 'STRING' }, action: { type: 'STRING', description: 'fill_personal_info | fill_delivery_address | advance_step | apply_coupon | add_to_cart | open_product | navigate | show_products' }, args_json: { type: 'STRING', description: 'JSON object string of arguments for this step' } }, required: ['label', 'action'] } } }, required: ['title', 'steps'] } },
+        { name: 'navigate_page', description: 'Navigate to /shop, /cart, /checkout, /track, or / inside persistent stage. On /checkout, MUST pass confirm_leave_checkout=true only after asking user.', parameters: { type: 'OBJECT', properties: { path: { type: 'STRING' }, confirm_leave_checkout: { type: 'BOOLEAN' } }, required: ['path'] } }
     ];
 
     function normLoc(s) {
@@ -1081,6 +1240,15 @@
         }
 
         if (name === 'show_products') {
+            if (inspectActivePageMetadata().page === 'checkout' && args.confirm_leave_checkout !== true) {
+                return {
+                    ok: false,
+                    blocked_on_checkout: true,
+                    message: state.lang === 'bn'
+                        ? 'আপনি বর্তমানে চেকআউট পেজে আছেন। আমি কি চেকআউট থেকে বের হয়ে এই প্রোডাক্টগুলো দেখাবো?'
+                        : 'You are currently on Checkout. Should I leave Checkout to show these products?'
+                };
+            }
             setStatus(t('stShow'), 'busy');
             var title = cleanDisplayText(args.title || '');
             var queryStr = String(args.query || '').trim();
@@ -1166,9 +1334,118 @@
         }
 
         if (name === 'open_product') {
+            if (inspectActivePageMetadata().page === 'checkout' && args.confirm_leave_checkout !== true) {
+                return {
+                    ok: false,
+                    blocked_on_checkout: true,
+                    message: state.lang === 'bn'
+                        ? 'আপনি বর্তমানে চেকআউট পেজে আছেন। আমি কি চেকআউট থেকে বের হয়ে প্রোডাক্টটি ওপেন করবো?'
+                        : 'You are currently on Checkout. Should I leave Checkout to open that product?'
+                };
+            }
             setStatus(t('stOpen'), 'busy');
             var pUrl = navigateWithoutReload('/product?id=' + encodeURIComponent(String(args.product_id || '')));
             return { ok: true, url: pUrl };
+        }
+
+        if (name === 'fetch_device_data') {
+            var tgt = String(args.target || '').trim().toLowerCase();
+            var uq = String(args.url_or_query || '').trim();
+            if (tgt === 'coupons') {
+                var promos = Array.isArray(w.allPromos) ? w.allPromos : [];
+                if (!promos.length) {
+                    try {
+                        var sl = (window.BRAND && window.BRAND.slug) ? window.BRAND.slug : 'main';
+                        var cachedRaw = sessionStorage.getItem('__fbr_master_json_5m_' + sl) || localStorage.getItem('__fbr_master_json_5m_' + sl) || '';
+                        if (cachedRaw) {
+                            var cp = JSON.parse(cachedRaw);
+                            if (cp && cp.data && Array.isArray(cp.data.promos)) promos = cp.data.promos;
+                        }
+                    } catch (e) {}
+                }
+                if (!promos.length) {
+                    try {
+                        var pr = await fetch('/api/public-data').then(function (r) { return r.json(); });
+                        if (pr && pr.data && Array.isArray(pr.data.promos)) promos = pr.data.promos;
+                    } catch (e) {}
+                }
+                var activeCoupons = promos.filter(function (c) { return c && c.is_active !== false && c.is_active !== 0 && c.is_public !== false && c.is_public !== 0; })
+                    .map(function (c) { return { code: String(c.code || ''), type: String(c.discount_type || ''), value: Number(c.discount_value || 0), min_order: Number(c.min_order_amount || 0) }; });
+                return { loaded: true, count: activeCoupons.length, coupons: activeCoupons };
+            }
+            if (tgt === 'cart') {
+                var ck = (w.CONFIG && w.CONFIG.CART_KEY) || (typeof CONFIG !== 'undefined' && CONFIG.CART_KEY) || 'fbr_cart';
+                var cItems = [];
+                try { cItems = JSON.parse(localStorage.getItem(ck) || '[]'); } catch (e) {}
+                return {
+                    count: Array.isArray(cItems) ? cItems.length : 0,
+                    items: (Array.isArray(cItems) ? cItems : []).map(function (i, idx) {
+                        return { index: idx + 1, key: i.key, productId: i.productId || i.id, name: i.productName || i.name, price: Number(i.price || 0), quantity: Number(i.quantity || 1), color: i.color || '', size: i.size || '', selected: i.selected !== false };
+                    })
+                };
+            }
+            if (tgt === 'products') {
+                var catP = await loadFullCatalog();
+                var matches = uq ? filterProductsByQuery(catP, uq) : catP;
+                return {
+                    total: matches.length,
+                    items: matches.slice(0, 20).map(function (p) {
+                        var desc = String(p.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220);
+                        return { id: String(p.id), name: String(p.name || ''), price: getProductFinalPrice(p), discount: Number(p.flash_sale_price || 0), has_variants: hasRealVariants(p.variants), variants: normalizeVariants(p.variants), description: desc };
+                    })
+                };
+            }
+            if (tgt === 'page_url') {
+                try {
+                    var parsedUrl = new URL(uq || '/', window.location.origin);
+                    if (parsedUrl.origin !== window.location.origin) return { ok: false, reason: 'cross_origin_blocked' };
+                    var pHtml = await fetch(parsedUrl.pathname + parsedUrl.search).then(function (r) { return r.text(); });
+                    var pTitle = (pHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '';
+                    var pText = pHtml.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2500);
+                    return { ok: true, url: parsedUrl.pathname + parsedUrl.search, title: pTitle.trim(), content: pText };
+                } catch (e) {
+                    return { ok: false, reason: 'fetch_failed' };
+                }
+            }
+            return { ok: false, reason: 'Unknown fetch_device_data target' };
+        }
+
+        if (name === 'select_cart_items_for_checkout') {
+            var queries = Array.isArray(args.item_ids_or_queries) ? args.item_ids_or_queries.map(function (x) { return String(x || '').trim().toLowerCase(); }).filter(Boolean) : [];
+            if (!queries.length) return { ok: false, reason: 'No items specified' };
+            var ckSel = (w.CONFIG && w.CONFIG.CART_KEY) || (typeof CONFIG !== 'undefined' && CONFIG.CART_KEY) || 'fbr_cart';
+            var fullCart = [];
+            try { fullCart = JSON.parse(localStorage.getItem(ckSel) || '[]'); } catch (e) {}
+            if (!Array.isArray(fullCart) || !fullCart.length) return { ok: false, reason: 'Cart is empty' };
+            var chosen = [];
+            // NEVER delete items from CONFIG.CART_KEY — only toggle .selected flags and store subset in fbr_checkout_items!
+            fullCart.forEach(function (item, idx) {
+                var idLow = String(item.productId || item.id || '').toLowerCase();
+                var keyLow = String(item.key || '').toLowerCase();
+                var nmLow = String(item.productName || item.name || '').toLowerCase();
+                var idxStr = String(idx + 1);
+                var hit = queries.some(function (q) {
+                    return q === idxStr || q === idLow || q === keyLow || (q.length >= 2 && nmLow.indexOf(q) !== -1);
+                });
+                item.selected = hit;
+                if (hit) chosen.push(item);
+            });
+            if (!chosen.length) return { ok: false, reason: 'No matching cart items found' };
+            localStorage.setItem(ckSel, JSON.stringify(fullCart));
+            localStorage.setItem('fbr_checkout_items', JSON.stringify(chosen));
+            if (inspectActivePageMetadata().page === 'checkout') {
+                try {
+                    w.isSelectedCheckout = true;
+                    w.cart = chosen;
+                    if (typeof w.renderSummaryItems === 'function') w.renderSummaryItems();
+                    if (typeof w.calcDelivery === 'function') w.calcDelivery();
+                    if (typeof w.updateSummaryTotals === 'function') w.updateSummaryTotals();
+                    if (w.history && w.history.replaceState) w.history.replaceState({}, '', '/checkout?mode=selected');
+                } catch (e) {}
+                return { ok: true, mode: 'updated_live_checkout', selected_count: chosen.length, total_in_cart_kept: fullCart.length, selected_items: chosen.map(function (i) { return i.productName || i.name; }) };
+            }
+            navigateWithoutReload('/checkout?mode=selected');
+            return { ok: true, mode: 'navigated_selected_checkout', selected_count: chosen.length, total_in_cart_kept: fullCart.length, selected_items: chosen.map(function (i) { return i.productName || i.name; }) };
         }
 
         if (name === 'compare_products') {
@@ -1467,32 +1744,39 @@
             return { ok: true, mode: sm, is_payment_step: isCheckoutPaymentStepActive(w, d) };
         }
 
-        if (name === 'navigate_page') return { ok: true, url: navigateWithoutReload(String(args.path || '/')) };
+        if (name === 'navigate_page') {
+            var np = String(args.path || '/');
+            if (inspectActivePageMetadata().page === 'checkout' && np.toLowerCase().indexOf('/checkout') === -1 && args.confirm_leave_checkout !== true) {
+                return {
+                    ok: false,
+                    blocked_on_checkout: true,
+                    message: state.lang === 'bn'
+                        ? 'আপনি বর্তমানে চেকআউট পেজে আছেন। আমি কি চেকআউট থেকে বের হয়ে অন্য পেজে যাবো?'
+                        : 'You are currently on Checkout. Should I leave Checkout and navigate away?'
+                };
+            }
+            return { ok: true, url: navigateWithoutReload(np) };
+        }
         return { error: 'Unknown tool: ' + name };
     }
 
-    // ─── Multi-Step Task System & Website <-> AI ACK Protocol ──────────────
-    function taskIconSvg(st) {
-        if (st === 'success') return '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
-        if (st === 'failed') return '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
-        if (st === 'skipped') return '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>';
-        return '';
-    }
-
-    function buildTaskCardHtml(title, rows) {
-        var doneCount = rows.filter(function (r) { return r.status === 'success' || r.status === 'skipped'; }).length;
-        var itemsHtml = rows.map(function (r) {
-            return '<div class="rx-ai-task-item ' + esc(r.status) + '">' +
-                '<span class="rx-ai-task-dot ' + esc(r.status) + '">' + taskIconSvg(r.status) + '</span>' +
-                '<div class="rx-ai-task-meta">' +
-                    '<div class="rx-ai-task-label">' + esc(r.label) + '</div>' +
-                    (r.ackText ? '<div class="rx-ai-task-ack">' + esc(r.ackText) + '</div>' : '') +
+    // ─── Agentic Task Box (hidden sub-steps, green tick on done, copy error log ONLY on failure) ──
+    function buildTaskBoxHtml(taskId, title, statusMode, pct, statusText, hasError) {
+        var iconHtml = statusMode === 'done' ? ICONS.check : (statusMode === 'error' ? ICONS.alert : '');
+        var errBtnHtml = hasError
+            ? '<button type="button" class="rx-ai-task-copy-err" data-task-err-id="' + esc(taskId) + '">' + (state.lang === 'bn' ? 'এরর লগ কপি করুন' : 'Copy Error Log') + '</button>'
+            : '';
+        return '<div class="rx-ai-task-box ' + esc(statusMode) + '">' +
+            '<div class="rx-ai-task-row">' +
+                '<span class="rx-ai-task-icon">' + iconHtml + '</span>' +
+                '<div class="rx-ai-task-info">' +
+                    '<div class="rx-ai-task-title">' + esc(title) + '</div>' +
+                    '<div class="rx-ai-task-status">' + esc(statusText) + '</div>' +
                 '</div>' +
-            '</div>';
-        }).join('');
-        return '<div class="rx-ai-task-card">' +
-            '<div class="rx-ai-task-head"><span>' + esc(title || (state.lang === 'bn' ? 'টাস্ক চলছে...' : 'Task Plan')) + '</span><span class="rx-ai-task-count">' + doneCount + '/' + rows.length + '</span></div>' +
-            '<div class="rx-ai-task-list">' + itemsHtml + '</div>' +
+                '<span class="rx-ai-task-pct">' + Math.max(0, Math.min(100, Math.round(pct))) + '%</span>' +
+            '</div>' +
+            '<div class="rx-ai-task-bar"><div class="rx-ai-task-bar-fill" style="width:' + Math.max(4, Math.min(100, Math.round(pct))) + '%;"></div></div>' +
+            errBtnHtml +
         '</div>';
     }
 
@@ -1505,32 +1789,18 @@
         return {};
     }
 
-    function formatAckSummary(status, res) {
-        if (status === 'skipped') return (res && res.message) ? res.message : 'Skipped';
-        if (status === 'failed') return (res && (res.message || res.reason || res.error)) ? String(res.message || res.reason || res.error) : 'Failed';
-        if (res && res.actually_selected && (res.actually_selected.division || res.actually_selected.district)) {
-            var parts = [res.actually_selected.division, res.actually_selected.district, res.actually_selected.upazila].filter(Boolean);
-            return 'OK: ' + parts.join(', ');
-        }
-        if (res && res.applied_code) return 'OK: ' + res.applied_code + (res.discount ? (' (-৳' + res.discount + ')') : '');
-        if (res && Array.isArray(res.filled) && res.filled.length) return 'OK: ' + res.filled.join(', ');
-        if (res && res.quantity) return 'OK: qty ' + res.quantity;
-        return 'OK';
-    }
-
     async function executeTaskPlan(title, rawSteps) {
         var steps = (Array.isArray(rawSteps) ? rawSteps : []).filter(function (s) { return s && s.action; }).slice(0, 10);
         if (!steps.length) return { ok: false, reason: 'No steps provided.' };
 
-        var cardTitle = cleanDisplayText(title) || (state.lang === 'bn' ? 'মাল্টি-স্টেপ টাস্ক' : 'Task Plan');
+        var taskId = 'task_' + Date.now();
+        var cardTitle = cleanDisplayText(title) || (state.lang === 'bn' ? 'টাস্ক চলছে...' : 'Processing Task');
         var rows = steps.map(function (s, idx) {
             return {
                 id: String(s.id || ('step_' + (idx + 1))),
                 label: cleanDisplayText(s.label || s.action),
                 action: String(s.action || '').trim().toLowerCase(),
-                args: parseStepArgs(s),
-                status: 'pending',
-                ackText: ''
+                args: parseStepArgs(s)
             };
         });
 
@@ -1539,38 +1809,34 @@
         if (body) {
             liveCardWrap = document.createElement('div');
             liveCardWrap.className = 'rx-ai-msg assistant';
-            liveCardWrap.style.padding = '0';
-            liveCardWrap.style.background = 'transparent';
-            liveCardWrap.style.border = '0';
-            liveCardWrap.style.width = '100%';
-            liveCardWrap.style.maxWidth = '100%';
-            liveCardWrap.innerHTML = buildTaskCardHtml(cardTitle, rows);
+            liveCardWrap.style.cssText = 'padding:0;background:transparent;border:0;width:100%;max-width:100%;';
+            liveCardWrap.innerHTML = buildTaskBoxHtml(taskId, cardTitle, 'running', 8, state.lang === 'bn' ? 'প্রস্তুত হচ্ছে...' : 'Preparing...', false);
             body.appendChild(liveCardWrap);
             body.scrollTop = body.scrollHeight;
         }
-        function repaintCard() {
+        function repaintBox(mode, pct, stText, hasErr) {
             if (liveCardWrap) {
-                liveCardWrap.innerHTML = buildTaskCardHtml(cardTitle, rows);
+                liveCardWrap.innerHTML = buildTaskBoxHtml(taskId, cardTitle, mode, pct, stText, hasErr);
                 if (body) body.scrollTop = body.scrollHeight;
             }
         }
 
+        // Internal sub-steps execute silently in the background; only the clean Task Box is visible to user
         var acks = [];
+        var taskLogs = [];
         var halted = false;
+        var failedStep = null;
+
         for (var i = 0; i < rows.length; i++) {
             var r = rows[i];
             if (halted) {
-                r.status = 'skipped';
-                r.ackText = state.lang === 'bn' ? 'পূর্ববর্তী ধাপ ব্যর্থ হওয়ায় স্কিপ করা হয়েছে' : 'Skipped due to prior failure';
                 acks.push({ step_id: r.id, label: r.label, action: r.action, status: 'skipped', result: { reason: 'halted_by_prior_failure' } });
-                repaintCard();
                 continue;
             }
 
-            r.status = 'running';
-            r.ackText = state.lang === 'bn' ? 'কাজ চলছে...' : 'Running...';
-            setStatus(r.label + '...', 'busy');
-            repaintCard();
+            var progressPct = Math.round((i / rows.length) * 100);
+            setStatus(cardTitle + '...', 'busy');
+            repaintBox('running', Math.max(10, progressPct), state.lang === 'bn' ? 'প্রসেস হচ্ছে...' : 'Processing...', false);
 
             var w = getActiveWin(), d = getActiveDoc();
             var stepSteps = (typeof w.getCheckoutSteps === 'function') ? w.getCheckoutSteps() : 3;
@@ -1580,24 +1846,18 @@
 
             try {
                 if (r.action === 'fill_personal_info') {
-                    res = await executeTool('fill_checkout_form', {
-                        name: r.args.name, phone: r.args.phone, secondary_phone: r.args.secondary_phone, email: r.args.email
-                    });
+                    res = await executeTool('fill_checkout_form', { name: r.args.name, phone: r.args.phone, secondary_phone: r.args.secondary_phone, email: r.args.email });
                     stepStatus = (res && res.blocked) ? 'failed' : 'success';
                 } else if (r.action === 'fill_delivery_address') {
-                    res = await executeTool('fill_checkout_form', {
-                        division: r.args.division, district: r.args.district, upazila: r.args.upazila, address: r.args.address
-                    });
+                    res = await executeTool('fill_checkout_form', { division: r.args.division, district: r.args.district, upazila: r.args.upazila, address: r.args.address });
                     if (res && res.blocked) stepStatus = 'failed';
                     else if ((r.args.district && (!res.actually_selected || !res.actually_selected.district))) stepStatus = 'failed';
                     else stepStatus = 'success';
                 } else if (r.action === 'advance_step') {
                     var target = Number(r.args.target_step || 2);
-                    // In 2-step checkout, personal info + delivery address are BOTH on Step 1.
-                    // Never accidentally push the user into Payment Step when they asked to go to delivery!
                     if (stepSteps === 2 && target <= 2) {
                         stepStatus = 'skipped';
-                        res = { ok: true, skipped: true, mode: 2, message: state.lang === 'bn' ? '২-স্টেপ মোড: ডেলিভারি ঘর Step 1-েই আছে' : '2-step mode: delivery fields are already on Step 1' };
+                        res = { ok: true, skipped: true, mode: 2, message: '2-step mode: delivery fields already on Step 1' };
                     } else if (isCheckoutPaymentStepActive(w, d)) {
                         stepStatus = 'failed';
                         res = { ok: false, blocked: true, reason: 'payment_step_protected' };
@@ -1613,11 +1873,11 @@
                     stepStatus = (res && res.ok) ? 'success' : 'failed';
                 } else if (r.action === 'open_product') {
                     res = await executeTool('open_product', r.args);
-                    shouldWaitLoad = true;
+                    shouldWaitLoad = Boolean(res && res.ok);
                     stepStatus = (res && res.ok) ? 'success' : 'failed';
                 } else if (r.action === 'navigate') {
                     res = await executeTool('navigate_page', r.args);
-                    shouldWaitLoad = true;
+                    shouldWaitLoad = Boolean(res && res.ok);
                     stepStatus = (res && res.ok) ? 'success' : 'failed';
                 } else if (r.action === 'show_products') {
                     res = await executeTool('show_products', r.args);
@@ -1636,35 +1896,44 @@
                 res = { ok: false, reason: String((stepErr && stepErr.message) || stepErr) };
             }
 
-            r.status = stepStatus;
-            r.ackText = formatAckSummary(stepStatus, res);
-            acks.push({
-                step_id: r.id,
-                label: r.label,
-                action: r.action,
-                status: stepStatus,
-                result: res,
-                page_state_after: inspectActivePageMetadata()
-            });
-            repaintCard();
+            taskLogs.push({ ts: new Date().toISOString(), step_id: r.id, action: r.action, args: r.args, status: stepStatus, result: res });
+            acks.push({ step_id: r.id, label: r.label, action: r.action, status: stepStatus, result: res, page_state_after: inspectActivePageMetadata() });
 
-            // Halt only on hard blockers or critical navigation/form failures; coupon failure keeps form data intact
-            if (stepStatus === 'failed' && r.action !== 'apply_coupon') {
-                halted = true;
+            if (stepStatus === 'failed') {
+                if (!failedStep) failedStep = r.label;
+                if (r.action !== 'apply_coupon') halted = true;
             }
         }
 
-        // Persist finalized task card HTML into chat history so it stays visible across re-renders
-        var finalHtml = buildTaskCardHtml(cardTitle, rows);
+        var hasError = acks.some(function (a) { return a.status === 'failed'; });
+        var completedCount = acks.filter(function (a) { return a.status === 'success' || a.status === 'skipped'; }).length;
+        var finalMode = hasError ? 'error' : 'done';
+        var finalPct = hasError ? Math.round((completedCount / rows.length) * 100) : 100;
+        var finalStatus = hasError
+            ? (state.lang === 'bn' ? 'সমস্যা পাওয়া গেছে — লগ কপি করতে পারেন' : 'Issue detected — error log available')
+            : (state.lang === 'bn' ? 'সম্পন্ন হয়েছে' : 'Completed');
+
+        if (hasError) {
+            state.taskErrorLogs[taskId] = {
+                task_id: taskId,
+                title: cardTitle,
+                url: (getActiveWin().location && getActiveWin().location.href) || window.location.href,
+                checkout_steps: inspectActivePageMetadata().checkout_steps,
+                failed_step: failedStep,
+                logs: taskLogs
+            };
+        }
+
+        state.lastTask = { title: cardTitle, status: finalMode, completed: completedCount, total: rows.length };
+        var finalHtml = buildTaskBoxHtml(taskId, cardTitle, finalMode, finalPct, finalStatus, hasError);
         if (liveCardWrap) liveCardWrap.remove();
         state.messages.push({ role: 'assistant', text: '', html: finalHtml });
         saveSession();
         renderMessages();
 
-        var completedCount = acks.filter(function (a) { return a.status === 'success' || a.status === 'skipped'; }).length;
-        trackAiAction('run_task_plan', { title: cardTitle, completed: completedCount, total: rows.length });
+        trackAiAction('run_task_plan', { title: cardTitle, completed: completedCount, total: rows.length, has_error: hasError });
         return {
-            ok: acks.every(function (a) { return a.status !== 'failed'; }),
+            ok: !hasError,
             completed_count: completedCount,
             total_steps: rows.length,
             acks: acks,

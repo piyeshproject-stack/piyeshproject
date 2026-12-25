@@ -6,11 +6,15 @@ import {
     buildBrandHeadInjection,
     rewriteAnchorHref,
     escapeAttr,
-    serveNotFoundPage
+    serveNotFoundPage,
+    applyEdgeCacheHeaders
 } from '../_lib/brand.js';
 import { renderHomePage } from '../_lib/render-home.js';
 import { renderShopPage } from '../_lib/render-shop.js';
 import { renderProductPage } from '../_lib/render-product.js';
+import { onRequestGet as handlePolicies } from '../policies.js';
+import { onRequestGet as handleReturnPolicy } from '../return-policy.js';
+import { onRequestGet as handleTeam } from '../team.js';
 import { onRequestGet as handleSitemap } from '../sitemap.xml.js';
 import { onRequestGet as handleRobots } from '../robots.txt.js';
 
@@ -68,6 +72,17 @@ export async function onRequest(context) {
 
     if (rawSlug.toLowerCase() === 'robots.txt' && pathParts.length === 0) {
         return handleRobots(context);
+    }
+
+    // Mirror main-site SSR delegation when catch-all matches a single reserved SEO route
+    const slugLower = String(rawSlug || '').toLowerCase();
+    const isReadMethod = request.method === 'GET' || request.method === 'HEAD';
+    if (pathParts.length === 0 && isReadMethod) {
+        if (slugLower === 'product') return renderProductPage(context, null);
+        if (slugLower === 'shop') return renderShopPage(context, null);
+        if (slugLower === 'policies') return handlePolicies(context);
+        if (slugLower === 'return-policy') return handleReturnPolicy(context);
+        if (slugLower === 'team') return handleTeam(context);
     }
 
     if (isReservedSlug(rawSlug)) {
@@ -180,5 +195,10 @@ export async function onRequest(context) {
 
     const headers = new Headers(transformed.headers);
     headers.set('Content-Type', 'text/html; charset=utf-8');
+    if (subPageRaw === 'policies' || subPageRaw === 'team') {
+        applyEdgeCacheHeaders(headers, request, 3600);
+    } else {
+        headers.set('Cache-Control', 'private, no-store, max-age=0');
+    }
     return new Response(transformed.body, { status: transformed.status, headers });
 }

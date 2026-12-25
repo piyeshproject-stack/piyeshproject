@@ -1,4 +1,4 @@
-import { ensureBrandSchema, getAllActiveBrands } from './_lib/brand.js';
+import { ensureBrandSchema, getAllActiveBrands, resolveProductCanonicalBrand } from './_lib/brand.js';
 
 export async function onRequestGet(context) {
     const { request, env } = context;
@@ -7,6 +7,7 @@ export async function onRequestGet(context) {
     let siteUrl = url.origin;
     let products = [];
     let categories = [];
+    let productCategories = [];
     let brands = [];
 
     if (env.DB) {
@@ -22,13 +23,16 @@ export async function onRequestGet(context) {
 
             brands = await getAllActiveBrands(env);
 
-            const pRes = await env.DB.prepare(
-                "SELECT id, name, gallery_images, variants, brand_id, created_at FROM products WHERE is_active = 1 ORDER BY created_at DESC LIMIT 1000"
-            ).all();
+            const [pRes, cRes, pcRes] = await Promise.all([
+                env.DB.prepare(
+                    "SELECT id, name, gallery_images, variants, brand_id, created_at FROM products WHERE is_active = 1 ORDER BY created_at DESC LIMIT 1000"
+                ).all(),
+                env.DB.prepare("SELECT * FROM categories WHERE is_active = 1").all().catch(() => ({ results: [] })),
+                env.DB.prepare("SELECT product_id, category_id FROM product_categories").all().catch(() => ({ results: [] }))
+            ]);
             products = pRes.results || [];
-
-            const cRes = await env.DB.prepare("SELECT id, brand_id FROM categories WHERE is_active = 1").all();
             categories = cRes.results || [];
+            productCategories = pcRes.results || [];
         } catch (e) {}
     }
 
@@ -37,6 +41,15 @@ export async function onRequestGet(context) {
     }
 
     const brandMap = new Map(brands.map(b => [b.id, b]));
+    const catMap = new Map(categories.map(c => [c.id, c]));
+    const prodToCats = new Map();
+    productCategories.forEach(pc => {
+        if (!pc || !pc.product_id || !pc.category_id) return;
+        const c = catMap.get(pc.category_id);
+        if (!c) return;
+        if (!prodToCats.has(pc.product_id)) prodToCats.set(pc.product_id, []);
+        prodToCats.get(pc.product_id).push(c);
+    });
     const today = new Date().toISOString().split('T')[0];
 
     function escXml(str) {
@@ -94,10 +107,11 @@ export async function onRequestGet(context) {
   </url>`;
     }
 
-    // Active Products with canonical Brand or Main URLs
+    // Active Products with exact canonical Brand or Main URLs matching render-product.js (zero 301s in sitemap)
     for (const prod of products) {
         if (prod.brand_id && !brandMap.has(prod.brand_id)) continue;
-        const pb = prod.brand_id ? brandMap.get(prod.brand_id) : null;
+        const prodCats = prodToCats.get(prod.id) || [];
+        const { canonicalBrand: pb } = resolveProductCanonicalBrand(prod, prodCats, brandMap, null);
         const prefix = pb ? `/${encodeURIComponent(pb.slug)}` : '';
 
         let prodDate = today;
@@ -152,7 +166,8 @@ export async function onRequestGet(context) {
     return new Response(xml, {
         headers: {
             'Content-Type': 'application/xml; charset=utf-8',
-            'Cache-Control': 'public, max-age=300, s-maxage=300',
+            'Cache-Control': 'public, max-age=0, s-maxage=3600, stale-while-revalidate=300',
+            'CDN-Cache-Control': 'public, max-age=3600, stale-while-revalidate=300',
             'Access-Control-Allow-Origin': '*'
         }
     });

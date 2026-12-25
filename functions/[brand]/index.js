@@ -1,5 +1,12 @@
 import { resolveBrand, isReservedSlug, redirectDuplicateHostPath, serveNotFoundPage } from '../_lib/brand.js';
 import { renderHomePage } from '../_lib/render-home.js';
+import { renderShopPage } from '../_lib/render-shop.js';
+import { renderProductPage } from '../_lib/render-product.js';
+import { onRequestGet as handlePolicies } from '../policies.js';
+import { onRequestGet as handleReturnPolicy } from '../return-policy.js';
+import { onRequestGet as handleTeam } from '../team.js';
+import { onRequestGet as handleSitemap } from '../sitemap.xml.js';
+import { onRequestGet as handleRobots } from '../robots.txt.js';
 
 export async function onRequest(context) {
     const { request, env, params } = context;
@@ -34,6 +41,21 @@ export async function onRequest(context) {
                 headers: { 'Content-Type': 'application/json' }
             });
         }
+    }
+
+    // CRITICAL SSR FIX: Cloudflare Pages matches single-segment routes (/product, /shop, etc.)
+    // against [brand]/index.js before sibling functions. Delegate public GET/HEAD SEO routes
+    // directly to their SSR handlers so main-site pages never fall back to static skeletons.
+    const slugLower = String(rawSlug || '').toLowerCase();
+    const isReadMethod = request.method === 'GET' || request.method === 'HEAD';
+    if (isReadMethod) {
+        if (slugLower === 'product') return renderProductPage(context, null);
+        if (slugLower === 'shop') return renderShopPage(context, null);
+        if (slugLower === 'policies') return handlePolicies(context);
+        if (slugLower === 'return-policy') return handleReturnPolicy(context);
+        if (slugLower === 'team') return handleTeam(context);
+        if (slugLower === 'sitemap.xml') return handleSitemap(context);
+        if (slugLower === 'robots.txt') return handleRobots(context);
     }
 
     // If it matches a reserved route or static asset (e.g., /cart, /checkout, /login), fall through to static assets
