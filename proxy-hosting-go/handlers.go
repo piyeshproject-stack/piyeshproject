@@ -234,6 +234,145 @@ func HandleCheckoutDataNative(ctx context.Context, d1 *D1Client, brandSlug strin
 	return http.StatusOK, "application/json; charset=utf-8", out, err
 }
 
+const (
+	aiVoucherB36      = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	minAiSubtotalBDT  = 800.0
+	defaultMaxAiDisc  = 50
+)
+
+func normalizeBdPhoneGo(raw string) string {
+	var b strings.Builder
+	for _, r := range raw {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	d := b.String()
+	if len(d) == 13 && strings.HasPrefix(d, "880") {
+		d = d[2:]
+	} else if len(d) == 10 && strings.HasPrefix(d, "1") {
+		d = "0" + d
+	}
+	return d
+}
+
+// decodeAiBargainCode decodes the systematic 8-char checksummed AI voucher (RX + s1s2 + e1e2 + c1c2)
+// and also accepts legacy RXAI<amount> codes.
+func decodeAiBargainCode(raw string) (int, bool) {
+	c := strings.ToUpper(strings.TrimSpace(strings.Split(raw, "|v1|")[0]))
+	if len(c) == 8 && strings.HasPrefix(c, "RX") {
+		idx := make([]int, 6)
+		for i := 0; i < 6; i++ {
+			pos := strings.IndexByte(aiVoucherB36, c[i+2])
+			if pos < 0 {
+				return 0, false
+			}
+			idx[i] = pos
+		}
+		s1, s2, e1, e2, c1, c2 := idx[0], idx[1], idx[2], idx[3], idx[4], idx[5]
+		mask := ((s1*37 + s2*13 + 73) % 899) + 100
+		amount := ((e1*36 + e2) - mask + 1296) % 1296
+		expectedChk := (s1*17 + s2*29 + amount*43 + 197) % 1296
+		if amount < 1 || amount > 500 || expectedChk != (c1*36+c2) {
+			return 0, false
+		}
+		return amount, true
+	}
+	if strings.HasPrefix(c, "RXAI") && len(c) > 4 && len(c) <= 8 {
+		n := 0
+		for i := 4; i < len(c); i++ {
+			if c[i] < '0' || c[i] > '9' {
+				return 0, false
+			}
+			n = n*10 + int(c[i]-'0')
+		}
+		if n >= 1 && n <= 9999 {
+			return n, true
+		}
+	}
+	return 0, false
+}
+
+// validateAiBargainCode checks maxAiDiscount (default 50), product subtotal >= 800, and 1x/phone/30d.
+func validateAiBargainCode(ctx context.Context, d1 *D1Client, code string, promoDiscount float64, itemsRaw any, subtotalFallback float64, phone string) (int, float64, string, bool) {
+	amt, isAi := decodeAiBargainCode(code)
+	if !isAi {
+		return 0, 0, "", false
+	}
+	maxDisc := defaultMaxAiDisc
+	if sRows, err := d1.Query(ctx, "SELECT ai_config FROM settings WHERE id = 1", nil); err == nil && len(sRows) > 0 {
+		aiStr := strVal(sRows[0]["ai_config"])
+		if aiStr != "" {
+			var cfg map[string]any
+			if json.Unmarshal([]byte(aiStr), &cfg) == nil {
+				if mv, ok := cfg["maxAiDiscount"]; ok && mv != nil {
+					parsed := int(numVal(mv))
+					if parsed >= 0 {
+						if parsed > 5000 {
+							parsed = 5000
+						}
+						maxDisc = parsed
+					}
+				}
+			}
+		}
+	}
+	if maxDisc <= 0 {
+		return 0, 0, "⛔ AI discount is currently disabled", true
+	}
+	if amt < 1 || amt > maxDisc {
+		return 0, 0, fmt.Sprintf("⛔ Maximum allowed discount is ৳%d", maxDisc), true
+	}
+	if promoDiscount > float64(amt) || promoDiscount > float64(maxDisc) {
+		return 0, 0, fmt.Sprintf("⛔ Invalid AI discount amount (max ৳%d)", maxDisc), true
+	}
+
+	var prodSubtotal float64
+	var itemsList []any
+	switch v := itemsRaw.(type) {
+	case []any:
+		itemsList = v
+	case string:
+		_ = json.Unmarshal([]byte(v), &itemsList)
+	}
+	if len(itemsList) > 0 {
+		for _, rawIt := range itemsList {
+			if m, ok := rawIt.(map[string]any); ok {
+				qty := numVal(m["quantity"])
+				if qty < 1 {
+					qty = 1
+				}
+				prodSubtotal += numVal(m["price"]) * qty
+			}
+		}
+	} else {
+		prodSubtotal = subtotalFallback
+	}
+
+	if prodSubtotal < minAiSubtotalBDT {
+		return 0, 0, "⛔ এই ডিসকাউন্ট পেতে প্রোডাক্টের মোট মূল্য কমপক্ষে ৳800 হতে হবে (ডেলিভারি চার্জ ছাড়া)", true
+	}
+	if prodSubtotal <= float64(amt) {
+		return 0, 0, "⛔ Discount cannot exceed product subtotal", true
+	}
+
+	normPhone := normalizeBdPhoneGo(phone)
+	if len(normPhone) >= 10 {
+		cutoff := time.Now().Add(-30 * 24 * time.Hour).UTC().Format(time.RFC3339)
+		if recent, err := d1.Query(ctx, "SELECT promo_code, customer_phone FROM orders WHERE promo_code IS NOT NULL AND promo_code != '' AND LOWER(COALESCE(status,'')) != 'cancelled' AND created_at >= ? LIMIT 200", []any{cutoff}); err == nil {
+			for _, row := range recent {
+				if normalizeBdPhoneGo(strVal(row["customer_phone"])) == normPhone {
+					if _, ok := decodeAiBargainCode(strVal(row["promo_code"])); ok {
+						return 0, 0, "⛔ এই মোবাইল নাম্বারে গত ৩০ দিনে AI ডিসকাউন্ট একবার ব্যবহার করা হয়েছে। প্রতি মাসে ১ বার প্রযোজ্য।", true
+					}
+				}
+			}
+		}
+	}
+
+	return amt, prodSubtotal, "", true
+}
+
 func HandleVerifyPromoNative(ctx context.Context, d1 *D1Client, bodyBytes []byte) (int, string, []byte) {
 	var body map[string]any
 	if err := json.Unmarshal(bodyBytes, &body); err != nil {
@@ -243,6 +382,33 @@ func HandleVerifyPromoNative(ctx context.Context, d1 *D1Client, bodyBytes []byte
 	if code == "" {
 		return http.StatusBadRequest, "application/json", []byte(`{"success":false,"error":"Promo code required"}`)
 	}
+
+	// Systematic 8-char AI bargain voucher (plus legacy RXAI<amt>) check before DB lookup.
+	if amt, prodSub, errMsg, isAi := validateAiBargainCode(ctx, d1, code, 0, body["items"], 0, strVal(body["phone"])); isAi {
+		if errMsg != "" {
+			out, _ := json.Marshal(map[string]any{"success": false, "valid": false, "error": errMsg})
+			return http.StatusBadRequest, "application/json; charset=utf-8", out
+		}
+		out, _ := json.Marshal(map[string]any{
+			"success": true,
+			"valid":   true,
+			"source":  "go_d1",
+			"promo": map[string]any{
+				"code":                  code,
+				"discount_type":         "fixed",
+				"discount_value":        amt,
+				"is_active":             true,
+				"is_ai_private":         true,
+				"applicable_products":   []any{},
+				"applicable_categories": []any{},
+				"applicable_districts":  []any{},
+				"applicable_payments":   []any{},
+			},
+			"eligible_subtotal": prodSub,
+		})
+		return http.StatusOK, "application/json; charset=utf-8", out
+	}
+
 	rows, err := d1.Query(ctx, "SELECT * FROM promos WHERE UPPER(code) = ? AND is_active = 1 LIMIT 1", []any{code})
 	if err != nil {
 		return http.StatusBadGateway, "application/json", []byte(`{"success":false,"error":"database unavailable"}`)
@@ -344,6 +510,13 @@ func HandleSaveOrderNative(ctx context.Context, d1 *D1Client, bodyBytes []byte) 
 		orderType := strVal(b["order_type"])
 		if orderType == "" {
 			orderType = "delivery"
+		}
+
+		if promoStr := strVal(b["promo_code"]); promoStr != "" {
+			if _, _, errMsg, isAi := validateAiBargainCode(ctx, d1, promoStr, numVal(b["promo_discount"]), b["items"], numVal(b["subtotal"]), strVal(b["customer_phone"])); isAi && errMsg != "" {
+				out, _ := json.Marshal(map[string]any{"success": false, "error": errMsg})
+				return http.StatusBadRequest, "application/json; charset=utf-8", out
+			}
 		}
 
 		params := []any{

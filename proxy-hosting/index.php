@@ -1587,10 +1587,91 @@ function normalizePhoneCouponCode($raw) {
     return $digits;
 }
 
-function validatePromoAgainstOrder($rawCode, $itemsArr, $district = '', $paymentMethod = '', $requireDistrict = false) {
+// Decodes systematic 8-char checksummed AI vouchers (RX + s1s2 + e1e2 + c1c2) and legacy RXAI<amt>.
+function decodeAiBargainCode($rawCode) {
+    $b36 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    $c = strtoupper(trim((string)explode('|v1|', (string)$rawCode)[0]));
+    if (preg_match('/^RX[0-9A-Z]{6}$/', $c)) {
+        $s1 = strpos($b36, $c[2]);
+        $s2 = strpos($b36, $c[3]);
+        $e1 = strpos($b36, $c[4]);
+        $e2 = strpos($b36, $c[5]);
+        $c1 = strpos($b36, $c[6]);
+        $c2 = strpos($b36, $c[7]);
+        if ($s1 === false || $s2 === false || $e1 === false || $e2 === false || $c1 === false || $c2 === false) return null;
+        $mask = (($s1 * 37 + $s2 * 13 + 73) % 899) + 100;
+        $amount = (($e1 * 36 + $e2) - $mask + 1296) % 1296;
+        $expectedChk = ($s1 * 17 + $s2 * 29 + $amount * 43 + 197) % 1296;
+        if ($amount < 1 || $amount > 500 || $expectedChk !== ($c1 * 36 + $c2)) return null;
+        return $amount;
+    }
+    if (preg_match('/^RXAI(\d{1,4})$/', $c, $m)) {
+        return intval($m[1]);
+    }
+    return null;
+}
+
+function validatePromoAgainstOrder($rawCode, $itemsArr, $district = '', $paymentMethod = '', $requireDistrict = false, $phone = '', $promoDiscount = 0) {
     $cleanPromo = strtoupper(trim((string)explode('|v1|', (string)$rawCode)[0]));
     if ($cleanPromo === '') {
         return ['ok' => false, 'status' => 400, 'error' => '⛔ অনুগ্রহ করে একটি কুপন কোড লিখুন।'];
+    }
+
+    $aiAmt = decodeAiBargainCode($cleanPromo);
+    if ($aiAmt !== null) {
+        $maxDisc = 50;
+        $sRows = d1Query("SELECT ai_config FROM settings WHERE id = 1");
+        if (!empty($sRows[0]['ai_config'])) {
+            $cfg = is_string($sRows[0]['ai_config']) ? json_decode($sRows[0]['ai_config'], true) : $sRows[0]['ai_config'];
+            if (is_array($cfg) && isset($cfg['maxAiDiscount']) && is_numeric($cfg['maxAiDiscount']) && intval($cfg['maxAiDiscount']) >= 0) {
+                $maxDisc = min(5000, intval(round($cfg['maxAiDiscount'])));
+            }
+        }
+        if ($maxDisc <= 0) {
+            return ['ok' => false, 'status' => 400, 'error' => '⛔ AI discount is currently disabled'];
+        }
+        if ($aiAmt < 1 || $aiAmt > $maxDisc || floatval($promoDiscount) > $aiAmt || floatval($promoDiscount) > $maxDisc) {
+            return ['ok' => false, 'status' => 400, 'error' => "⛔ Maximum allowed discount is ৳{$maxDisc}"];
+        }
+        $prodSub = 0;
+        foreach ((is_array($itemsArr) ? $itemsArr : []) as $it) {
+            if (!is_array($it)) continue;
+            $prodSub += floatval($it['price'] ?? 0) * max(1, intval($it['quantity'] ?? 1));
+        }
+        if ($prodSub < 800) {
+            return ['ok' => false, 'status' => 400, 'error' => '⛔ এই ডিসকাউন্ট পেতে প্রোডাক্টের মোট মূল্য কমপক্ষে ৳800 হতে হবে (ডেলিভারি চার্জ ছাড়া)'];
+        }
+        if ($prodSub <= $aiAmt) {
+            return ['ok' => false, 'status' => 400, 'error' => '⛔ Discount cannot exceed product subtotal'];
+        }
+        $normPhone = normalizePhoneCouponCode($phone);
+        if (strlen($normPhone) >= 10) {
+            $cutoff = gmdate('Y-m-d\TH:i:s\Z', time() - 30 * 86400);
+            $recent = d1Query(
+                "SELECT promo_code, customer_phone FROM orders WHERE promo_code IS NOT NULL AND promo_code != '' AND LOWER(COALESCE(status,'')) != 'cancelled' AND created_at >= ? LIMIT 200",
+                [$cutoff]
+            );
+            foreach ($recent as $row) {
+                if (normalizePhoneCouponCode($row['customer_phone'] ?? '') === $normPhone && decodeAiBargainCode($row['promo_code'] ?? '') !== null) {
+                    return ['ok' => false, 'status' => 400, 'error' => '⛔ এই মোবাইল নাম্বারে গত ৩০ দিনে AI ডিসকাউন্ট একবার ব্যবহার করা হয়েছে। প্রতি মাসে ১ বার প্রযোজ্য।'];
+                }
+            }
+        }
+        return [
+            'ok' => true,
+            'promo' => [
+                'code' => $cleanPromo,
+                'discount_type' => 'fixed',
+                'discount_value' => $aiAmt,
+                'is_active' => true,
+                'is_ai_private' => true,
+                'applicable_products' => [],
+                'applicable_categories' => [],
+                'applicable_districts' => [],
+                'applicable_payments' => [],
+            ],
+            'eligible_subtotal' => $prodSub,
+        ];
     }
     $prRows = d1Query(
         "SELECT * FROM promos WHERE (UPPER(code) = ? OR UPPER(code) LIKE ?) AND COALESCE(is_repeated_config, 0) = 0 LIMIT 1",
@@ -1727,7 +1808,8 @@ if (strpos($endpoint, 'verify-promo') !== false && $method === 'POST') {
     $code     = (string)($body['code'] ?? '');
     $itemsArr = is_array($body['items'] ?? null) ? $body['items'] : [];
     $district = (string)($body['district'] ?? '');
-    $check    = validatePromoAgainstOrder($code, $itemsArr, $district, '', true);
+    $phone    = (string)($body['phone'] ?? '');
+    $check    = validatePromoAgainstOrder($code, $itemsArr, $district, '', true, $phone, 0);
     if (!$check['ok']) {
         http_response_code($check['status'] ?? 400);
         echo json_encode(['success' => false, 'error' => $check['error']], JSON_UNESCAPED_UNICODE);
@@ -1788,7 +1870,9 @@ if (strpos($endpoint, 'save-order') !== false && $method === 'POST') {
                 $itemsArr,
                 (string)($ord['district'] ?? ''),
                 (string)($ord['payment_method'] ?? ''),
-                false
+                false,
+                (string)($ord['customer_phone'] ?? ''),
+                floatval($ord['promo_discount'] ?? 0)
             );
             if (!$pCheck['ok']) {
                 http_response_code($pCheck['status'] ?? 400);

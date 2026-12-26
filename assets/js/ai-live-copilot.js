@@ -1356,7 +1356,7 @@
             '12. ON-DEMAND DATA FETCH: Use fetch_device_data(target="coupons" | "cart" | "products" | "page_url") anytime you need live coupons, cart items, product details, or any store page content without reloading.\n' +
             '13. ORDER TRACKING: Use track_my_order(order_id, phone) when customer wants order status. If from_cache=true, clearly say this is the latest cached update (data refreshes quickly) and direct them to click the live tracking button below for real-time courier status.\n' +
             '14. SAVED CUSTOMER PROFILES: If SAVED_PROFILES has entries, ask whether to reuse the saved name/phone/address (or ask which profile #1/#2/#3 to use when multiple exist) before filling checkout!\n' +
-            '15. PRIVATE AI BARGAINING DISCOUNT: Maximum allowed private discount is ৳' + getAiMaxDiscount() + ' on PRODUCT SUBTOTAL ONLY (never delivery charge). Negotiate politely using small round figures first (e.g. ৳10, ৳20, ৳30) up to max ৳' + getAiMaxDiscount() + '. When agreed, call apply_ai_bargain_discount(amount). NEVER reveal internal code names!\n' +
+            '15. PRIVATE AI BARGAINING LADDER (NO PERCENTAGE, NO INSTANT MAX): Maximum private discount is ৳' + getAiMaxDiscount() + ' on PRODUCT SUBTOTAL ONLY (multiple products combined allowed, NEVER delivery charge or addons). Eligibility: product subtotal MUST be at least ৳800, and each phone number can use an AI discount ONCE per 30 days. Negotiate realistically step-by-step: start by politely defending the price (৳0, highlight value/quality). Only after repeated genuine negotiation, step up gradually (৳10 → ৳20 → ৳24/৳30 → max ৳' + getAiMaxDiscount() + '). NEVER mention percentages or reveal the code pattern! When agreed, call apply_ai_bargain_discount(amount).\n' +
             '16. VISUAL MINI CARDS & BUDGET/SIZE: When on /checkout or when a quick visual preview helps, call show_mini_cards so customer sees photo/price/+Cart/Full View inside chat without leaving Checkout! Help pick sizes/budgets thoughtfully.\n\n' +
             'STATE: ' + JSON.stringify(pm) + '\n' +
             (loadSavedProfiles().length ? ('SAVED_PROFILES: ' + JSON.stringify(loadSavedProfiles()) + '\n') : '') +
@@ -1893,9 +1893,27 @@
             };
         }
 
+        // Systematic 8-character checksummed AI voucher (RX + s1s2 + e1e2 + c1c2, base36).
+        // Server independently decodes, verifies checksum, caps <= maxAiDiscount, enforces subtotal >= 800 & 1x/phone/30d.
+        function encodeAiBargainCode(amount) {
+            var B36 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+            var amt = Math.max(1, Math.min(500, Math.round(Number(amount) || 0)));
+            var s1 = Math.floor(Math.random() * 36);
+            var s2 = Math.floor(Math.random() * 36);
+            var mask = ((s1 * 37 + s2 * 13 + 73) % 899) + 100;
+            var enc = (amt + mask) % 1296;
+            var e1 = Math.floor(enc / 36);
+            var e2 = enc % 36;
+            var chk = (s1 * 17 + s2 * 29 + amt * 43 + 197) % 1296;
+            var c1 = Math.floor(chk / 36);
+            var c2 = chk % 36;
+            return 'RX' + B36[s1] + B36[s2] + B36[e1] + B36[e2] + B36[c1] + B36[c2];
+        }
+
         if (name === 'apply_ai_bargain_discount') {
             var maxDisc = getAiMaxDiscount();
             var reqAmt = Math.round(Number(args.amount) || 0);
+            var MIN_AI_SUBTOTAL = 800;
             if (maxDisc <= 0) {
                 flashOrbMood('alert', 2000);
                 return { ok: false, reason: 'ai_discount_disabled', max_allowed: 0 };
@@ -1904,15 +1922,30 @@
                 flashOrbMood('alert', 2000);
                 return { ok: false, reason: 'exceeds_max_discount', max_allowed: maxDisc };
             }
-            var privCode = 'RXAI' + reqAmt;
+            var privCode = encodeAiBargainCode(reqAmt);
             if (inspectActivePageMetadata().page === 'checkout') {
                 var promoAck = await executeTool('apply_promo_code', { code: privCode });
                 flashOrbMood(promoAck && promoAck.ok ? 'success' : 'alert', 2200);
-                return { ok: Boolean(promoAck && promoAck.ok), discount_applied: promoAck && promoAck.ok ? reqAmt : 0, max_allowed: maxDisc, message: promoAck && promoAck.message };
+                return {
+                    ok: Boolean(promoAck && promoAck.ok),
+                    code: privCode,
+                    discount_applied: promoAck && promoAck.ok ? reqAmt : 0,
+                    max_allowed: maxDisc,
+                    min_product_subtotal: MIN_AI_SUBTOTAL,
+                    message: (promoAck && promoAck.message) || 'Eligibility requires product subtotal >= ৳800 (excluding delivery) and 1 use per phone per 30 days.'
+                };
             }
             try { sessionStorage.setItem('__rx_pending_ai_promo', privCode); } catch (e) {}
             flashOrbMood('success', 2000);
-            return { ok: true, pending_checkout: true, discount_amount: reqAmt, max_allowed: maxDisc, message: 'Discount saved — will apply automatically at checkout.' };
+            return {
+                ok: true,
+                pending_checkout: true,
+                code: privCode,
+                discount_amount: reqAmt,
+                max_allowed: maxDisc,
+                min_product_subtotal: MIN_AI_SUBTOTAL,
+                message: 'Discount voucher saved — auto-applies at checkout when product subtotal is ৳800+ (excluding delivery, 1 use per phone per 30 days).'
+            };
         }
 
         if (name === 'track_my_order') {

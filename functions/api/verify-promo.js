@@ -23,11 +23,42 @@ export async function onRequestPost(context) {
         const itemsArr = Array.isArray(body.items) ? body.items : [];
         const district = String(body.district || "").trim();
 
-        // Private AI bargaining discount codes (RXAI<amount>) — validated server-side ONLY on product subtotal
-        // (never on delivery charge or addons) against settings.ai_config.maxAiDiscount (default ৳50).
-        const aiBargainMatch = /^RXAI(\d{1,4})$/i.exec(cleanCode);
-        if (aiBargainMatch) {
-            const reqAmt = parseInt(aiBargainMatch[1], 10);
+        const B36 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        const MIN_AI_SUBTOTAL = 800;
+
+        const normalizeBdPhone = (raw) => {
+            let d = String(raw || "").replace(/\D+/g, "");
+            if (d.length === 13 && d.startsWith("880")) d = d.slice(2);
+            else if (d.length === 10 && d.startsWith("1")) d = "0" + d;
+            return d;
+        };
+
+        // Decodes systematic 8-char checksummed AI vouchers (RX + s1s2 + e1e2 + c1c2) plus legacy RXAI<amt>.
+        const decodeAiBargainCode = (code) => {
+            const c = String(code || "").split("|v1|")[0].trim().toUpperCase();
+            if (/^RX[0-9A-Z]{6}$/.test(c)) {
+                const s1 = B36.indexOf(c[2]);
+                const s2 = B36.indexOf(c[3]);
+                const e1 = B36.indexOf(c[4]);
+                const e2 = B36.indexOf(c[5]);
+                const c1 = B36.indexOf(c[6]);
+                const c2 = B36.indexOf(c[7]);
+                if (s1 < 0 || s2 < 0 || e1 < 0 || e2 < 0 || c1 < 0 || c2 < 0) return null;
+                const mask = ((s1 * 37 + s2 * 13 + 73) % 899) + 100;
+                const amount = ((e1 * 36 + e2) - mask + 1296) % 1296;
+                const expectedChk = (s1 * 17 + s2 * 29 + amount * 43 + 197) % 1296;
+                if (amount < 1 || amount > 500 || expectedChk !== (c1 * 36 + c2)) return null;
+                return amount;
+            }
+            const legacy = /^RXAI(\d{1,4})$/i.exec(c);
+            return legacy ? parseInt(legacy[1], 10) : null;
+        };
+
+        // Private AI bargaining vouchers — validated strictly on product subtotal ONLY (>= ৳800),
+        // capped at settings.ai_config.maxAiDiscount (default ৳50), and limited to 1 use per phone per 30 days.
+        const aiBargainAmt = decodeAiBargainCode(cleanCode);
+        if (aiBargainAmt !== null) {
+            const reqAmt = aiBargainAmt;
             let maxAiDiscount = 50;
             try {
                 const sRow = await env.DB.prepare("SELECT ai_config FROM settings WHERE id = 1").first();
@@ -50,14 +81,37 @@ export async function onRequestPost(context) {
                 if (!it || typeof it !== "object") continue;
                 productSubtotal += Number(it.price || 0) * Math.max(1, Number(it.quantity || 1));
             }
+            if (productSubtotal < MIN_AI_SUBTOTAL) {
+                return new Response(JSON.stringify({
+                    success: false,
+                    error: `⛔ এই ডিসকাউন্ট পেতে প্রোডাক্টের মোট মূল্য কমপক্ষে ৳${MIN_AI_SUBTOTAL} হতে হবে (ডেলিভারি চার্জ ছাড়া)`
+                }), { status: 400, headers: CORS });
+            }
             if (productSubtotal <= reqAmt) {
                 return new Response(JSON.stringify({ success: false, error: "⛔ Discount cannot exceed product subtotal" }), { status: 400, headers: CORS });
+            }
+
+            const normPhone = normalizeBdPhone(body.phone || "");
+            if (normPhone.length >= 10) {
+                const cutoffIso = new Date(Date.now() - 30 * 86400000).toISOString();
+                const recentRows = await env.DB.prepare(
+                    "SELECT promo_code, customer_phone FROM orders WHERE promo_code IS NOT NULL AND promo_code != '' AND LOWER(COALESCE(status,'')) != 'cancelled' AND created_at >= ? LIMIT 200"
+                ).bind(cutoffIso).all().catch(() => ({ results: [] }));
+                const usedRecently = (recentRows?.results || []).some((row) => {
+                    return normalizeBdPhone(row.customer_phone) === normPhone && decodeAiBargainCode(row.promo_code) !== null;
+                });
+                if (usedRecently) {
+                    return new Response(JSON.stringify({
+                        success: false,
+                        error: "⛔ এই মোবাইল নাম্বারে গত ৩০ দিনে AI ডিসকাউন্ট একবার ব্যবহার করা হয়েছে। প্রতি মাসে ১ বার প্রযোজ্য।"
+                    }), { status: 400, headers: CORS });
+                }
             }
 
             return new Response(JSON.stringify({
                 success: true,
                 promo: {
-                    code: `RXAI${reqAmt}`,
+                    code: cleanCode,
                     discount_type: "fixed",
                     discount_value: reqAmt,
                     is_active: true,

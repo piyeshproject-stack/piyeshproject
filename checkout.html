@@ -2168,7 +2168,8 @@ async function applyPromo(providedCode) {
     msg.style.color = '#666';
 
     var distVal = (document.getElementById('distSelect') && document.getElementById('distSelect').value) || '';
-    var payload = JSON.stringify({ code: code, items: cart, district: distVal });
+    var phoneVal = (document.getElementById('custPhone') && document.getElementById('custPhone').value) || '';
+    var payload = JSON.stringify({ code: code, items: cart, district: distVal, phone: phoneVal.trim() });
     var apiBase = (CONFIG.PROXY_API_URL || CONFIG.HF_API_BASE || '').replace(/\/+$/, '');
     var res = null;
 
@@ -3903,7 +3904,7 @@ function copyElementText(elId) {
         });
     </script>
     <script src="/assets/js/quick-variant-modal.js"></script>
-    <script src="/assets/js/whatsapp-float.js?v=20261227a" defer></script>
+    <script src="/assets/js/whatsapp-float.js?v=20261227b" defer></script>
 </body>
 </html>
 
