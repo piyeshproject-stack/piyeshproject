@@ -18,7 +18,7 @@ import { buildCtx, DIMS, explore, insightMap, INSIGHTS, METRICS } from "./insigh
 type LabMetric = Parameters<typeof explore>[1];
 type LabDim = Parameters<typeof explore>[2];
 import type { ToolDeclaration, ToolHandler } from "./adminAi";
-import type { Order, Promo, Status } from "../types";
+import type { Category, Order, Product, Promo, Status, Zone } from "../types";
 import type { useStore } from "../store";
 
 type AdminStore = ReturnType<typeof useStore>;
@@ -52,12 +52,94 @@ const ALLOWED_NAV_PATHS = new Set([
   "/settings",
 ]);
 
+const NAV_ALIASES: Record<string, string> = {
+  dashboard: "/dashboard",
+  home: "/dashboard",
+  "ড্যাশবোর্ড": "/dashboard",
+  "হোম": "/dashboard",
+  insights: "/insights",
+  lab: "/insights",
+  analytics: "/insights",
+  "রিপোর্ট": "/insights",
+  "ইনসাইটস": "/insights",
+  orders: "/orders",
+  order: "/orders",
+  "অর্ডার": "/orders",
+  "অর্ডারস": "/orders",
+  customers: "/customers",
+  customer: "/customers",
+  "কাস্টমার": "/customers",
+  products: "/products",
+  product: "/products",
+  "প্রোডাক্ট": "/products",
+  "পণ্য": "/products",
+  categories: "/categories",
+  category: "/categories",
+  "ক্যাটাগরি": "/categories",
+  brands: "/brands",
+  brand: "/brands",
+  "ব্র্যান্ড": "/brands",
+  banners: "/banners",
+  banner: "/banners",
+  "ব্যানার": "/banners",
+  sections: "/sections",
+  section: "/sections",
+  "সেকশন": "/sections",
+  promos: "/promos",
+  promo: "/promos",
+  coupon: "/promos",
+  coupons: "/promos",
+  "প্রোমো": "/promos",
+  "কুপন": "/promos",
+  reviews: "/reviews",
+  review: "/reviews",
+  "রিভিউ": "/reviews",
+  "video-reviews": "/video-reviews",
+  videos: "/video-reviews",
+  "ভিডিও": "/video-reviews",
+  delivery: "/delivery",
+  zones: "/delivery",
+  "ডেলিভারি": "/delivery",
+  addons: "/addons",
+  "অ্যাডঅন": "/addons",
+  theme: "/theme",
+  "থিম": "/theme",
+  tracking: "/tracking",
+  "ট্র্যাকিং": "/tracking",
+  settings: "/settings",
+  "সেটিংস": "/settings",
+};
+
+function resolveNavPath(rawInput: string): string | null {
+  const clean = String(rawInput || "").trim();
+  if (!clean) return null;
+  const qIdx = clean.indexOf("?");
+  const rawBase = (qIdx >= 0 ? clean.slice(0, qIdx) : clean).trim().replace(/\/+$/, "").toLowerCase();
+  const query = qIdx >= 0 ? clean.slice(qIdx) : "";
+  if (ALLOWED_NAV_PATHS.has(rawBase)) return rawBase + query;
+  const stripped = rawBase.replace(/^#?\/+/, "");
+  if (ALLOWED_NAV_PATHS.has(`/${stripped}`)) return `/${stripped}${query}`;
+  if (NAV_ALIASES[stripped]) return NAV_ALIASES[stripped] + query;
+  if (NAV_ALIASES[rawBase]) return NAV_ALIASES[rawBase] + query;
+  // Fuzzy substring match for Bangla/English phrases like "অর্ডার পেজে যাও" or "go to products"
+  for (const [alias, target] of Object.entries(NAV_ALIASES)) {
+    if (alias.length >= 3 && stripped.includes(alias)) return target + query;
+  }
+  return null;
+}
+
 export const ADMIN_SAFETY_PROMPT = `
 [HARD SAFETY & PERMISSION BOUNDARIES]
 1. You have ZERO permission to delete, remove, wipe, or purge any order, product, category, brand, banner, section, promo, review, video, staff account, or database record. Refuse any delete request politely.
-2. You have ZERO permission to modify Store Settings (payments, Telegram bots, API keys, SEO, maintenance mode, delivery charges, staff credentials, permissions, or raw SQL). Refuse settings-change requests politely and tell the admin to update Settings manually.
-3. For allowed non-delete writes (moving an order forward, updating courier/note, approving a review, creating a promo code, or saving a new learned AI rule), you MUST call the corresponding \`propose_*\` tool so the admin can review and manually Approve/Cancel.
-4. Always use read tools to inspect real live store data before answering — never guess counts, revenue, margins, or customer history.
+2. You have ZERO permission to modify Store Settings (payments, Telegram bots, API keys, SEO, maintenance mode, staff credentials, permissions, or raw SQL). Refuse settings-change requests politely and tell the admin to update Settings manually.
+3. You DO have full permission to navigate admin pages using \`navigate_admin_page\` (supports English & Bangla names like /orders, অর্ডার, প্রোডাক্ট, ইনসাইটস, কুপন, ডেলিভারি, সেটিংস, etc.) — navigate immediately when asked!
+4. You DO have permission to propose non-delete creates/edits (ALWAYS call the matching \`propose_*\` tool so the admin can manually Approve/Cancel — NEVER claim you lack permission for these):
+   - \`propose_order_status_update\`, \`propose_order_note_update\`
+   - \`propose_update_product\`, \`propose_create_product\`
+   - \`propose_toggle_item_active\` (product | promo | banner | section | video)
+   - \`propose_create_category\`, \`propose_update_delivery_zone\`
+   - \`propose_approve_review\`, \`propose_create_promo\`, \`propose_teach_ai_rule\`
+5. Always use read tools to inspect real live store data before answering — never guess counts, revenue, margins, or customer history.
 `.trim();
 
 export interface PendingAiProposal {
@@ -67,7 +149,12 @@ export interface PendingAiProposal {
     | "propose_order_note_update"
     | "propose_approve_review"
     | "propose_create_promo"
-    | "propose_teach_ai_rule";
+    | "propose_teach_ai_rule"
+    | "propose_update_product"
+    | "propose_create_product"
+    | "propose_toggle_item_active"
+    | "propose_create_category"
+    | "propose_update_delivery_zone";
   title: string;
   summary: string;
   warning?: string;
@@ -255,6 +342,82 @@ export const ADMIN_AI_TOOL_DECLARATIONS: ToolDeclaration[] = [
       required: ["rule"],
     },
   },
+  {
+    name: "propose_update_product",
+    description: "Propose editing an existing product (name, price, flash discount, cost, active, featured, desc, tags, seoKeywords). Requires manual admin approval; never deletes.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        productId: { type: "STRING", description: "Exact product ID (optional if search matches uniquely)" },
+        search: { type: "STRING", description: "Product name or SKU to locate if productId is unknown" },
+        name: { type: "STRING" },
+        price: { type: "NUMBER" },
+        flash: { type: "NUMBER", description: "Flash discount amount in BDT" },
+        cost: { type: "NUMBER" },
+        active: { type: "BOOLEAN" },
+        featured: { type: "BOOLEAN" },
+        desc: { type: "STRING" },
+        tags: { type: "STRING" },
+        seoKeywords: { type: "STRING" },
+      },
+    },
+  },
+  {
+    name: "propose_create_product",
+    description: "Propose creating a new product (requires manual admin approval; never deletes).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        name: { type: "STRING" },
+        price: { type: "NUMBER" },
+        flash: { type: "NUMBER" },
+        cost: { type: "NUMBER" },
+        categoryId: { type: "STRING" },
+        brandId: { type: "STRING" },
+        desc: { type: "STRING" },
+        tags: { type: "STRING" },
+        active: { type: "BOOLEAN" },
+      },
+      required: ["name", "price"],
+    },
+  },
+  {
+    name: "propose_toggle_item_active",
+    description: "Propose activating or deactivating a product, promo, banner, section, or video review (never deletes).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        kind: { type: "STRING", description: "product | promo | banner | section | video" },
+        itemId: { type: "STRING", description: "Target item ID (or promo code for promo)" },
+        active: { type: "BOOLEAN" },
+      },
+      required: ["kind", "itemId", "active"],
+    },
+  },
+  {
+    name: "propose_create_category",
+    description: "Propose creating a new category (requires manual admin approval; never deletes).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        name: { type: "STRING" },
+        active: { type: "BOOLEAN" },
+      },
+      required: ["name"],
+    },
+  },
+  {
+    name: "propose_update_delivery_zone",
+    description: "Propose updating a delivery zone's charge or name (requires manual admin approval; never deletes).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        zoneId: { type: "STRING" },
+        name: { type: "STRING", description: "Zone name to match (if zoneId omitted) or new name" },
+        charge: { type: "NUMBER", description: "New delivery charge in BDT" },
+      },
+    },
+  },
 ];
 
 function buildInsightsContext(store: AdminStore, days = 30, brandId = "all") {
@@ -310,11 +473,25 @@ function compactOrder(o: Order) {
 }
 
 export function createAdminToolExecutor(
-  store: AdminStore,
+  getStore: () => AdminStore,
   onProposeAction: (proposal: PendingAiProposal) => void
 ): ToolHandler {
+  // Always read the latest hydrated store ref so long-lived Live WebSocket sessions never see stale empty arrays.
+  const getFreshStore = async (waitForData = true): Promise<AdminStore> => {
+    let s = getStore();
+    if (waitForData && s.loading) {
+      const deadline = Date.now() + 4000;
+      while (getStore().loading && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      s = getStore();
+    }
+    return s;
+  };
+
   return async (name, args) => {
     const a = args || {};
+    const store = await getFreshStore(true);
 
     if (name === "get_store_overview") {
       const startToday = new Date();
@@ -547,12 +724,15 @@ export function createAdminToolExecutor(
 
     if (name === "navigate_admin_page") {
       const raw = String(a.path || "").trim();
-      const base = raw.split("?")[0];
-      if (!ALLOWED_NAV_PATHS.has(base)) {
-        return { ok: false, error: `Navigation to "${base}" is not allowed.` };
+      const resolved = resolveNavPath(raw);
+      if (!resolved) {
+        return {
+          ok: false,
+          error: `Navigation to "${raw}" is not recognized. Allowed pages: ${Array.from(ALLOWED_NAV_PATHS).join(", ")}`,
+        };
       }
-      go(raw);
-      return { ok: true, navigatedTo: raw };
+      go(resolved);
+      return { ok: true, navigatedTo: resolved };
     }
 
     // ── Non-delete write proposals (ALWAYS require manual admin Approve click) ──
@@ -660,6 +840,175 @@ export function createAdminToolExecutor(
       return { ok: true, pendingConfirmation: true, proposalId: proposal.id };
     }
 
+    if (name === "propose_update_product") {
+      if (!store.hasPerm("products", "edit")) return { ok: false, error: "Permission denied: cannot edit products." };
+      const pid = String(a.productId || "").trim();
+      const q = String(a.search || "").trim().toLowerCase();
+      let prod = pid ? store.products.items.find((x) => x.id === pid) : undefined;
+      if (!prod && q) {
+        const matches = store.products.items.filter((x) =>
+          `${x.name} ${x.sku}`.toLowerCase().includes(q)
+        );
+        if (matches.length === 1) prod = matches[0];
+        else if (matches.length > 1) {
+          return {
+            ok: false,
+            error: `Multiple products matched "${q}". Specify productId.`,
+            matches: matches.slice(0, 6).map((m) => ({ id: m.id, name: m.name, sku: m.sku, price: m.price })),
+          };
+        }
+      }
+      if (!prod) return { ok: false, error: `Product not found (${pid || q}).` };
+      const patch: Record<string, unknown> = {};
+      if (a.name !== undefined) patch.name = String(a.name).trim();
+      if (a.price !== undefined) patch.price = Math.max(0, Number(a.price));
+      if (a.flash !== undefined) patch.flash = Math.max(0, Number(a.flash));
+      if (a.cost !== undefined) patch.cost = Math.max(0, Number(a.cost));
+      if (a.active !== undefined) patch.active = Boolean(a.active);
+      if (a.featured !== undefined) patch.featured = Boolean(a.featured);
+      if (a.desc !== undefined) patch.desc = String(a.desc);
+      if (a.tags !== undefined) patch.tags = String(a.tags);
+      if (a.seoKeywords !== undefined) patch.seoKeywords = String(a.seoKeywords);
+      if (Object.keys(patch).length === 0) return { ok: false, error: "No product fields provided to update." };
+      const proposal: PendingAiProposal = {
+        id: `prop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        tool: "propose_update_product",
+        title: `Update product: ${prod.name}`,
+        summary: Object.entries(patch).map(([k, v]) => `${k}: ${String(v).slice(0, 48)}`).join(" • "),
+        payload: { productId: prod.id, patch },
+        status: "pending",
+      };
+      onProposeAction(proposal);
+      return { ok: true, pendingConfirmation: true, proposalId: proposal.id };
+    }
+
+    if (name === "propose_create_product") {
+      if (!store.hasPerm("products", "create")) return { ok: false, error: "Permission denied: cannot create products." };
+      const pName = String(a.name || "").trim();
+      const price = Math.max(0, Number(a.price));
+      if (!pName || !Number.isFinite(price)) return { ok: false, error: "Valid product name and price are required." };
+      const proposal: PendingAiProposal = {
+        id: `prop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        tool: "propose_create_product",
+        title: `Create product: ${pName}`,
+        summary: `৳${price}${a.flash ? ` (-৳${Number(a.flash)} flash)` : ""} • ${a.active === false ? "Inactive" : "Active"}`,
+        payload: {
+          name: pName,
+          price,
+          flash: Math.max(0, Number(a.flash || 0)),
+          cost: Math.max(0, Number(a.cost || 0)),
+          categoryId: String(a.categoryId || "").trim(),
+          brandId: String(a.brandId || "main").trim() || "main",
+          desc: String(a.desc || "").trim(),
+          tags: String(a.tags || "").trim(),
+          active: a.active !== false,
+        },
+        status: "pending",
+      };
+      onProposeAction(proposal);
+      return { ok: true, pendingConfirmation: true, proposalId: proposal.id };
+    }
+
+    if (name === "propose_toggle_item_active") {
+      const kind = String(a.kind || "").trim().toLowerCase();
+      const itemId = String(a.itemId || "").trim();
+      const active = Boolean(a.active);
+      const permMap: Record<string, string> = {
+        product: "products",
+        promo: "promos",
+        banner: "banners",
+        section: "sections",
+        video: "reviews",
+      };
+      const mod = permMap[kind];
+      if (!mod) return { ok: false, error: `Invalid kind "${kind}". Use product | promo | banner | section | video.` };
+      if (!store.hasPerm(mod, "edit")) return { ok: false, error: `Permission denied: cannot edit ${mod}.` };
+      let label = itemId;
+      let resolvedId = itemId;
+      if (kind === "product") {
+        const x = store.products.items.find((i) => i.id === itemId);
+        if (!x) return { ok: false, error: `Product "${itemId}" not found.` };
+        label = x.name;
+      } else if (kind === "promo") {
+        const x = store.promos.items.find((i) => i.id === itemId || i.code.toLowerCase() === itemId.toLowerCase());
+        if (!x) return { ok: false, error: `Promo "${itemId}" not found.` };
+        label = x.code;
+        resolvedId = x.id;
+      } else if (kind === "banner") {
+        const x = store.banners.items.find((i) => i.id === itemId);
+        if (!x) return { ok: false, error: `Banner "${itemId}" not found.` };
+        label = x.title || x.id;
+      } else if (kind === "section") {
+        const x = store.sections.items.find((i) => i.id === itemId);
+        if (!x) return { ok: false, error: `Section "${itemId}" not found.` };
+        label = x.title || x.id;
+      } else if (kind === "video") {
+        const x = store.customerVideos.items.find((i) => i.id === itemId);
+        if (!x) return { ok: false, error: `Video "${itemId}" not found.` };
+        label = x.title || x.id;
+      }
+      const proposal: PendingAiProposal = {
+        id: `prop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        tool: "propose_toggle_item_active",
+        title: `${active ? "Activate" : "Deactivate"} ${kind}: ${label}`,
+        summary: `Set active = ${active ? "true" : "false"} (no delete)`,
+        payload: { kind, itemId: resolvedId, active },
+        status: "pending",
+      };
+      onProposeAction(proposal);
+      return { ok: true, pendingConfirmation: true, proposalId: proposal.id };
+    }
+
+    if (name === "propose_create_category") {
+      if (!store.hasPerm("categories", "create")) return { ok: false, error: "Permission denied: cannot create categories." };
+      const cName = String(a.name || "").trim();
+      if (!cName) return { ok: false, error: "Category name is required." };
+      const proposal: PendingAiProposal = {
+        id: `prop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        tool: "propose_create_category",
+        title: `Create category: ${cName}`,
+        summary: `Active: ${a.active === false ? "No" : "Yes"}`,
+        payload: { name: cName, active: a.active !== false },
+        status: "pending",
+      };
+      onProposeAction(proposal);
+      return { ok: true, pendingConfirmation: true, proposalId: proposal.id };
+    }
+
+    if (name === "propose_update_delivery_zone") {
+      if (!store.hasPerm("delivery", "edit")) return { ok: false, error: "Permission denied: cannot edit delivery zones." };
+      const zid = String(a.zoneId || "").trim();
+      const zName = String(a.name || "").trim();
+      let zone = zid ? store.zones.items.find((z) => z.id === zid) : undefined;
+      if (!zone && zName) {
+        zone = store.zones.items.find((z) => z.name.toLowerCase().includes(zName.toLowerCase()));
+      }
+      if (!zone) {
+        return {
+          ok: false,
+          error: `Delivery zone not found (${zid || zName}).`,
+          availableZones: store.zones.items.map((z) => ({ id: z.id, name: z.name, charge: z.charge })),
+        };
+      }
+      const patch: Partial<Zone> = {};
+      if (a.charge !== undefined && Number.isFinite(Number(a.charge))) patch.charge = Math.max(0, Number(a.charge));
+      if (zid && zName) patch.name = zName;
+      if (Object.keys(patch).length === 0) return { ok: false, error: "Provide charge (or new name with zoneId) to update." };
+      const proposal: PendingAiProposal = {
+        id: `prop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        tool: "propose_update_delivery_zone",
+        title: `Update delivery zone: ${zone.name}`,
+        summary: [
+          patch.charge !== undefined && `Charge: ৳${zone.charge} → ৳${patch.charge}`,
+          patch.name && `Name: ${patch.name}`,
+        ].filter(Boolean).join(" • "),
+        payload: { zoneId: zone.id, patch },
+        status: "pending",
+      };
+      onProposeAction(proposal);
+      return { ok: true, pendingConfirmation: true, proposalId: proposal.id };
+    }
+
     return { ok: false, error: `Unknown or forbidden tool "${name}". Delete and settings-write actions are disabled.` };
   };
 }
@@ -734,5 +1083,81 @@ export async function executeApprovedProposal(store: AdminStore, prop: PendingAi
     });
     if (res.ok) store.toast("New rule saved to AI Brain ✔");
     else store.toast(res.error || "Failed to save rule", "err");
+    return;
+  }
+
+  if (prop.tool === "propose_update_product") {
+    const id = String(p.productId);
+    const patch = (p.patch || {}) as Partial<Product>;
+    store.products.update(id, patch);
+    store.log("AI approved product update", id);
+    store.toast("Product updated ✔");
+    return;
+  }
+
+  if (prop.tool === "propose_create_product") {
+    const id = `prd-${Date.now()}`;
+    const newProduct: Product = {
+      id,
+      name: String(p.name),
+      sku: `AI-${Date.now().toString(36).toUpperCase().slice(-5)}`,
+      brandId: String(p.brandId || "main"),
+      catIds: p.categoryId ? [String(p.categoryId)] : [],
+      price: Number(p.price || 0),
+      cost: Number(p.cost || 0),
+      flash: Number(p.flash || 0),
+      active: p.active !== false,
+      featured: false,
+      addOnce: false,
+      emoji: "📦",
+      hue: 230,
+      desc: String(p.desc || ""),
+      variants: [{ color: "Default", hex: "#0f172a", sizes: { "Free Size": 10 } }],
+      tags: String(p.tags || ""),
+      views: 0,
+      created: new Date().toISOString(),
+    };
+    store.products.add(newProduct);
+    store.log(`AI created product ${newProduct.name}`, id);
+    store.toast(`Product created ✔`);
+    return;
+  }
+
+  if (prop.tool === "propose_toggle_item_active") {
+    const kind = String(p.kind);
+    const id = String(p.itemId);
+    const active = Boolean(p.active);
+    if (kind === "product") store.products.update(id, { active });
+    else if (kind === "promo") store.promos.update(id, { active });
+    else if (kind === "banner") store.banners.update(id, { active });
+    else if (kind === "section") store.sections.update(id, { active });
+    else if (kind === "video") store.customerVideos.update(id, { active });
+    store.log(`AI toggled ${kind} active=${active}`, id);
+    store.toast(`${kind} ${active ? "activated" : "deactivated"} ✔`);
+    return;
+  }
+
+  if (prop.tool === "propose_create_category") {
+    const id = `cat-${Date.now()}`;
+    const newCat: Category = {
+      id,
+      name: String(p.name),
+      icon: "📁",
+      brandId: "main",
+      sort: store.categories.items.length + 1,
+      active: p.active !== false,
+    };
+    store.categories.add(newCat);
+    store.log(`AI created category ${newCat.name}`, id);
+    store.toast(`Category "${newCat.name}" created ✔`);
+    return;
+  }
+
+  if (prop.tool === "propose_update_delivery_zone") {
+    const id = String(p.zoneId);
+    const patch = (p.patch || {}) as Partial<Zone>;
+    store.zones.update(id, patch);
+    store.log("AI updated delivery zone", id);
+    store.toast("Delivery zone updated ✔");
   }
 }

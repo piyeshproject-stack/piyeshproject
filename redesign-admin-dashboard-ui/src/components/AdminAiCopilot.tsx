@@ -27,8 +27,17 @@ export interface OpenCopilotPayload {
   autoRun?: boolean;
 }
 
+export function openAdminLiveCall(): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent("rx-open-admin-live"));
+}
+
 export function openAdminAiCopilot(payload?: OpenCopilotPayload): void {
   if (typeof window === "undefined") return;
+  if (payload?.mode === "live") {
+    openAdminLiveCall();
+    return;
+  }
   window.dispatchEvent(new CustomEvent("rx-open-admin-ai", { detail: payload || {} }));
 }
 
@@ -68,14 +77,456 @@ const PAGE_PROMPTS: Record<string, string[]> = {
   ],
 };
 
-export function AdminAiCopilot({ path }: { path: string }) {
+function ProposalCards({
+  proposals,
+  onApprove,
+  onCancel,
+}: {
+  proposals: PendingAiProposal[];
+  onApprove: (p: PendingAiProposal) => void;
+  onCancel: (id: string) => void;
+}) {
+  const pending = proposals.filter((p) => p.status === "pending");
+  if (!pending.length) return null;
+  return (
+    <>
+      {pending.map((p) => (
+        <div key={p.id} className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-xs text-slate-800 shadow-sm dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-slate-100">
+          <div className="flex items-center gap-1.5 font-bold text-amber-800 dark:text-amber-300">
+            <AlertTriangle size={14} />
+            <span>অ্যাপ্রুভাল দরকার</span>
+          </div>
+          <div className="mt-1 text-[13px] font-bold">{p.title}</div>
+          <div className="mt-0.5 text-slate-600 dark:text-slate-300">{p.summary}</div>
+          {p.warning && <div className="mt-1.5 rounded-lg bg-rose-100 px-2 py-1 text-[11px] font-semibold text-rose-700">{p.warning}</div>}
+          <div className="mt-2.5 flex gap-2">
+            <button
+              type="button"
+              onClick={() => onApprove(p)}
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+            >
+              <Check size={14} /> Approve
+            </button>
+            <button
+              type="button"
+              onClick={() => onCancel(p.id)}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/**
+ * Independent Global Live Call Dock (`gemini-3.8-live` ONLY).
+ * Renders as a desktop split-screen right rail so the main admin page shifts left
+ * and NOTHING (including page buttons and Page Deep AI) is covered behind it.
+ */
+export function AdminLiveCallDock({
+  path,
+  open,
+  onOpenChange,
+}: {
+  path: string;
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+}) {
+  const store = useStore();
+  const isDark = store.themeMode === "dark";
+  const aiEnabled = hasFeature("aig") || hasFeature("aic") || hasFeature("aiv");
+
+  // Always point to the latest hydrated store so open WS tool calls never read stale empty arrays.
+  const storeRef = useRef(store);
+  storeRef.current = store;
+
+  const [input, setInput] = useState("");
+  const [messages, setMessages] = useState<ChatMsg[]>([]);
+  const [proposals, setProposals] = useState<PendingAiProposal[]>([]);
+  const [callState, setCallState] = useState<"idle" | "connecting" | "ready" | "listening" | "speaking" | "error">("idle");
+  const [callDetail, setCallDetail] = useState("");
+  const [micOn, setMicOn] = useState(false);
+  const [liveTranscript, setLiveTranscript] = useState("");
+
+  const liveRef = useRef<GeminiLiveSession | null>(null);
+  const prevLoadingRef = useRef(store.loading);
+  const endRef = useRef<HTMLDivElement | null>(null);
+
+  const currentNav = useMemo(() => ALL_NAV.find((n) => path.startsWith(n.path)), [path]);
+
+  const appendProposal = useCallback((p: PendingAiProposal) => {
+    setProposals((prev) => [p, ...prev]);
+  }, []);
+
+  const toolExecutor = useMemo(
+    () => createAdminToolExecutor(() => storeRef.current, appendProposal),
+    [appendProposal]
+  );
+
+  const systemPrompt = useMemo(() => {
+    return `${buildAdminBrainPrompt(store.settings, {
+      pagePath: path,
+      pageTitle: currentNav?.en || "Admin Panel",
+    })}\n\n${ADMIN_SAFETY_PROMPT}`;
+  }, [store.settings, path, currentNav]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages.length, liveTranscript, proposals.length]);
+
+  // Push fresh store snapshot into an already-open Live Call once async store hydration completes.
+  useEffect(() => {
+    const wasLoading = prevLoadingRef.current;
+    prevLoadingRef.current = store.loading;
+    if (wasLoading && !store.loading && liveRef.current) {
+      const pendingOrders = store.orders.items.filter((o) => !o.failed && o.status === "Pending").length;
+      const pendingReviews = store.reviews.items.filter((r) => !r.approved).length;
+      liveRef.current.sendContextNote(
+        `[LIVE DATA READY] Store data finished loading: ${store.orders.items.length} orders (${pendingOrders} pending), ${store.products.items.length} products, ${store.customers.length} customers, ${pendingReviews} pending reviews, ${store.categories.items.length} categories, ${store.zones.items.length} delivery zones.`
+      );
+    }
+  }, [store.loading, store.orders.items, store.products.items, store.customers.length, store.reviews.items, store.categories.items.length, store.zones.items.length]);
+
+  useEffect(() => {
+    return () => {
+      liveRef.current?.close();
+      liveRef.current = null;
+    };
+  }, []);
+
+  const startLiveCall = useCallback(async () => {
+    if (liveRef.current) return;
+    const session = new GeminiLiveSession();
+    liveRef.current = session;
+    setCallState("connecting");
+    setCallDetail(`Connecting to ${ADMIN_LIVE_MODEL}…`);
+    setLiveTranscript("");
+
+    let draftModelText = "";
+    try {
+      await session.connect(
+        { systemInstruction: systemPrompt, tools: ADMIN_AI_TOOL_DECLARATIONS },
+        {
+          onStatus: (state, detail) => {
+            if (state === "closed") {
+              setCallState("idle");
+              setMicOn(false);
+              setCallDetail("");
+              liveRef.current = null;
+            } else {
+              setCallState(state);
+              setCallDetail(detail || "");
+            }
+          },
+          onUserTranscript: (text) => {
+            setMessages((prev) => [...prev, { id: `vu-${Date.now()}-${Math.random()}`, role: "user", text }]);
+          },
+          onModelText: (chunk) => {
+            draftModelText += chunk;
+            setLiveTranscript(draftModelText);
+          },
+          onTurnComplete: () => {
+            if (draftModelText.trim()) {
+              const final = draftModelText.trim();
+              setMessages((prev) => [...prev, { id: `va-${Date.now()}`, role: "assistant", text: final, model: ADMIN_LIVE_MODEL }]);
+            }
+            draftModelText = "";
+            setLiveTranscript("");
+          },
+          onInterrupted: () => {
+            draftModelText = "";
+            setLiveTranscript("");
+          },
+          onToolCall: toolExecutor,
+          onToolExecuted: (name) => {
+            setMessages((prev) => [...prev, { id: `vt-${Date.now()}-${Math.random()}`, role: "system", text: `Tool: ${name}` }]);
+          },
+        }
+      );
+
+      await session.startMic((st, detail) => {
+        if (st === "listening") {
+          setMicOn(true);
+          setCallState("listening");
+        } else {
+          setCallDetail(detail || "Mic error");
+        }
+      });
+    } catch (e: any) {
+      session.close();
+      liveRef.current = null;
+      setMicOn(false);
+      setCallState("error");
+      setCallDetail(e?.message || "Live call failed");
+      setMessages((prev) => [...prev, { id: `ve-${Date.now()}`, role: "system", text: e?.message || "Live call failed" }]);
+    }
+  }, [systemPrompt, toolExecutor]);
+
+  const stopLiveCall = useCallback(() => {
+    liveRef.current?.close();
+    liveRef.current = null;
+    setMicOn(false);
+    setCallState("idle");
+    setCallDetail("");
+    setLiveTranscript("");
+  }, []);
+
+  const toggleMic = useCallback(async () => {
+    const s = liveRef.current;
+    if (!s) return;
+    if (micOn) {
+      s.stopMic();
+      setMicOn(false);
+      setCallState("ready");
+    } else {
+      try {
+        await s.startMic();
+        setMicOn(true);
+        setCallState("listening");
+      } catch (e: any) {
+        setCallDetail(e?.message || "Mic unavailable");
+      }
+    }
+  }, [micOn]);
+
+  const handleSend = () => {
+    const text = input.trim();
+    if (!text) return;
+    if (!liveRef.current) {
+      setMessages((prev) => [...prev, { id: `vs-${Date.now()}`, role: "system", text: "প্রথমে Start Call চাপুন — লাইভ কল কানেক্ট হলে মেসেজ ও ভয়েস দুটোই চলবে।" }]);
+      return;
+    }
+    liveRef.current.sendText(text);
+    setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", text }]);
+    setInput("");
+  };
+
+  const handleApproveProposal = async (prop: PendingAiProposal) => {
+    await executeApprovedProposal(storeRef.current, prop);
+    setProposals((prev) => prev.map((x) => (x.id === prop.id ? { ...x, status: "approved" } : x)));
+  };
+
+  const handleCancelProposal = (id: string) => {
+    setProposals((prev) => prev.map((x) => (x.id === id ? { ...x, status: "cancelled" } : x)));
+  };
+
+  if (!aiEnabled) return null;
+
+  const inLiveCall = callState === "connecting" || callState === "ready" || callState === "listening" || callState === "speaking";
+
+  return (
+    <>
+      {/* Minimized active call pill */}
+      {!open && inLiveCall && (
+        <button
+          type="button"
+          onClick={() => onOpenChange(true)}
+          className="fixed bottom-[calc(8.1rem+env(safe-area-inset-bottom,0px))] right-4 z-50 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 px-3.5 py-2 text-xs font-bold text-white shadow-xl ring-4 ring-emerald-400/30 transition hover:scale-105 lg:bottom-16 lg:right-5"
+        >
+          <Phone size={14} />
+          <span>Live Call Active</span>
+        </button>
+      )}
+
+      {open && (
+        <aside
+          aria-label="Global Live Call AI"
+          className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l shadow-2xl sm:w-[360px] lg:z-30"
+          style={{
+            backgroundColor: isDark ? "#0f172a" : "#ffffff",
+            borderColor: isDark ? "#1e293b" : "#e2e8f0",
+            color: isDark ? "#f1f5f9" : "#0f172a",
+          }}
+        >
+          {/* Header */}
+          <div className={cn("flex items-center justify-between gap-2 border-b px-3.5 py-3", isDark ? "border-slate-800 bg-emerald-950/30" : "border-emerald-100 bg-emerald-50/70")}>
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-xl text-white", inLiveCall ? "bg-emerald-600 ring-2 ring-emerald-400/40" : "bg-gradient-to-br from-emerald-600 to-teal-600")}>
+                <Phone size={16} />
+              </div>
+              <div className="min-w-0">
+                <div className="truncate text-sm font-bold">Global Live Call</div>
+                <div className="flex items-center gap-1.5 font-mono text-[10.5px] text-emerald-700 dark:text-emerald-300">
+                  <span>{ADMIN_LIVE_MODEL}</span>
+                  <span>·</span>
+                  <ShieldCheck size={11} />
+                  <span>No-Delete</span>
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              className="rounded-lg p-1.5 text-slate-500 hover:bg-black/5 hover:text-slate-800 dark:hover:bg-white/10 dark:hover:text-white"
+              title="Minimize dock"
+            >
+              <X size={18} />
+            </button>
+          </div>
+
+          {/* Call Status & Controls */}
+          <div className={cn("flex items-center justify-between gap-2 border-b px-3.5 py-2.5", isDark ? "border-slate-800" : "border-slate-100")}>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                {callState === "idle" && "Ready for voice call"}
+                {callState === "connecting" && "Connecting…"}
+                {callState === "listening" && "Listening (No-Interrupt VAD)…"}
+                {callState === "speaking" && "AI is finishing its answer…"}
+                {callState === "ready" && "Call connected (mic muted)"}
+                {callState === "error" && "Call error"}
+              </div>
+              {store.loading ? (
+                <div className="text-[10.5px] text-amber-600">Loading fresh store data…</div>
+              ) : callDetail ? (
+                <div className="truncate text-[10.5px] text-slate-500">{callDetail}</div>
+              ) : (
+                <div className="truncate text-[10.5px] text-slate-500">
+                  Live: {store.orders.items.length} orders · {store.products.items.length} products
+                </div>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {inLiveCall ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={toggleMic}
+                    className={cn("rounded-lg p-2 text-white", micOn ? "bg-emerald-600" : "bg-amber-500")}
+                    title={micOn ? "Mute mic" : "Unmute mic"}
+                  >
+                    {micOn ? <Mic size={15} /> : <MicOff size={15} />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={stopLiveCall}
+                    className="rounded-lg bg-rose-600 p-2 text-white hover:bg-rose-700"
+                    title="End Call"
+                  >
+                    <PhoneOff size={15} />
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={startLiveCall}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+                >
+                  <Phone size={14} /> Start Call
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Live Transcript & Proposals */}
+          <div className="flex-1 space-y-2.5 overflow-y-auto px-3 py-3 text-sm">
+            {messages.length === 0 && !liveTranscript && (
+              <div className={cn("rounded-2xl border p-3 text-xs leading-relaxed", isDark ? "border-slate-800 bg-slate-900 text-slate-300" : "border-slate-200 bg-slate-50 text-slate-600")}>
+                <div className="font-bold text-slate-900 dark:text-white">Split-Screen Live Assistant</div>
+                <p className="mt-1">
+                  পুরো অ্যাডমিন পেজ বাম দিকে সরে গেছে — আপনি একসাথে লাইভ কলে কথা বলুন, যেকোনো পেজে যান এবং পাশে <b>Page AI (gemini-4-live)</b> ব্যবহার করুন।
+                </p>
+                <p className="mt-1.5 text-[11px] text-emerald-700 dark:text-emerald-300">
+                  ✓ ব্যাকগ্রাউন্ড নয়েজে AI মাঝপথে থামবে না।
+                </p>
+              </div>
+            )}
+
+            {messages.map((m) => (
+              <div key={m.id} className={cn("flex flex-col gap-1", m.role === "user" ? "items-end" : "items-start")}>
+                <div
+                  className={cn(
+                    "max-w-[92%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-[12.5px] leading-relaxed",
+                    m.role === "user"
+                      ? "bg-emerald-600 text-white"
+                      : m.role === "system"
+                        ? "border border-amber-200 bg-amber-50 text-[11px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-200"
+                        : isDark ? "border border-slate-800 bg-slate-900 text-slate-100" : "border border-slate-200 bg-slate-50 text-slate-800"
+                  )}
+                >
+                  {m.text}
+                </div>
+              </div>
+            ))}
+
+            {liveTranscript && (
+              <div className="flex flex-col items-start">
+                <div className={cn("max-w-[92%] whitespace-pre-wrap break-words rounded-2xl border px-3 py-2 text-[12.5px]", isDark ? "border-emerald-500/30 bg-emerald-950/30 text-slate-100" : "border-emerald-200 bg-emerald-50/80 text-slate-800")}>
+                  {liveTranscript}
+                </div>
+              </div>
+            )}
+
+            <ProposalCards proposals={proposals} onApprove={handleApproveProposal} onCancel={handleCancelProposal} />
+            <div ref={endRef} />
+          </div>
+
+          {/* Input */}
+          <div className={cn("border-t p-2.5", isDark ? "border-slate-800 bg-slate-950/70" : "border-slate-200 bg-white")}>
+            <div className="flex items-end gap-2">
+              <textarea
+                rows={2}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSend();
+                  }
+                }}
+                placeholder={inLiveCall ? "কলের মধ্যে লিখুন বা মাইকে বলুন…" : "Start Call চেপে কথা বলুন…"}
+                className={cn(
+                  "flex-1 resize-none rounded-xl border px-3 py-2 text-[12.5px] outline-none",
+                  isDark ? "border-slate-700 bg-slate-900 text-slate-100 focus:border-emerald-500" : "border-slate-200 bg-slate-50 text-slate-900 focus:border-emerald-500"
+                )}
+              />
+              <button
+                type="button"
+                onClick={handleSend}
+                disabled={!input.trim()}
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40"
+                title="Send"
+              >
+                <Send size={15} />
+              </button>
+            </div>
+            <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400">
+              <span>{ADMIN_LIVE_MODEL} · Settings Locked</span>
+              {messages.length > 0 && (
+                <button type="button" onClick={() => setMessages([])} className="hover:text-slate-600">Clear</button>
+              )}
+            </div>
+          </div>
+        </aside>
+      )}
+    </>
+  );
+}
+
+/**
+ * Independent Page-Specific Deep AI Drawer (`gemini-4-live` ONLY).
+ * Can run simultaneously alongside `AdminLiveCallDock` (`gemini-3.8-live`) —
+ * shifts left cleanly on desktop when the Live Call dock is open.
+ */
+export function AdminPageAiDrawer({
+  path,
+  liveDockOpen,
+}: {
+  path: string;
+  liveDockOpen: boolean;
+}) {
   const store = useStore();
   const { settings, lang } = store;
   const isDark = store.themeMode === "dark";
   const aiEnabled = hasFeature("aig") || hasFeature("aic") || hasFeature("aiv");
 
+  // Always point to the latest hydrated store so tool calls read fresh data.
+  const storeRef = useRef(store);
+  storeRef.current = store;
+
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<"deep" | "live">("deep");
   const [input, setInput] = useState("");
   const [tplId, setTplId] = useState("");
   const [busy, setBusy] = useState(false);
@@ -84,12 +535,6 @@ export function AdminAiCopilot({ path }: { path: string }) {
   const [liveTools, setLiveTools] = useState<string[]>([]);
   const [proposals, setProposals] = useState<PendingAiProposal[]>([]);
 
-  // Live Call state (gemini-3.8-live)
-  const liveRef = useRef<GeminiLiveSession | null>(null);
-  const [callState, setCallState] = useState<"idle" | "connecting" | "ready" | "listening" | "speaking" | "error">("idle");
-  const [callDetail, setCallDetail] = useState("");
-  const [micOn, setMicOn] = useState(false);
-  const [liveTranscript, setLiveTranscript] = useState("");
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
@@ -103,8 +548,8 @@ export function AdminAiCopilot({ path }: { path: string }) {
   }, []);
 
   const toolExecutor = useMemo(
-    () => createAdminToolExecutor(store, appendProposal),
-    [store, appendProposal]
+    () => createAdminToolExecutor(() => storeRef.current, appendProposal),
+    [appendProposal]
   );
 
   const systemPrompt = useMemo(() => {
@@ -117,15 +562,10 @@ export function AdminAiCopilot({ path }: { path: string }) {
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, streamText, liveTranscript, proposals.length]);
+  }, [messages.length, streamText, proposals.length]);
 
-  // Clean up Live WS on unmount only so navigating across admin pages keeps calls alive.
   useEffect(() => {
-    return () => {
-      abortRef.current?.abort();
-      liveRef.current?.close();
-      liveRef.current = null;
-    };
+    return () => { abortRef.current?.abort(); };
   }, []);
 
   const runDeepPrompt = useCallback(async (promptText: string) => {
@@ -184,109 +624,16 @@ export function AdminAiCopilot({ path }: { path: string }) {
     }
   }, [busy, systemPrompt, toolExecutor]);
 
-  const startLiveCall = useCallback(async () => {
-    if (liveRef.current) return;
-    const session = new GeminiLiveSession();
-    liveRef.current = session;
-    setCallState("connecting");
-    setCallDetail("Connecting to gemini-3.8-live…");
-    setLiveTranscript("");
-
-    let draftModelText = "";
-    try {
-      await session.connect(
-        { systemInstruction: systemPrompt, tools: ADMIN_AI_TOOL_DECLARATIONS },
-        {
-          onStatus: (state, detail) => {
-            if (state === "closed") {
-              setCallState("idle");
-              setMicOn(false);
-              setCallDetail("");
-              liveRef.current = null;
-            } else {
-              setCallState(state);
-              setCallDetail(detail || "");
-            }
-          },
-          onUserTranscript: (text) => {
-            setMessages((prev) => [...prev, { id: `vu-${Date.now()}-${Math.random()}`, role: "user", text }]);
-          },
-          onModelText: (chunk) => {
-            draftModelText += chunk;
-            setLiveTranscript(draftModelText);
-          },
-          onTurnComplete: () => {
-            if (draftModelText.trim()) {
-              const final = draftModelText.trim();
-              setMessages((prev) => [...prev, { id: `va-${Date.now()}`, role: "assistant", text: final, model: ADMIN_LIVE_MODEL }]);
-            }
-            draftModelText = "";
-            setLiveTranscript("");
-          },
-          onInterrupted: () => {
-            draftModelText = "";
-            setLiveTranscript("");
-          },
-          onToolCall: toolExecutor,
-          onToolExecuted: (name) => {
-            setMessages((prev) => [...prev, { id: `vt-${Date.now()}`, role: "system", text: `Tool: ${name}` }]);
-          },
-        }
-      );
-
-      await session.startMic((st, detail) => {
-        if (st === "listening") {
-          setMicOn(true);
-          setCallState("listening");
-        } else {
-          setCallDetail(detail || "Mic error");
-        }
-      });
-    } catch (e: any) {
-      session.close();
-      liveRef.current = null;
-      setMicOn(false);
-      setCallState("error");
-      setCallDetail(e?.message || "Live call failed");
-      setMessages((prev) => [...prev, { id: `ve-${Date.now()}`, role: "system", text: e?.message || "Live call failed" }]);
-    }
-  }, [systemPrompt, toolExecutor]);
-
-  const stopLiveCall = useCallback(() => {
-    liveRef.current?.close();
-    liveRef.current = null;
-    setMicOn(false);
-    setCallState("idle");
-    setCallDetail("");
-    setLiveTranscript("");
-  }, []);
-
-  const toggleMic = useCallback(async () => {
-    const s = liveRef.current;
-    if (!s) return;
-    if (micOn) {
-      s.stopMic();
-      setMicOn(false);
-      setCallState("ready");
-    } else {
-      try {
-        await s.startMic();
-        setMicOn(true);
-        setCallState("listening");
-      } catch (e: any) {
-        setCallDetail(e?.message || "Mic unavailable");
-      }
-    }
-  }, [micOn]);
-
-  // Listen to global open triggers from Dashboard, Orders, Customers, Layout header, etc.
   useEffect(() => {
     const handler = (ev: Event) => {
       const detail = ((ev as CustomEvent<OpenCopilotPayload>).detail || {}) as OpenCopilotPayload;
+      if (detail.mode === "live") {
+        openAdminLiveCall();
+        return;
+      }
       setOpen(true);
-      if (detail.mode) setMode(detail.mode);
       if (detail.prompt) {
-        if (detail.autoRun && detail.mode !== "live") {
+        if (detail.autoRun) {
           setTimeout(() => runDeepPrompt(detail.prompt!), 60);
         } else {
           setInput(detail.prompt);
@@ -300,17 +647,11 @@ export function AdminAiCopilot({ path }: { path: string }) {
   const handleSend = () => {
     const text = input.trim();
     if (!text) return;
-    if (mode === "live" && liveRef.current) {
-      liveRef.current.sendText(text);
-      setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", text }]);
-      setInput("");
-      return;
-    }
     runDeepPrompt(text);
   };
 
   const handleApproveProposal = async (prop: PendingAiProposal) => {
-    await executeApprovedProposal(store, prop);
+    await executeApprovedProposal(storeRef.current, prop);
     setProposals((prev) => prev.map((x) => (x.id === prop.id ? { ...x, status: "approved" } : x)));
   };
 
@@ -320,30 +661,29 @@ export function AdminAiCopilot({ path }: { path: string }) {
 
   if (!aiEnabled) return null;
 
-  const inLiveCall = callState === "connecting" || callState === "ready" || callState === "listening" || callState === "speaking";
-
   return (
     <>
-      {/* Floating quick trigger (keeps active call status visible even when panel is closed) */}
       {!open && (
         <button
           type="button"
           onClick={() => setOpen(true)}
-          title={lang === "bn" ? "Admin AI Copilot খুলুন" : "Open Admin AI Copilot"}
+          title={lang === "bn" ? "Page Deep AI খুলুন" : "Open Page Deep AI"}
           className={cn(
-            "fixed bottom-[calc(4.9rem+env(safe-area-inset-bottom,0px))] right-4 z-40 inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs font-bold text-white shadow-xl transition hover:scale-105 lg:bottom-5 lg:right-5",
-            inLiveCall
-              ? "bg-gradient-to-r from-emerald-600 to-teal-600 ring-4 ring-emerald-400/30"
-              : "bg-gradient-to-r from-indigo-600 to-violet-600"
+            "fixed bottom-[calc(4.9rem+env(safe-area-inset-bottom,0px))] right-4 z-40 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2.5 text-xs font-bold text-white shadow-xl transition-all hover:scale-105 lg:bottom-5",
+            liveDockOpen ? "lg:right-[376px]" : "lg:right-5"
           )}
         >
           <Sparkles size={15} />
-          <span>{inLiveCall ? "Live Call Active" : "Admin AI"}</span>
+          <span>Page AI</span>
         </button>
       )}
 
       {open && (
-        <div className="fixed inset-y-0 right-0 z-[70] flex w-full flex-col border-l shadow-2xl sm:max-w-[420px]"
+        <div
+          className={cn(
+            "fixed inset-x-2 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-[65] flex max-h-[78vh] flex-col overflow-hidden rounded-2xl border shadow-2xl transition-[right] duration-200 sm:inset-x-auto sm:right-4 sm:w-[390px] lg:bottom-4 lg:h-[min(78vh,640px)]",
+            liveDockOpen ? "lg:right-[376px]" : "lg:right-5"
+          )}
           style={{
             backgroundColor: isDark ? "#0f172a" : "#ffffff",
             borderColor: isDark ? "#1e293b" : "#e2e8f0",
@@ -351,62 +691,35 @@ export function AdminAiCopilot({ path }: { path: string }) {
           }}
         >
           {/* Header */}
-          <div className={cn("flex items-center justify-between gap-2 border-b px-4 py-3", isDark ? "border-slate-800" : "border-slate-200")}>
+          <div className={cn("flex items-center justify-between gap-2 border-b px-3.5 py-2.5", isDark ? "border-slate-800 bg-indigo-950/30" : "border-indigo-100 bg-indigo-50/70")}>
             <div className="flex min-w-0 items-center gap-2.5">
-              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white">
-                <Sparkles size={17} />
+              <div className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white">
+                <Sparkles size={15} />
               </div>
               <div className="min-w-0">
-                <div className="truncate text-sm font-bold">Admin AI Copilot</div>
-                <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
-                  <ShieldCheck size={12} className="text-emerald-600" />
-                  <span className="truncate">No-Delete · Settings Locked</span>
+                <div className="truncate text-sm font-bold">
+                  {currentNav ? `${lang === "bn" ? currentNav.bn : currentNav.en} AI` : "Page Deep AI"}
+                </div>
+                <div className="flex items-center gap-1 font-mono text-[10px] text-indigo-700 dark:text-indigo-300">
+                  <span>{ADMIN_DEEP_MODEL}</span>
+                  <span>·</span>
+                  <ShieldCheck size={10} />
+                  <span>No-Delete</span>
                 </div>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              title="Minimize"
+              className="rounded-lg p-1.5 text-slate-500 hover:bg-black/5 hover:text-slate-800 dark:hover:bg-white/10 dark:hover:text-white"
+              title="Close Page AI"
             >
-              <X size={18} />
+              <X size={17} />
             </button>
           </div>
 
-          {/* Dual-Model Mode Switch */}
-          <div className={cn("grid grid-cols-2 gap-1.5 border-b p-2.5", isDark ? "border-slate-800 bg-slate-950/60" : "border-slate-100 bg-slate-50")}>
-            <button
-              type="button"
-              onClick={() => setMode("deep")}
-              className={cn(
-                "flex flex-col items-center rounded-xl px-2 py-2 text-xs font-bold transition",
-                mode === "deep"
-                  ? "bg-indigo-600 text-white shadow-sm"
-                  : isDark ? "text-slate-400 hover:bg-slate-800" : "text-slate-600 hover:bg-white"
-              )}
-            >
-              <span className="inline-flex items-center gap-1"><Sparkles size={13} /> Deep Studio</span>
-              <span className={cn("mt-0.5 font-mono text-[10px]", mode === "deep" ? "text-indigo-100" : "text-slate-400")}>{ADMIN_DEEP_MODEL}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("live")}
-              className={cn(
-                "flex flex-col items-center rounded-xl px-2 py-2 text-xs font-bold transition",
-                mode === "live"
-                  ? "bg-emerald-600 text-white shadow-sm"
-                  : isDark ? "text-slate-400 hover:bg-slate-800" : "text-slate-600 hover:bg-white"
-              )}
-            >
-              <span className="inline-flex items-center gap-1"><Phone size={13} /> Live Call</span>
-              <span className={cn("mt-0.5 font-mono text-[10px]", mode === "live" ? "text-emerald-100" : "text-slate-400")}>{ADMIN_LIVE_MODEL}</span>
-            </button>
-          </div>
-
-          {/* Template & Context Bar */}
           {templates.length > 0 && (
-            <div className={cn("flex items-center gap-2 border-b px-3 py-2 text-xs", isDark ? "border-slate-800" : "border-slate-100")}>
+            <div className={cn("flex items-center gap-2 border-b px-3 py-1.5 text-xs", isDark ? "border-slate-800" : "border-slate-100")}>
               <span className="shrink-0 font-semibold text-slate-500">Template:</span>
               <select
                 value={tplId}
@@ -424,63 +737,14 @@ export function AdminAiCopilot({ path }: { path: string }) {
             </div>
           )}
 
-          {/* Live Call Controls */}
-          {mode === "live" && (
-            <div className={cn("flex items-center justify-between gap-2 border-b px-3.5 py-2.5", isDark ? "border-slate-800 bg-emerald-950/30" : "border-emerald-100 bg-emerald-50/70")}>
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                  {callState === "idle" && "Ready to start voice call"}
-                  {callState === "connecting" && "Connecting…"}
-                  {callState === "listening" && "Listening (Server VAD)…"}
-                  {callState === "speaking" && "AI is speaking…"}
-                  {callState === "ready" && "Call connected (mic muted)"}
-                  {callState === "error" && "Call error"}
-                </div>
-                {callDetail && <div className="truncate text-[10.5px] text-slate-500">{callDetail}</div>}
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                {inLiveCall ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={toggleMic}
-                      className={cn("rounded-lg p-2 text-white", micOn ? "bg-emerald-600" : "bg-amber-500")}
-                      title={micOn ? "Mute mic" : "Unmute mic"}
-                    >
-                      {micOn ? <Mic size={15} /> : <MicOff size={15} />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={stopLiveCall}
-                      className="rounded-lg bg-rose-600 p-2 text-white hover:bg-rose-700"
-                      title="End Call"
-                    >
-                      <PhoneOff size={15} />
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={startLiveCall}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
-                  >
-                    <Phone size={14} /> Start Call
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Chat & Proposals Body */}
-          <div className="flex-1 space-y-3 overflow-y-auto px-3.5 py-3 text-sm">
-            {messages.length === 0 && !streamText && !liveTranscript && (
-              <div className="space-y-2.5 pt-2">
-                <div className={cn("rounded-2xl border p-3.5 text-xs leading-relaxed", isDark ? "border-slate-800 bg-slate-900 text-slate-300" : "border-slate-200 bg-slate-50 text-slate-600")}>
-                  <div className="font-bold text-slate-900 dark:text-white">
-                    {currentNav ? `${lang === "bn" ? currentNav.bn : currentNav.en} — AI Ready` : "Admin AI Ready"}
-                  </div>
+          {/* Body */}
+          <div className="flex-1 space-y-2.5 overflow-y-auto px-3 py-3 text-sm">
+            {messages.length === 0 && !streamText && (
+              <div className="space-y-2">
+                <div className={cn("rounded-2xl border p-3 text-xs leading-relaxed", isDark ? "border-slate-800 bg-slate-900 text-slate-300" : "border-slate-200 bg-slate-50 text-slate-600")}>
+                  <div className="font-bold text-slate-900 dark:text-white">Independent Deep Studio ({ADMIN_DEEP_MODEL})</div>
                   <p className="mt-1">
-                    ব্রাউজারের লাইভ ডেটা থেকে তাৎক্ষণিক অ্যানালাইসিস, অর্ডার ট্রায়াজ, Custom Lab রিপোর্ট ও ড্রাফট তৈরি করতে পারি (কোনো ডিলিট বা সেটিংস পরিবর্তনের অনুমতি নেই)।
+                    লাইভ কলের পাশাপাশি স্বাধীনভাবে এই পেজের বিশ্লেষণ, ড্রাফট ও নন-ডিলিট এডিট প্রপোজাল চালাতে পারবেন।
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -490,7 +754,7 @@ export function AdminAiCopilot({ path }: { path: string }) {
                       type="button"
                       onClick={() => runDeepPrompt(chip)}
                       className={cn(
-                        "rounded-full border px-3 py-1.5 text-left text-[11.5px] font-medium transition",
+                        "rounded-full border px-2.5 py-1 text-left text-[11px] font-medium transition",
                         isDark
                           ? "border-slate-700 bg-slate-900 text-slate-200 hover:border-indigo-500"
                           : "border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50"
@@ -507,11 +771,11 @@ export function AdminAiCopilot({ path }: { path: string }) {
               <div key={m.id} className={cn("flex flex-col gap-1", m.role === "user" ? "items-end" : "items-start")}>
                 <div
                   className={cn(
-                    "max-w-[92%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed",
+                    "max-w-[92%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-[12.5px] leading-relaxed",
                     m.role === "user"
                       ? "bg-indigo-600 text-white"
                       : m.role === "system"
-                        ? "border border-amber-200 bg-amber-50 text-[11.5px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-200"
+                        ? "border border-amber-200 bg-amber-50 text-[11px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-200"
                         : isDark ? "border border-slate-800 bg-slate-900 text-slate-100" : "border border-slate-200 bg-slate-50 text-slate-800"
                   )}
                 >
@@ -530,10 +794,10 @@ export function AdminAiCopilot({ path }: { path: string }) {
               </div>
             ))}
 
-            {(streamText || liveTranscript || busy) && (
+            {(streamText || busy) && (
               <div className="flex flex-col items-start gap-1">
-                <div className={cn("max-w-[92%] whitespace-pre-wrap break-words rounded-2xl border px-3.5 py-2.5 text-[13px]", isDark ? "border-indigo-500/30 bg-indigo-950/30 text-slate-100" : "border-indigo-200 bg-indigo-50/70 text-slate-800")}>
-                  {streamText || liveTranscript || "চিন্তা করছি ও লাইভ ডেটা দেখছি…"}
+                <div className={cn("max-w-[92%] whitespace-pre-wrap break-words rounded-2xl border px-3 py-2 text-[12.5px]", isDark ? "border-indigo-500/30 bg-indigo-950/30 text-slate-100" : "border-indigo-200 bg-indigo-50/70 text-slate-800")}>
+                  {streamText || "চিন্তা করছি ও লাইভ ডেটা দেখছি…"}
                 </div>
                 {liveTools.length > 0 && (
                   <div className="flex flex-wrap gap-1 px-1 text-[10px] text-indigo-500">
@@ -543,40 +807,12 @@ export function AdminAiCopilot({ path }: { path: string }) {
               </div>
             )}
 
-            {/* Pending Non-Delete Action Confirmation Cards */}
-            {proposals.filter((p) => p.status === "pending").map((p) => (
-              <div key={p.id} className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-xs text-slate-800 shadow-sm dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-slate-100">
-                <div className="flex items-center gap-1.5 font-bold text-amber-800 dark:text-amber-300">
-                  <AlertTriangle size={14} />
-                  <span>অ্যাপ্রুভাল দরকার</span>
-                </div>
-                <div className="mt-1 text-[13px] font-bold">{p.title}</div>
-                <div className="mt-0.5 text-slate-600 dark:text-slate-300">{p.summary}</div>
-                {p.warning && <div className="mt-1.5 rounded-lg bg-rose-100 px-2 py-1 text-[11px] font-semibold text-rose-700">{p.warning}</div>}
-                <div className="mt-2.5 flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleApproveProposal(p)}
-                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
-                  >
-                    <Check size={14} /> Approve
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleCancelProposal(p.id)}
-                    className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            ))}
-
+            <ProposalCards proposals={proposals} onApprove={handleApproveProposal} onCancel={handleCancelProposal} />
             <div ref={endRef} />
           </div>
 
-          {/* Input Footer */}
-          <div className={cn("border-t p-3", isDark ? "border-slate-800 bg-slate-950/70" : "border-slate-200 bg-white")}>
+          {/* Input */}
+          <div className={cn("border-t p-2.5", isDark ? "border-slate-800 bg-slate-950/70" : "border-slate-200 bg-white")}>
             <div className="flex items-end gap-2">
               <textarea
                 rows={2}
@@ -588,9 +824,9 @@ export function AdminAiCopilot({ path }: { path: string }) {
                     handleSend();
                   }
                 }}
-                placeholder={mode === "live" ? "কলের মধ্যে লিখুন বা মাইকে কথা বলুন…" : "যেকোনো প্রশ্ন, অ্যানালাইসিস বা নির্দেশ লিখুন…"}
+                placeholder="যেকোনো প্রশ্ন, অ্যানালাইসিস বা নির্দেশ লিখুন…"
                 className={cn(
-                  "flex-1 resize-none rounded-xl border px-3 py-2 text-[13px] outline-none",
+                  "flex-1 resize-none rounded-xl border px-3 py-2 text-[12.5px] outline-none",
                   isDark ? "border-slate-700 bg-slate-900 text-slate-100 focus:border-indigo-500" : "border-slate-200 bg-slate-50 text-slate-900 focus:border-indigo-500"
                 )}
               />
@@ -611,14 +847,14 @@ export function AdminAiCopilot({ path }: { path: string }) {
                   className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40"
                   title="Send"
                 >
-                  <Send size={16} />
+                  <Send size={15} />
                 </button>
               )}
             </div>
-            <div className="mt-1.5 flex items-center justify-between text-[10.5px] text-slate-400">
-              <span>{mode === "live" ? ADMIN_LIVE_MODEL : ADMIN_DEEP_MODEL} · Zero Delete</span>
+            <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400">
+              <span>{ADMIN_DEEP_MODEL} · Zero Delete</span>
               {messages.length > 0 && (
-                <button type="button" onClick={() => setMessages([])} className="hover:text-slate-600">Clear chat</button>
+                <button type="button" onClick={() => setMessages([])} className="hover:text-slate-600">Clear</button>
               )}
             </div>
           </div>

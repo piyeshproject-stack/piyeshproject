@@ -240,14 +240,16 @@ function buildLiveSetupPayload(params: {
     inputAudioTranscription: {},
   };
   if (params.modalities.includes("AUDIO")) {
-    // Fast server-side VAD so Gemini responds promptly (~450ms after speech ends) instead of waiting 1.5-2s.
+    // Use NO_INTERRUPTION + START_SENSITIVITY_LOW so background noise never cuts off the AI mid-sentence;
+    // the AI finishes its full spoken answer before responding to real user speech.
     setup.realtimeInputConfig = {
+      activityHandling: "NO_INTERRUPTION",
       automaticActivityDetection: {
         disabled: false,
-        startOfSpeechSensitivity: "START_SENSITIVITY_HIGH",
+        startOfSpeechSensitivity: "START_SENSITIVITY_LOW",
         endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
-        prefixPaddingMs: 120,
-        silenceDurationMs: 450,
+        prefixPaddingMs: 160,
+        silenceDurationMs: 550,
       },
     };
   }
@@ -604,8 +606,11 @@ export class GeminiLiveSession {
         if (!sc) return;
 
         if (sc.interrupted) {
-          this.clearAudioQueue();
-          cb.onInterrupted?.();
+          // Guard against noise-triggered mid-sentence cutoffs: only reset when playback queue is empty.
+          if (this.activeSources.length === 0) {
+            this.clearAudioQueue();
+            cb.onInterrupted?.();
+          }
         }
         if (typeof sc.inputTranscription?.text === "string" && sc.inputTranscription.text) {
           cb.onUserTranscript?.(sc.inputTranscription.text);
@@ -647,6 +652,22 @@ export class GeminiLiveSession {
     );
   }
 
+  /**
+   * Injects fresh live context (e.g., after store hydration finishes) into an already-open
+   * Live session without triggering an unprompted AI reply.
+   */
+  sendContextNote(text: string): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(
+      JSON.stringify({
+        clientContent: {
+          turns: [{ role: "user", parts: [{ text }] }],
+          turnComplete: false,
+        },
+      })
+    );
+  }
+
   async startMic(onStatus?: (s: "listening" | "error", detail?: string) => void): Promise<void> {
     if (this.micStream) return;
     try {
@@ -668,7 +689,14 @@ export class GeminiLiveSession {
 
       proc.onaudioprocess = (ev) => {
         if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+        // Suppress mic uplink while AI audio is playing so speaker bleed / room noise cannot interrupt it.
+        if (this.activeSources.length > 0) return;
         const input = ev.inputBuffer.getChannelData(0);
+        // Light RMS noise-floor gate drops quiet ambient hiss while passing normal speech cleanly.
+        let sumSq = 0;
+        for (let i = 0; i < input.length; i++) sumSq += input[i] * input[i];
+        const rms = Math.sqrt(sumSq / (input.length || 1));
+        if (rms < 0.008) return;
         const pcm16 = downsampleTo16k(input, ctx.sampleRate || 48000);
         const bytes = new Uint8Array(pcm16.buffer);
         let binary = "";

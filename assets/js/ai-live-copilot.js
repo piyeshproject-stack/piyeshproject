@@ -114,23 +114,12 @@
         }
     };
 
-    var SYNONYMS = [
-        ['ঘড়ি', 'watch'], ['ঘড়ি', 'watch'], ['ঘরি', 'watch'], ['ওয়াচ', 'watch'], ['ওয়াচ', 'watch'], ['হাতঘড়ি', 'watch'],
-        ['পাঞ্জাবি', 'panjabi'], ['পাঞ্জাবী', 'panjabi'], ['পান্জাবি', 'panjabi'], ['পঞ্জাবি', 'panjabi'],
-        ['পাজামা', 'payjama'], ['পায়জামা', 'payjama'], ['পাইজামা', 'payjama'],
-        ['হুডি', 'hoodie'], ['টি-শার্ট', 't-shirt'], ['টিশার্ট', 't-shirt'], ['টি শার্ট', 't-shirt'], ['শার্ট', 'shirt'], ['সার্ট', 'shirt'],
-        ['প্যান্ট', 'pant'], ['জিন্স', 'jeans'],
-        ['পাওয়ার ব্যাংক', 'power bank'], ['পাওয়ার ব্যাংক', 'power bank'], ['চার্জার', 'charger'],
-        ['ইয়ারফোন', 'earphone'], ['ইয়ারফোন', 'earphone'], ['হেডফোন', 'headphone'], ['এয়ারবাড', 'buds'], ['এয়ারবাড', 'buds'],
-        ['কুলার', 'cooler'], ['ফ্যান', 'cooler'],
-        ['লাইট', 'light'], ['নিয়ন', 'neon'], ['রোপ', 'rope'],
-        ['গেম', 'game'], ['কনসোল', 'console'],
-        ['মাইক্রোফোন', 'mic'], ['মাইক', 'mic'],
-        ['ব্যাগ', 'bag'], ['ওয়ালেট', 'wallet'], ['ওয়ালেট', 'wallet'], ['মানিব্যাগ', 'wallet'],
-        ['চশমা', 'glass'], ['সানগ্লাস', 'sunglass'], ['পারফিউম', 'perfume'], ['আতর', 'attar'],
-        ['জুতা', 'shoe'], ['জুতো', 'shoe'], ['স্যান্ডেল', 'sandal'],
-        ['রোলেক্স', 'rolex'], ['হুবলট', 'hublot']
-    ];
+    var SEARCH_STOP_WORDS = {
+        the: 1, a: 1, an: 1, for: 1, with: 1, and: 1, or: 1, of: 1, in: 1, to: 1, is: 1, are: 1,
+        show: 1, me: 1, want: 1, buy: 1, price: 1, best: 1, good: 1, new: 1, pro: 1, original: 1,
+        item: 1, product: 1, products: 1,
+        'দাম': 1, 'কত': 1, 'আছে': 1, 'চাই': 1, 'দাও': 1, 'দেখাও': 1, 'ভালো': 1, 'নতুন': 1, 'প্রোডাক্ট': 1, 'পণ্য': 1, 'একটা': 1, 'কিছু': 1
+    };
     var PROFILES_KEY = '__rx_customer_profiles_v1';
 
     var state = {
@@ -1176,18 +1165,6 @@
         }).join('\n');
     }
 
-    function expandQueryTokens(qRaw) {
-        var q = String(qRaw || '').trim().toLowerCase();
-        var terms = [];
-        if (q) terms.push(q);
-        SYNONYMS.forEach(function (pair) {
-            if (q.indexOf(pair[0]) !== -1) terms.push(pair[1]);
-            if (q.indexOf(pair[1]) !== -1) terms.push(pair[0]);
-        });
-        q.split(/\s+/).forEach(function (tok) { if (tok.length >= 2) terms.push(tok); });
-        return Array.from(new Set(terms));
-    }
-
     function sortProductsList(list, sortMode) {
         var arr = Array.isArray(list) ? list.slice() : [];
         var mode = String(sortMode || 'popular').toLowerCase();
@@ -1210,19 +1187,43 @@
     }
 
     function filterProductsByQuery(pool, qRaw) {
-        var terms = expandQueryTokens(qRaw || '');
-        if (!terms.length) return pool.slice();
-        return pool.filter(function (p) {
-            var hay = (
+        var cleaned = String(qRaw || '').trim().toLowerCase();
+        if (!cleaned) return pool.slice();
+        var rawTokens = cleaned.split(/[\s,।?!-]+/).filter(function (tk) { return tk.length >= 2; });
+        var meaningful = rawTokens.filter(function (tk) { return !SEARCH_STOP_WORDS[tk]; });
+        var terms = meaningful.length ? Array.from(new Set(meaningful)) : Array.from(new Set(rawTokens));
+        if (!terms.length) return [];
+
+        // Strict primary identity match only (never match stray words in description or substitute unrelated items).
+        function buildIdentity(p) {
+            return (
                 String(p.name || '') + ' ' +
-                String(p.description || '') + ' ' +
-                String(p.tags || '') + ' ' +
-                String(p.slug || '') + ' ' +
                 String(p.category_name || '') + ' ' +
-                String(p.sku || '')
+                String(p.tags || '') + ' ' +
+                String(p.sku || '') + ' ' +
+                String(p.slug || '')
             ).toLowerCase();
-            return terms.some(function (tk) { return hay.indexOf(tk) !== -1; });
+        }
+
+        var exactAll = pool.filter(function (p) {
+            var hay = buildIdentity(p);
+            return terms.every(function (tk) { return hay.indexOf(tk) !== -1; });
         });
+        if (exactAll.length) return exactAll;
+
+        // Secondary match ONLY for multi-word queries when >=65% of meaningful tokens match identity fields.
+        if (terms.length >= 2) {
+            var needed = Math.ceil(terms.length * 0.65);
+            return pool.filter(function (p) {
+                var hay = buildIdentity(p);
+                var hits = 0;
+                for (var i = 0; i < terms.length; i++) {
+                    if (hay.indexOf(terms[i]) !== -1) hits++;
+                }
+                return hits >= needed;
+            });
+        }
+        return [];
     }
 
     function waitForSelectOptions(sel, maxMs) {
@@ -1357,7 +1358,8 @@
             '13. ORDER TRACKING: Use track_my_order(order_id, phone) when customer wants order status. If from_cache=true, clearly say this is the latest cached update (data refreshes quickly) and direct them to click the live tracking button below for real-time courier status.\n' +
             '14. SAVED CUSTOMER PROFILES: If SAVED_PROFILES has entries, ask whether to reuse the saved name/phone/address (or ask which profile #1/#2/#3 to use when multiple exist) before filling checkout!\n' +
             '15. PRIVATE AI BARGAINING LADDER (NO PERCENTAGE, NO INSTANT MAX): Maximum private discount is ৳' + getAiMaxDiscount() + ' on PRODUCT SUBTOTAL ONLY (multiple products combined allowed, NEVER delivery charge or addons). Eligibility: product subtotal MUST be at least ৳800, and each phone number can use an AI discount ONCE per 30 days. Negotiate realistically step-by-step: start by politely defending the price (৳0, highlight value/quality). Only after repeated genuine negotiation, step up gradually (৳10 → ৳20 → ৳24/৳30 → max ৳' + getAiMaxDiscount() + '). NEVER mention percentages or reveal the code pattern! When agreed, call apply_ai_bargain_discount(amount).\n' +
-            '16. VISUAL MINI CARDS & BUDGET/SIZE: When on /checkout or when a quick visual preview helps, call show_mini_cards so customer sees photo/price/+Cart/Full View inside chat without leaving Checkout! Help pick sizes/budgets thoughtfully.\n\n' +
+            '16. VISUAL MINI CARDS & BUDGET/SIZE: When on /checkout or when a quick visual preview helps, call show_mini_cards so customer sees photo/price/+Cart/Full View inside chat without leaving Checkout! Help pick sizes/budgets thoughtfully.\n' +
+            '17. STRICT HONESTY — NO UNRELATED SUBSTITUTION: If a customer asks for a specific product (e.g. AirPods) and search_products/show_products returns not_found=true or 0 items, tell them honestly that we do NOT have that exact product right now. NEVER substitute or display an unrelated product (like a Watch) as if it were what they asked for!\n\n' +
             'STATE: ' + JSON.stringify(pm) + '\n' +
             (loadSavedProfiles().length ? ('SAVED_PROFILES: ' + JSON.stringify(loadSavedProfiles()) + '\n') : '') +
             (mem.pageTrail && mem.pageTrail.length ? ('RECENT_PAGES: ' + mem.pageTrail.map(function (p) { return p.label + '(' + p.path + ')'; }).join(' -> ') + '\n') : '') +
@@ -1420,11 +1422,23 @@
         if (name === 'search_products') {
             setStatus(t('stSearch'), 'busy');
             var pool = (await loadFullCatalog()).slice();
-            var filtered = filterProductsByQuery(pool, args.query || '');
+            var qSearch = String(args.query || '').trim();
+            var filtered = filterProductsByQuery(pool, qSearch);
+            if (qSearch && !filtered.length) {
+                return {
+                    ok: true,
+                    total_matching: 0,
+                    shown_count: 0,
+                    items: [],
+                    not_found: true,
+                    message: 'No matching product found in catalog. Tell the customer honestly that this product is not available in our store right now. Do NOT show or substitute an unrelated product.'
+                };
+            }
             var sorted = sortProductsList(filtered, args.sort || 'popular');
             var lim = Number(args.limit || 0);
             var outList = (lim > 0) ? sorted.slice(0, lim) : sorted.slice(0, 100);
             return {
+                ok: true,
                 total_matching: sorted.length,
                 shown_count: outList.length,
                 sort: String(args.sort || 'popular'),
@@ -1463,7 +1477,16 @@
                 totalAvailable = ids.length;
             }
 
-            if (!ids.length) return { ok: false, reason: 'No matching products found.' };
+            if (!ids.length) {
+                return {
+                    ok: true,
+                    total_matching: 0,
+                    shown_count: 0,
+                    items: [],
+                    not_found: true,
+                    message: 'No matching product found in catalog. Tell the customer honestly that this product is not available in our store right now. Do NOT show or substitute an unrelated product.'
+                };
+            }
             trackAiAction('show_products', { product_ids: ids.slice(0, 20), query: queryStr, sort: sortMode, total: totalAvailable, title: title });
             if (ids.length === 1 && !queryStr) {
                 navigateWithoutReload('/product?id=' + encodeURIComponent(ids[0]));
@@ -2024,7 +2047,16 @@
                 ? mIds.map(function (id) { return poolM.find(function (p) { return String(p.id) === id; }); }).filter(Boolean)
                 : sortProductsList(args.query ? filterProductsByQuery(poolM, args.query) : poolM, 'popular');
             pickedM = pickedM.slice(0, mLim);
-            if (!pickedM.length) return { ok: false, reason: 'No products matched.' };
+            if (!pickedM.length) {
+                return {
+                    ok: true,
+                    total_matching: 0,
+                    shown_count: 0,
+                    items: [],
+                    not_found: true,
+                    message: 'No matching product found in catalog. Tell the customer honestly that this product is not available in our store right now. Do NOT show or substitute an unrelated product.'
+                };
+            }
             var miniHtml = '<div class="rx-ai-mini-grid">' + pickedM.map(function (p) {
                 var rawI = '';
                 try {
@@ -2579,14 +2611,16 @@
                                         triggerTokens: 24000,
                                         slidingWindow: { targetTokens: 12000 }
                                     },
-                                    // Fast server-side VAD cuts post-speech pause from ~1.5-2s down to ~450ms.
+                                    // Use NO_INTERRUPTION + START_SENSITIVITY_LOW so background noise never cuts off AI mid-sentence;
+                                    // AI completes its full spoken answer before responding to real user speech.
                                     realtimeInputConfig: {
+                                        activityHandling: 'NO_INTERRUPTION',
                                         automaticActivityDetection: {
                                             disabled: false,
-                                            startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
+                                            startOfSpeechSensitivity: 'START_SENSITIVITY_LOW',
                                             endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
-                                            prefixPaddingMs: 120,
-                                            silenceDurationMs: 450
+                                            prefixPaddingMs: 160,
+                                            silenceDurationMs: 550
                                         }
                                     },
                                     sessionResumption: validHandle ? { handle: validHandle } : {},
@@ -2636,11 +2670,14 @@
                             if (!sc) return;
 
                             if (sc.interrupted) {
-                                clearCallWatchdog();
-                                stopAllPlayingAudio();
-                                finalizeInputTranscript();
-                                finalizeStreamingAssistant();
-                                setStatus(state.callActive ? t('callListening') : '', 'live');
+                                // Guard against noise-triggered mid-sentence cutoffs: let AI finish speaking queued audio.
+                                if (!state.activeAudioNodes.length) {
+                                    clearCallWatchdog();
+                                    stopAllPlayingAudio();
+                                    finalizeInputTranscript();
+                                    finalizeStreamingAssistant();
+                                    setStatus(state.callActive ? t('callListening') : '', 'live');
+                                }
                                 return;
                             }
                             if (sc.inputTranscription && sc.inputTranscription.text) {
@@ -2855,9 +2892,15 @@
             state.processor = state.inputCtx.createScriptProcessor(2048, 1, 1);
             state.processor.onaudioprocess = function (e) {
                 if (!state.callActive || state.muted || !state.ws || !state.wsReady) return;
+                // Do not transmit mic audio while AI is speaking so speaker echo / room noise cannot interrupt it.
+                if (state.aiSpeakingNow || (state.activeAudioNodes && state.activeAudioNodes.length > 0)) return;
                 var input = e.inputBuffer.getChannelData(0);
-                // Stream continuous 16kHz PCM straight to gemini-3.8-live native server-side VAD
-                // (browser echoCancellation + noiseSuppression + autoGainControl handles mic cleanup).
+                // Light RMS noise-floor gate ignores quiet ambient hiss while keeping normal speech crisp.
+                var sumSq = 0;
+                for (var gi = 0; gi < input.length; gi++) sumSq += input[gi] * input[gi];
+                var rms = Math.sqrt(sumSq / (input.length || 1));
+                if (rms < 0.008) return;
+                // Stream 16kHz PCM straight to gemini-3.8-live native server-side VAD.
                 var pcm16 = downsampleTo16k(input, state.inputCtx.sampleRate || 48000);
                 // gemini-3.8-live / 4-live ignore deprecated realtimeInput.mediaChunks; MUST use realtimeInput.audio
                 state.ws.send(JSON.stringify({ realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: toBase64(pcm16.buffer) } } }));
