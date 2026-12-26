@@ -1,6 +1,6 @@
 import {
   BarChart3, Boxes, Code2, FileSpreadsheet, FolderTree, Gauge, Gift, IdCard, Image, LayoutGrid,
-  MessageSquareHeart, Package, Palette, Radar, Settings, ShieldAlert, ShieldCheck,
+  MessageSquareHeart, Package, Palette, Radar, Settings, ShieldCheck,
   ShoppingBag, Store, Tags, Truck, UserCheck, Users, Video, type LucideIcon,
 } from "lucide-react";
 
@@ -48,7 +48,6 @@ export const NAV: NavGroup[] = [
     { path: "/developer", en: "Developer", bn: "ডেভেলপার", icon: Code2, desc: "Maintenance, database tools, ENV guide", module: "settings", feature: "dev" },
     { path: "/tool-salary", en: "Salary Slip", bn: "বেতন স্লিপ", icon: FileSpreadsheet, desc: "Generate employee salary slips", externalHref: "/admin/salary-slip.html", module: "settings", feature: "tsal" },
     { path: "/tool-idcard", en: "Demo ID Prop", bn: "আইডি কার্ড টুল", icon: IdCard, desc: "Employee ID card generator", externalHref: "/admin/demo-id-card.html", module: "settings", feature: "tid" },
-    { path: "/tool-fraud", en: "Fraud Checker", bn: "ফ্রড চেকার", icon: ShieldAlert, desc: "Courier parcel ratio checker", externalHref: "/fraud-chack.html", module: "orders", feature: "frd" },
     { path: "/tool-worker", en: "Worker Auth", bn: "ওয়ার্কার প্যানেল", icon: UserCheck, desc: "Worker verification portal", externalHref: "/worker.html", module: "settings", feature: "wrk" },
   ] },
 ];

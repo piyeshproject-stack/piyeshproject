@@ -41,6 +41,9 @@ const hasUpfrontPayment = (o: Order): boolean =>
 
 export function Orders() {
   const { orders, brands, t, toast, log, brandName, brandOf, settings, hasPerm } = useStore();
+  // Declare permission flags before hooks (e.g. 30-day auto-delete useEffect) to avoid TDZ crashes in minified builds.
+  const canEdit = hasPerm("orders", "edit");
+  const canDelete = hasPerm("orders", "delete");
   const { query } = useRoute();
   const [tab, setTab] = useState<string>(query.get("failed") ? "Failed" : query.get("status") || "All");
   const [q, setQ] = useState("");
@@ -135,9 +138,6 @@ export function Orders() {
     }
     setStatus(o, NEXT[o.status]!);
   };
-
-  const canEdit = hasPerm("orders", "edit");
-  const canDelete = hasPerm("orders", "delete");
 
   useEffect(() => {
     setOpenId(query.get("id"));

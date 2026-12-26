@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactElement } from "react";
-import { Lock } from "lucide-react";
+import { Component, useEffect, useState, type ErrorInfo, type ReactElement, type ReactNode } from "react";
+import { AlertTriangle, Lock, RotateCcw } from "lucide-react";
 import { StoreProvider, useStore } from "./store";
 import { go, useRoute } from "./router";
 import { Layout } from "./components/Layout";
@@ -45,6 +45,57 @@ const ROUTES: Record<string, () => ReactElement> = {
   "/staff": () => <Staff />,
   "/developer": () => <Developer />,
 };
+
+// Isolates route-level runtime errors so a single page crash never blanks out the sidebar/layout shell.
+class PageErrorBoundary extends Component<
+  { children: ReactNode; lang: string; onDashboard: () => void },
+  { hasError: boolean; message: string }
+> {
+  state = { hasError: false, message: "" };
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || "Unexpected rendering error" };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("[Admin PageErrorBoundary]", error, info.componentStack);
+  }
+
+  render() {
+    if (!this.state.hasError) return this.props.children;
+    const isBn = this.props.lang === "bn";
+    return (
+      <div className="mx-auto mt-10 max-w-lg rounded-2xl border border-rose-200/80 bg-white p-8 text-center shadow-sm dark:border-rose-500/30 dark:bg-slate-900">
+        <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-rose-100 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400">
+          <AlertTriangle size={26} />
+        </div>
+        <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+          {isBn ? "এই পেজটি লোড করতে সমস্যা হয়েছে" : "Something went wrong on this page"}
+        </h2>
+        <p className="mt-2 break-words rounded-xl bg-slate-50 px-3 py-2 font-mono text-xs text-rose-600 dark:bg-slate-800 dark:text-rose-300">
+          {this.state.message}
+        </p>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500"
+          >
+            <RotateCcw size={14} />
+            {isBn ? "রিলোড করুন" : "Reload"}
+          </button>
+          <button
+            type="button"
+            onClick={this.props.onDashboard}
+            className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          >
+            {isBn ? "ড্যাশবোর্ডে ফিরে যান" : "Back to Dashboard"}
+          </button>
+        </div>
+      </div>
+    );
+  }
+}
 
 function Shell() {
   const { path } = useRoute();
@@ -171,7 +222,9 @@ function Shell() {
           )}
         </div>
       ) : (
-        page ? page() : null
+        <PageErrorBoundary key={resolvedPath} lang={lang} onDashboard={() => go("/dashboard")}>
+          {page ? page() : null}
+        </PageErrorBoundary>
       )}
     </Layout>
   );
