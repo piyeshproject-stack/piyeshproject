@@ -231,10 +231,26 @@ function buildLiveSetupPayload(params: {
   const setup: Record<string, unknown> = {
     model: `models/${params.model}`,
     generationConfig: genConfig,
-    contextWindowCompression: { slidingWindow: {} },
+    // Keep long Live calls lean so multi-turn latency stays fast.
+    contextWindowCompression: {
+      triggerTokens: 24000,
+      slidingWindow: { targetTokens: 12000 },
+    },
     outputAudioTranscription: {},
     inputAudioTranscription: {},
   };
+  if (params.modalities.includes("AUDIO")) {
+    // Fast server-side VAD so Gemini responds promptly (~450ms after speech ends) instead of waiting 1.5-2s.
+    setup.realtimeInputConfig = {
+      automaticActivityDetection: {
+        disabled: false,
+        startOfSpeechSensitivity: "START_SENSITIVITY_HIGH",
+        endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
+        prefixPaddingMs: 120,
+        silenceDurationMs: 450,
+      },
+    };
+  }
   if (params.systemInstruction) {
     setup.systemInstruction = { parts: [{ text: params.systemInstruction }] };
   }
@@ -266,6 +282,38 @@ export interface Gemini4TaskResult {
   modalityUsed: "TEXT" | "AUDIO_TRANSCRIPT";
   toolCallsExecuted: number;
   elapsedMs: number;
+}
+
+// Cache working gemini-4-live modality in memory to avoid paying a double WS handshake penalty on every call.
+let cachedDeepModality: "TEXT" | "AUDIO" | null = null;
+
+/**
+ * Downsamples arbitrary hardware microphone audio (e.g. 48kHz / 44.1kHz) to 16kHz PCM16
+ * so Gemini Live receives real-time pitch & speed (preventing 3x slow audio when hardware ignores 16kHz hint).
+ */
+function downsampleTo16k(input: Float32Array, inRate: number): Int16Array {
+  const targetRate = 16000;
+  if (!inRate || Math.abs(inRate - targetRate) < 100) {
+    const out = new Int16Array(input.length);
+    for (let i = 0; i < input.length; i++) {
+      const s = Math.max(-1, Math.min(1, input[i]));
+      out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    }
+    return out;
+  }
+  const ratio = inRate / targetRate;
+  const outLen = Math.max(1, Math.floor(input.length / ratio));
+  const out = new Int16Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const pos = i * ratio;
+    const idx = Math.floor(pos);
+    const frac = pos - idx;
+    const s0 = input[idx] || 0;
+    const s1 = input[Math.min(idx + 1, input.length - 1)] || s0;
+    const sample = Math.max(-1, Math.min(1, s0 + (s1 - s0) * frac));
+    out[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+  }
+  return out;
 }
 
 export async function runGemini4LiveTask(
@@ -431,11 +479,17 @@ export async function runGemini4LiveTask(
     });
   };
 
+  if (cachedDeepModality === "AUDIO") {
+    return await attempt(["AUDIO"]);
+  }
   try {
-    return await attempt(["TEXT"]);
+    const res = await attempt(["TEXT"]);
+    cachedDeepModality = "TEXT";
+    return res;
   } catch (err: any) {
-    // If gemini-4-live rejects TEXT-only modality with 1007/1008, retry seamlessly with AUDIO + transcript.
+    // If gemini-4-live rejects TEXT-only modality with 1007/1008, cache AUDIO fallback to eliminate future double handshakes.
     if (err?.wsCode === 1007 || err?.wsCode === 1008) {
+      cachedDeepModality = "AUDIO";
       return await attempt(["AUDIO"]);
     }
     throw err;
@@ -608,17 +662,14 @@ export class GeminiLiveSession {
       const ctx = new AC({ sampleRate: 16000 });
       this.micCtx = ctx;
       const src = ctx.createMediaStreamSource(stream);
-      const proc = ctx.createScriptProcessor(4096, 1, 1);
+      // Smaller 2048 buffer lowers audio chunk latency compared to 4096.
+      const proc = ctx.createScriptProcessor(2048, 1, 1);
       this.micProcessor = proc;
 
       proc.onaudioprocess = (ev) => {
         if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
         const input = ev.inputBuffer.getChannelData(0);
-        const pcm16 = new Int16Array(input.length);
-        for (let i = 0; i < input.length; i++) {
-          const s = Math.max(-1, Math.min(1, input[i]));
-          pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
-        }
+        const pcm16 = downsampleTo16k(input, ctx.sampleRate || 48000);
         const bytes = new Uint8Array(pcm16.buffer);
         let binary = "";
         for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);

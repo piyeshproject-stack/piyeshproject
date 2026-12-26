@@ -2541,7 +2541,21 @@
                                     generationConfig: genConfig,
                                     outputAudioTranscription: {},
                                     inputAudioTranscription: {},
-                                    contextWindowCompression: { slidingWindow: {} },
+                                    // Tighter sliding window keeps multi-turn Live calls fast and lean.
+                                    contextWindowCompression: {
+                                        triggerTokens: 24000,
+                                        slidingWindow: { targetTokens: 12000 }
+                                    },
+                                    // Fast server-side VAD cuts post-speech pause from ~1.5-2s down to ~450ms.
+                                    realtimeInputConfig: {
+                                        automaticActivityDetection: {
+                                            disabled: false,
+                                            startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
+                                            endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
+                                            prefixPaddingMs: 120,
+                                            silenceDurationMs: 450
+                                        }
+                                    },
                                     sessionResumption: validHandle ? { handle: validHandle } : {},
                                     systemInstruction: { parts: [{ text: buildSystemPrompt(catalog) }] },
                                     tools: [{ functionDeclarations: TOOL_DECLARATIONS }]
@@ -2804,7 +2818,8 @@
             var src = state.inputCtx.createMediaStreamSource(state.stream);
             state.inputAnalyser = state.inputCtx.createAnalyser();
             state.inputAnalyser.fftSize = 128;
-            state.processor = state.inputCtx.createScriptProcessor(4096, 1, 1);
+            // Smaller 2048 buffer trims mic chunk latency for snappier turn detection.
+            state.processor = state.inputCtx.createScriptProcessor(2048, 1, 1);
             state.processor.onaudioprocess = function (e) {
                 if (!state.callActive || state.muted || !state.ws || !state.wsReady) return;
                 var input = e.inputBuffer.getChannelData(0);
