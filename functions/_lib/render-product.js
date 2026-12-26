@@ -192,16 +192,27 @@ export async function renderProductPage(context, brand = null) {
             }).join('');
         }
 
+        // Store SEO keywords behave as a live variable: merged dynamically at SSR time so updating
+        // Settings -> Google & SEO automatically updates every product page without editing products.
+        const storeKeywordAliases = String(rawSettings?.seo_keywords || '')
+            .split(',')
+            .map(s => s.trim())
+            .filter(Boolean)
+            .filter((v, i, a) => a.findIndex(x => x.toLowerCase() === v.toLowerCase()) === i)
+            .slice(0, 8);
+
         const productNode = {
             "@type": "Product",
             "@id": canonicalUrl + "#product",
             "name": product.name,
+            ...(keywords ? { "keywords": keywords } : {}),
             "image": allImages.length > 0 ? allImages : (imgUrl ? [imgUrl] : undefined),
             "description": plainProductDesc || description,
             "sku": product.sku || ('SKU-' + product.id),
             "brand": {
                 "@type": "Brand",
-                "name": storeName
+                "name": storeName,
+                ...(storeKeywordAliases.length > 0 ? { "alternateName": storeKeywordAliases } : {})
             },
             "offers": {
                 "@type": "Offer",

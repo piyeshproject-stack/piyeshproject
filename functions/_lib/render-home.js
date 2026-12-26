@@ -219,6 +219,12 @@ export async function renderHomePage(context, brand = null) {
             .on('link[rel~="icon"]', { element(e) { e.remove(); } })
             .on('link[rel="apple-touch-icon"]', { element(e) { e.remove(); } })
             .on('link[rel="image_src"]', { element(e) { e.remove(); } })
+            .on('body', {
+                element(e) {
+                    // Provide a semantic <h1> on the homepage without altering visual layout.
+                    e.prepend(`\n<h1 class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;">${escapeAttr(storeName)} — ${escapeAttr(title)}</h1>\n`, { html: true });
+                }
+            })
             .on('#navBrand', { element(e) { e.setInnerContent(storeName); } })
             .on('#footerBrand', { element(e) { e.setInnerContent(storeName); } })
             .on('a[href]', {

@@ -2260,6 +2260,25 @@ Required JSON:
               </div>
             </div>
 
+            {/* Live Inherited Store SEO Keywords (Variable Preview) */}
+            <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3 space-y-1">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-sky-900">
+                <span>🌐 Inherited Store SEO Keywords (Live Variable)</span>
+                <span className="font-normal text-sky-700">Auto-synced from Settings → Google &amp; SEO</span>
+              </div>
+              {settings.seoKeywords?.trim() ? (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {settings.seoKeywords.split(",").map((kw) => kw.trim()).filter(Boolean).slice(0, 12).map((kw, idx) => (
+                    <span key={idx} className="rounded-md border border-sky-200 bg-white px-2 py-0.5 text-[11px] font-medium text-sky-800">
+                      {kw}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] text-sky-700/80">Settings → Google &amp; SEO → SEO Keywords-এ ব্র্যান্ডের সব বানান/কি-ওয়ার্ড (যেমন: <code>Ranonex, RENONEX, রেনোনেক্স</code>) লিখে রাখলে প্রতিটি প্রোডাক্টে অটো যুক্ত হবে।</p>
+              )}
+            </div>
+
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Custom SEO Title (Optional)" hint="খালি রাখলে প্রোডাক্টের নাম ব্যবহার হবে">
                 <Input
