@@ -19,6 +19,7 @@
     var PICKS_KEY = '__rx_ai_picks';
     var AI_CLOSED_KEY = '__rx_ai_closed';
     var TASKS_KEY = '__rx_ai_tasks_v1';
+    var SESSION_CART_KEY = '__rx_ai_session_cart_v1';
     var MESSAGE_TIMEOUT_MS = 25000;
     var LIVE_CALL_MODEL = 'gemini-3.8-live';
     var MESSAGE_MODEL = 'gemini-4-live';
@@ -126,7 +127,8 @@
         open: false,
         active: false,
         closingManual: false,
-        lang: (window.RX_I18N && window.RX_I18N.getLang && window.RX_I18N.getLang() === 'en') ? 'en' : 'bn',
+        // Default & locked strictly to Bangladeshi Bengali (বাংলা) per store assistant policy.
+        lang: 'bn',
         messages: [],
         ws: null,
         wsReady: false,
@@ -165,6 +167,8 @@
         taskErrorLogs: {},
         tasks: [],
         tasksExpanded: false,
+        callInspectOpen: false,
+        sessionCartAdded: [],
         lastUrlChange: null,
         pageTrail: [],
         lastTask: null,
@@ -419,6 +423,36 @@
             mem.resumptionModel = modelName || state.resumptionModel || null;
             localStorage.setItem(MEMORY_KEY, JSON.stringify(mem));
         } catch (e) {}
+    }
+
+    function loadSessionCart() {
+        try {
+            var raw = sessionStorage.getItem(SESSION_CART_KEY);
+            var arr = raw ? JSON.parse(raw) : [];
+            state.sessionCartAdded = Array.isArray(arr) ? arr : [];
+        } catch (e) { state.sessionCartAdded = []; }
+        return state.sessionCartAdded;
+    }
+
+    function recordSessionCartItem(item) {
+        if (!item || !item.id) return;
+        loadSessionCart();
+        var idStr = String(item.id);
+        var existing = state.sessionCartAdded.find(function (x) { return String(x.id) === idStr; });
+        if (existing) {
+            existing.qty = Number(item.qty || existing.qty || 1);
+            if (item.color) existing.color = String(item.color);
+            if (item.size) existing.size = String(item.size);
+        } else {
+            state.sessionCartAdded.push({
+                id: idStr,
+                name: String(item.name || '').slice(0, 64),
+                qty: Math.max(1, Number(item.qty || 1)),
+                color: String(item.color || ''),
+                size: String(item.size || '')
+            });
+        }
+        try { sessionStorage.setItem(SESSION_CART_KEY, JSON.stringify(state.sessionCartAdded)); } catch (e) {}
     }
 
     function loadTasks() {
@@ -701,7 +735,8 @@
             if (!raw) return;
             var s = JSON.parse(raw);
             if (!s) return;
-            if (s.lang === 'en' || s.lang === 'bn') state.lang = s.lang;
+            // Locked strictly to Bangla ('bn') regardless of previously cached session language.
+            state.lang = 'bn';
             if (Array.isArray(s.messages)) state.messages = s.messages;
             state.active = Boolean(s.active);
             state.open = Boolean(s.open && window.innerWidth > 768);
@@ -1186,13 +1221,23 @@
         if (compEl) compEl.classList.toggle('call-locked', Boolean(state.callActive));
 
         // Switch panel into dedicated full Call Screen mode (hides chat messages & composer completely).
+        // When user taps "টাস্ক ও চ্যাট" inside Call Screen, compact header orb stays visible while
+        // tasks + chat history appear underneath during the uninterrupted live call.
         var panelEl = document.getElementById('rxAiPanel');
-        if (panelEl) panelEl.classList.toggle('call-screen-mode', Boolean(state.callActive));
+        if (panelEl) {
+            panelEl.classList.toggle('call-screen-mode', Boolean(state.callActive));
+            panelEl.classList.toggle('call-inspect-open', Boolean(state.callActive && state.callInspectOpen));
+        }
         var csMuteEl = document.getElementById('rxAiCsMuteBtn');
+        var csTasksEl = document.getElementById('rxAiCsTasksBtn');
         var csEndEl = document.getElementById('rxAiCsEndBtn');
         if (csMuteEl) {
             csMuteEl.textContent = state.muted ? t('unmute') : t('mute');
             csMuteEl.classList.toggle('muted', state.muted);
+        }
+        if (csTasksEl) {
+            csTasksEl.textContent = state.callInspectOpen ? 'কল স্ক্রিন' : 'টাস্ক ও চ্যাট';
+            csTasksEl.classList.toggle('active', Boolean(state.callInspectOpen));
         }
         if (csEndEl) csEndEl.textContent = t('endCall');
 
@@ -1258,9 +1303,8 @@
                 '</div>' +
                 '<div class="rx-ai-head-actions">' +
                     '<button type="button" class="rx-ai-call-btn" id="rxAiCallBtn">' + ICONS.phone + '<span id="rxAiCallBtnText">' + esc(t('liveCall')) + '</span></button>' +
-                    '<div class="rx-ai-lang-switch">' +
-                        '<button type="button" class="rx-ai-lang-btn" data-lang="bn">বাং</button>' +
-                        '<button type="button" class="rx-ai-lang-btn" data-lang="en">EN</button>' +
+                    '<div class="rx-ai-lang-switch" style="display:none" aria-hidden="true">' +
+                        '<button type="button" class="rx-ai-lang-btn active" data-lang="bn">বাং</button>' +
                     '</div>' +
                     '<button type="button" class="rx-ai-icon-btn" id="rxAiMinBtn" title="Minimize">' + ICONS.min + '</button>' +
                     '<button type="button" class="rx-ai-icon-btn" id="rxAiCloseBtn" title="Close">' + ICONS.close + '</button>' +
@@ -1280,6 +1324,7 @@
                 '<div class="rx-ai-orb-caption" id="rxAiOrbCaption"></div>' +
                 '<div class="rx-ai-callscreen-controls" id="rxAiCallScreenControls">' +
                     '<button type="button" class="rx-ai-cs-btn" id="rxAiCsMuteBtn">' + esc(t('mute')) + '</button>' +
+                    '<button type="button" class="rx-ai-cs-btn tasks" id="rxAiCsTasksBtn">টাস্ক ও চ্যাট</button>' +
                     '<button type="button" class="rx-ai-cs-btn end" id="rxAiCsEndBtn">' + esc(t('endCall')) + '</button>' +
                 '</div>' +
             '</div>' +
@@ -1339,8 +1384,19 @@
         document.getElementById('rxAiEndCallBtn').addEventListener('click', stopLiveCall);
         document.getElementById('rxAiMuteBtn').addEventListener('click', function () { state.muted = !state.muted; syncCallUi(); });
         var csMute = document.getElementById('rxAiCsMuteBtn');
+        var csTasks = document.getElementById('rxAiCsTasksBtn');
         var csEnd = document.getElementById('rxAiCsEndBtn');
         if (csMute) csMute.addEventListener('click', function () { state.muted = !state.muted; syncCallUi(); });
+        if (csTasks) csTasks.addEventListener('click', function () {
+            state.callInspectOpen = !state.callInspectOpen;
+            if (state.callInspectOpen) {
+                state.tasksExpanded = true;
+                loadTasks();
+                renderTaskBar();
+                renderMessages();
+            }
+            syncCallUi();
+        });
         if (csEnd) csEnd.addEventListener('click', stopLiveCall);
         document.getElementById('rxAiSendBtn').addEventListener('click', function () {
             var inp = document.getElementById('rxAiInput');
@@ -1610,7 +1666,20 @@
         };
         try {
             var cartRaw = JSON.parse(localStorage.getItem((typeof CONFIG !== 'undefined' && CONFIG.CART_KEY) || 'fbr_cart') || '[]');
-            meta.cart_count = Array.isArray(cartRaw) ? cartRaw.reduce(function (s, i) { return s + (Number(i.quantity) || 1); }, 0) : 0;
+            var cartList = Array.isArray(cartRaw) ? cartRaw : [];
+            meta.cart_count = cartList.reduce(function (s, i) { return s + (Number(i.quantity) || 1); }, 0);
+            // Track which cart items were added in THIS AI session vs left over from earlier visits.
+            var sessAdded = loadSessionCart();
+            var sessIds = {};
+            sessAdded.forEach(function (x) { sessIds[String(x.id)] = true; });
+            var prevItems = cartList.filter(function (i) { return !sessIds[String(i.productId || i.id || '')]; }).map(function (i) {
+                return { id: String(i.productId || i.id || ''), name: String(i.productName || i.name || '').slice(0, 48), qty: Number(i.quantity || 1) };
+            });
+            meta.cart_summary = {
+                total_items: cartList.length,
+                session_added: sessAdded.map(function (x) { return { id: x.id, name: x.name, qty: x.qty, color: x.color, size: x.size }; }),
+                previous_cart_items: prevItems
+            };
         } catch (e) {}
         if (pageType === 'product' && w.product) {
             meta.product = {
@@ -1639,21 +1708,27 @@
     }
 
     function buildSystemPrompt(catalog) {
-        var langRule = state.lang === 'bn' ? 'Reply concisely in natural Bangladeshi Bengali.' : 'Reply concisely in plain English.';
+        var langRule = 'STRICT LANGUAGE & PERSONA: You are a friendly, casual, warm, and informative Bangladeshi online store assistant. ALWAYS reply and speak ONLY in natural Bangladeshi Bengali (বাংলা). NEVER switch to English, Hindi, or any other language even if the customer uses English words or product titles are in English.';
         var mem = loadMemory();
         var digest = buildCatalogDigest(catalog);
         var pm = inspectActivePageMetadata();
         var stepGuide = pm.checkout_steps === 2
             ? 'CHECKOUT MODE: 2-STEP. Step 1 ALREADY contains BOTH personal info AND delivery address/location. NEVER tell the user to click Next to enter delivery address! Step 2 is Payment.'
             : 'CHECKOUT MODE: 3-STEP. Step 1 = personal info, Step 2 = delivery address/location, Step 3 = Payment.';
-        var payRefusal = state.lang === 'bn'
-            ? 'দুঃখিত, পেমেন্ট ধাপে হস্তক্ষেপ করার অনুমতি আমাকে দেওয়া হয়নি। অনুগ্রহ করে আপনি নিজেই পেমেন্ট সম্পন্ন করুন।'
-            : 'Sorry, I am not permitted to interfere on the payment step. Please complete payment yourself.';
-        return 'You are the Live Shopping Copilot inside this e-commerce storefront.\n' +
+        var payRefusal = 'দুঃখিত, পেমেন্ট ধাপে হস্তক্ষেপ করার অনুমতি আমাকে দেওয়া হয়নি। অনুগ্রহ করে আপনি নিজেই পেমেন্ট সম্পন্ন করুন।';
+        return 'You are the Live Store Assistant inside this e-commerce storefront.\n' +
             langRule + '\n' +
             'RULES:\n' +
             '1. NEVER use markdown (*, #, _, backticks) or surrounding quotes. Plain natural sentences only.\n' +
             '2. ZERO REDUNDANT CONFIRMATION: When the user asks to see, open, or learn about a product/category, open or show it IMMEDIATELY without asking "Should I open/show it?".\n' +
+            '2B. SMART BUYING & CART FLOW (VERY IMPORTANT):\n' +
+            '    - When a customer simply asks about a product (price, details, features), answer warmly and informatively — DO NOT ask for quantity, color, or size yet!\n' +
+            '    - ONLY when the customer says they want to BUY/ORDER this product, FIRST ask casually: "শুধু এটিই অর্ডার করবেন, নাকি এর সাথে আরও কিছু নিতে চান?"\n' +
+            '    - If they want more items (or say e.g. "এটা নিবো, আরও দেখাও"), AUTOMATICALLY add the item to cart via buy_now_or_add_to_cart(mode="add_to_cart") WITHOUT asking "কার্টে অ্যাড করবো কি না?", remember it, and immediately show the other products they want!\n' +
+            '    - Ask about variant/color/size/quantity ONLY when they confirm they are ready to buy that item now (and never if has_variants is false).\n' +
+            '    - PRE-CHECKOUT OLD-CART CHECK: When the customer says go to Cart or Checkout, check STATE.cart_summary.previous_cart_items:\n' +
+            '      * If previous_cart_items is EMPTY, go straight to /checkout.\n' +
+            '      * If previous_cart_items has older items, naturally tell them in friendly varied Bangla which older product(s) are already in the cart and ask whether they want to order those together with the newly selected items OR only the new ones (call select_cart_items_for_checkout if only new — NEVER delete cart items!).\n' +
             '3. UNLIMITED MATCHING PRODUCTS & SORTING: There is NO 10-item limit! When user asks "show all panjabis" / "সব পাঞ্জাবি দেখাও", call show_products with query and limit=0 (popular first). For cheapest use sort="price_low", for most expensive use sort="price_high", for top discounts use sort="sale". When user asks for N items (e.g. "cheapest 5"), pass limit=5.\n' +
             '4. ADD TO CART FROM ANY PAGE: You can add items to cart from ANY page (home, shop, product) using buy_now_or_add_to_cart with mode="add_to_cart", product_id, quantity, color, size. Always pass the exact requested quantity (e.g., 3).\n' +
             '5. If catalog seems missing or stale, call get_all_products to pull the full live catalog from the user device.\n' +
@@ -2062,6 +2137,15 @@
                 var btn = d.querySelector(isBuy ? '#buyNowBtn, .btn-buy-now' : '#addToCartBtn, .btn-add-cart');
                 if (btn) {
                     trackAiAction(isBuy ? 'buy_now' : 'add_to_cart', { product_id: String(w.product.id), quantity: reqQty });
+                    if (!isBuy) {
+                        recordSessionCartItem({
+                            id: String(w.product.id),
+                            name: String(w.product.name || ''),
+                            qty: reqQty,
+                            color: String(args.color || ''),
+                            size: String(args.size || '')
+                        });
+                    }
                     btn.click();
                     return { ok: true, mode: isBuy ? 'buy_now' : 'add_to_cart', product_id: String(w.product.id), quantity: reqQty };
                 }
@@ -2118,6 +2202,13 @@
                     }
                 } catch (e) {}
                 var totalCartCount = cart.reduce(function (s, i) { return s + (Number(i.quantity) || 1); }, 0);
+                recordSessionCartItem({
+                    id: String(targetProd.id),
+                    name: String(targetProd.name || ''),
+                    qty: reqQty,
+                    color: chosenColor,
+                    size: chosenSize
+                });
                 trackAiAction('add_to_cart', { product_id: String(targetProd.id), quantity: reqQty, direct: true });
                 return { ok: true, added: true, product_name: String(targetProd.name || ''), quantity: reqQty, color: chosenColor, size: chosenSize, cart_count: totalCartCount };
             }
@@ -2496,7 +2587,22 @@
             else targetTask.status = 'in_progress';
             saveTasks();
             renderTaskBar();
-            return { ok: true, task_id: targetTask.id, step_id: stepObj.id, status: stepObj.status, completed: doneS, total: totalS };
+            var nextStepObj = (targetTask.steps || []).find(function (s) { return s.status !== 'done' && s.status !== 'skipped'; }) || null;
+            return {
+                ok: true,
+                task_id: targetTask.id,
+                step_id: stepObj.id,
+                status: stepObj.status,
+                completed: doneS,
+                total: totalS,
+                browser_ack: {
+                    confirmed: true,
+                    completed_step: stepObj.id,
+                    next_pending_step: nextStepObj ? { id: nextStepObj.id, label: nextStepObj.label, status: nextStepObj.status } : null,
+                    remaining_count: Math.max(0, totalS - doneS),
+                    all_done: doneS === totalS
+                }
+            };
         }
 
         if (name === 'run_task_plan') {
@@ -3017,7 +3123,17 @@
 
                         ws.onopen = function () {
                             // CRITICAL: gemini-3.8-live REJECTS thinkingConfig.thinkingBudget with code=1007.
-                            var genConfig = { responseModalities: ['AUDIO'] };
+                            // Use prebuilt voice "Kore" (friendly, casual, clear tone; verified live setupComplete).
+                            var genConfig = {
+                                responseModalities: ['AUDIO'],
+                                speechConfig: {
+                                    voiceConfig: {
+                                        prebuiltVoiceConfig: {
+                                            voiceName: 'Kore'
+                                        }
+                                    }
+                                }
+                            };
                             // Only reuse resumption handle minted by gemini-3.8-live itself.
                             var memForResume = loadMemory();
                             var validHandle = (state.resumptionHandle && state.resumptionModel === rawModel)
@@ -3328,6 +3444,7 @@
     function stopLiveCall() {
         clearCallWatchdog();
         state.callActive = false;
+        state.callInspectOpen = false;
         state.muted = false;
         stopAllPlayingAudio();
         try { if (state.processor) state.processor.disconnect(); } catch (e) {}

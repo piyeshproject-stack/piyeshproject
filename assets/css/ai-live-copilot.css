@@ -410,6 +410,45 @@
 #rxAiPanel.call-screen-mode #rxAiCallBar {
     display: none !important;
 }
+/* Call Screen "View Tasks & Chat" drawer — keeps compact live call header active at top
+   while showing running/remaining tasks and full chat history underneath without ending the call */
+#rxAiPanel.call-screen-mode.call-inspect-open #rxAiOrbStage {
+    flex: 0 0 auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: 10px 14px;
+    gap: 8px;
+    border-bottom: 1px solid #e2e8f0;
+}
+#rxAiPanel.call-screen-mode.call-inspect-open #rxAiOrbCanvas {
+    width: 84px !important;
+    height: 44px !important;
+}
+#rxAiPanel.call-screen-mode.call-inspect-open #rxAiOrbCaption {
+    font-size: 11px;
+}
+#rxAiPanel.call-screen-mode.call-inspect-open .rx-ai-callscreen-controls {
+    margin-top: 0;
+    gap: 6px;
+}
+#rxAiPanel.call-screen-mode.call-inspect-open .rx-ai-cs-btn {
+    padding: 6px 11px;
+    font-size: 11px;
+}
+#rxAiPanel.call-screen-mode.call-inspect-open #rxAiTaskBar {
+    display: block !important;
+}
+#rxAiPanel.call-screen-mode.call-inspect-open #rxAiBody {
+    display: flex !important;
+    flex: 1;
+    min-height: 0;
+}
+.rx-ai-cs-btn.tasks.active {
+    background: #0f172a;
+    border-color: #0f172a;
+    color: #ffffff;
+}
 
 /* Persistent "View Tasks" Taskbar & Step-by-Step Checklist Drawer */
 .rx-ai-taskbar {
