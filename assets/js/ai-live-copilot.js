@@ -21,7 +21,6 @@
     var MESSAGE_TIMEOUT_MS = 25000;
     var LIVE_CALL_MODEL = 'gemini-3.8-live';
     var MESSAGE_MODEL = 'gemini-4-live';
-    var cachedMessageModality = null; // 'TEXT' | 'AUDIO'
     var DEFAULT_WS_KEY = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
     var DEFAULT_WS_EPH = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained';
 
@@ -2666,18 +2665,9 @@
             });
         }
 
-        if (cachedMessageModality === 'AUDIO') return await attempt(['AUDIO']);
-        try {
-            var outText = await attempt(['TEXT']);
-            cachedMessageModality = 'TEXT';
-            return outText;
-        } catch (err) {
-            if (err && (err.wsCode === 1007 || err.wsCode === 1008)) {
-                cachedMessageModality = 'AUDIO';
-                return await attempt(['AUDIO']);
-            }
-            throw err;
-        }
+        // Always connect directly with ['AUDIO'] + outputAudioTranscription (gemini-4-live rejects ['TEXT'] with 1007
+        // and would burn single-use ephemeral tokens on a failed first attempt).
+        return await attempt(['AUDIO']);
     }
 
     async function sendUserText(text) {
@@ -3094,16 +3084,17 @@
             state.processor = state.inputCtx.createScriptProcessor(2048, 1, 1);
             state.processor.onaudioprocess = function (e) {
                 if (!state.callActive || state.muted || !state.ws || !state.wsReady) return;
-                // Do not transmit mic audio while AI is speaking so speaker echo / room noise cannot interrupt it.
-                if (state.aiSpeakingNow || (state.activeAudioNodes && state.activeAudioNodes.length > 0)) return;
                 var input = e.inputBuffer.getChannelData(0);
-                // Light RMS noise-floor gate ignores quiet ambient hiss while keeping normal speech crisp.
+                // Stream continuous 16kHz PCM frames to gemini-3.8-live native server-side VAD.
+                // Never drop frames — zero-fill instead during AI playback or below noise floor so
+                // Server-Side VAD still receives silence frames and detects end-of-speech cleanly.
+                var pcm16 = downsampleTo16k(input, state.inputCtx.sampleRate || 48000);
                 var sumSq = 0;
                 for (var gi = 0; gi < input.length; gi++) sumSq += input[gi] * input[gi];
                 var rms = Math.sqrt(sumSq / (input.length || 1));
-                if (rms < 0.008) return;
-                // Stream 16kHz PCM straight to gemini-3.8-live native server-side VAD.
-                var pcm16 = downsampleTo16k(input, state.inputCtx.sampleRate || 48000);
+                if (state.aiSpeakingNow || (state.activeAudioNodes && state.activeAudioNodes.length > 0) || rms < 0.008) {
+                    pcm16.fill(0);
+                }
                 // gemini-3.8-live / 4-live ignore deprecated realtimeInput.mediaChunks; MUST use realtimeInput.audio
                 state.ws.send(JSON.stringify({ realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: toBase64(pcm16.buffer) } } }));
             };

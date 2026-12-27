@@ -286,8 +286,8 @@ export interface Gemini4TaskResult {
   elapsedMs: number;
 }
 
-// Cache working gemini-4-live modality in memory to avoid paying a double WS handshake penalty on every call.
-let cachedDeepModality: "TEXT" | "AUDIO" | null = null;
+// gemini-4-live accepts AUDIO modality only (rejects TEXT with WS close 1007), so always connect
+// directly with ["AUDIO"] + outputAudioTranscription to avoid burning single-use ephemeral tokens.
 
 /**
  * Downsamples arbitrary hardware microphone audio (e.g. 48kHz / 44.1kHz) to 16kHz PCM16
@@ -481,21 +481,8 @@ export async function runGemini4LiveTask(
     });
   };
 
-  if (cachedDeepModality === "AUDIO") {
-    return await attempt(["AUDIO"]);
-  }
-  try {
-    const res = await attempt(["TEXT"]);
-    cachedDeepModality = "TEXT";
-    return res;
-  } catch (err: any) {
-    // If gemini-4-live rejects TEXT-only modality with 1007/1008, cache AUDIO fallback to eliminate future double handshakes.
-    if (err?.wsCode === 1007 || err?.wsCode === 1008) {
-      cachedDeepModality = "AUDIO";
-      return await attempt(["AUDIO"]);
-    }
-    throw err;
-  }
+  // Always connect directly with ["AUDIO"] + outputAudioTranscription (gemini-4-live rejects ["TEXT"] with 1007).
+  return await attempt(["AUDIO"]);
 }
 
 /**
@@ -689,15 +676,17 @@ export class GeminiLiveSession {
 
       proc.onaudioprocess = (ev) => {
         if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-        // Suppress mic uplink while AI audio is playing so speaker bleed / room noise cannot interrupt it.
-        if (this.activeSources.length > 0) return;
         const input = ev.inputBuffer.getChannelData(0);
-        // Light RMS noise-floor gate drops quiet ambient hiss while passing normal speech cleanly.
+        const pcm16 = downsampleTo16k(input, ctx.sampleRate || 48000);
+        // Never drop PCM frames — dropping frames starves Server-Side VAD of silence frames so
+        // end-of-speech never triggers. Zero-fill instead to send clean digital silence during
+        // AI playback or below the ambient noise floor.
         let sumSq = 0;
         for (let i = 0; i < input.length; i++) sumSq += input[i] * input[i];
         const rms = Math.sqrt(sumSq / (input.length || 1));
-        if (rms < 0.008) return;
-        const pcm16 = downsampleTo16k(input, ctx.sampleRate || 48000);
+        if (this.activeSources.length > 0 || rms < 0.008) {
+          pcm16.fill(0);
+        }
         const bytes = new Uint8Array(pcm16.buffer);
         let binary = "";
         for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
@@ -816,7 +805,8 @@ export async function testDualLiveHandshake(): Promise<HandshakeCheck[]> {
             JSON.stringify(
               buildLiveSetupPayload({
                 model,
-                modalities: model === ADMIN_LIVE_MODEL ? ["AUDIO"] : ["TEXT"],
+                // Both gemini-3.8-live and gemini-4-live require AUDIO modality (TEXT returns WS 1007).
+                modalities: ["AUDIO"],
               })
             )
           );
