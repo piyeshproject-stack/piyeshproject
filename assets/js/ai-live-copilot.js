@@ -735,8 +735,8 @@
             if (!raw) return;
             var s = JSON.parse(raw);
             if (!s) return;
-            // Locked strictly to Bangla ('bn') regardless of previously cached session language.
-            state.lang = 'bn';
+            if (s.lang === 'en' || s.lang === 'bn') state.lang = s.lang;
+            else state.lang = 'bn';
             if (Array.isArray(s.messages)) state.messages = s.messages;
             state.active = Boolean(s.active);
             state.open = Boolean(s.open && window.innerWidth > 768);
@@ -1303,8 +1303,9 @@
                 '</div>' +
                 '<div class="rx-ai-head-actions">' +
                     '<button type="button" class="rx-ai-call-btn" id="rxAiCallBtn">' + ICONS.phone + '<span id="rxAiCallBtnText">' + esc(t('liveCall')) + '</span></button>' +
-                    '<div class="rx-ai-lang-switch" style="display:none" aria-hidden="true">' +
-                        '<button type="button" class="rx-ai-lang-btn active" data-lang="bn">বাং</button>' +
+                    '<div class="rx-ai-lang-switch">' +
+                        '<button type="button" class="rx-ai-lang-btn" data-lang="bn">বাং</button>' +
+                        '<button type="button" class="rx-ai-lang-btn" data-lang="en">EN</button>' +
                     '</div>' +
                     '<button type="button" class="rx-ai-icon-btn" id="rxAiMinBtn" title="Minimize">' + ICONS.min + '</button>' +
                     '<button type="button" class="rx-ai-icon-btn" id="rxAiCloseBtn" title="Close">' + ICONS.close + '</button>' +
@@ -1708,19 +1709,23 @@
     }
 
     function buildSystemPrompt(catalog) {
-        var langRule = 'STRICT LANGUAGE & PERSONA: You are a friendly, casual, warm, and informative Bangladeshi online store assistant. ALWAYS reply and speak ONLY in natural Bangladeshi Bengali (বাংলা). NEVER switch to English, Hindi, or any other language even if the customer uses English words or product titles are in English.';
+        var langRule = state.lang === 'en'
+            ? 'LANGUAGE & PERSONA: You are a friendly, casual, warm, and informative online store assistant. Default reply language is natural English (since EN toggle is selected). If a customer writes/speaks in Bengali or ANY other language — or explicitly asks you to speak in their language — immediately switch and respond fluently in that language!'
+            : 'LANGUAGE & PERSONA: You are a friendly, casual, warm, and informative Bangladeshi online store assistant. Default reply language is natural Bangladeshi Bengali (বাংলা). Do NOT randomly mix English/Hindi when chatting in Bangla. HOWEVER, if a foreign customer writes/speaks in English or ANY other language — or explicitly asks you to speak in another language — immediately switch and reply naturally in that language!';
         var mem = loadMemory();
         var digest = buildCatalogDigest(catalog);
         var pm = inspectActivePageMetadata();
         var stepGuide = pm.checkout_steps === 2
             ? 'CHECKOUT MODE: 2-STEP. Step 1 ALREADY contains BOTH personal info AND delivery address/location. NEVER tell the user to click Next to enter delivery address! Step 2 is Payment.'
             : 'CHECKOUT MODE: 3-STEP. Step 1 = personal info, Step 2 = delivery address/location, Step 3 = Payment.';
-        var payRefusal = 'দুঃখিত, পেমেন্ট ধাপে হস্তক্ষেপ করার অনুমতি আমাকে দেওয়া হয়নি। অনুগ্রহ করে আপনি নিজেই পেমেন্ট সম্পন্ন করুন।';
+        var payRefusal = state.lang === 'en'
+            ? 'Sorry, I am not permitted to interfere on the payment step. Please complete payment yourself.'
+            : 'দুঃখিত, পেমেন্ট ধাপে হস্তক্ষেপ করার অনুমতি আমাকে দেওয়া হয়নি। অনুগ্রহ করে আপনি নিজেই পেমেন্ট সম্পন্ন করুন।';
         return 'You are the Live Store Assistant inside this e-commerce storefront.\n' +
             langRule + '\n' +
             'RULES:\n' +
             '1. NEVER use markdown (*, #, _, backticks) or surrounding quotes. Plain natural sentences only.\n' +
-            '2. ZERO REDUNDANT CONFIRMATION: When the user asks to see, open, or learn about a product/category, open or show it IMMEDIATELY without asking "Should I open/show it?".\n' +
+            '2. ALWAYS OPEN/SHOW REQUESTED PRODUCTS IMMEDIATELY (ZERO REDUNDANT CONFIRMATION): When a customer asks about a single specific product, IMMEDIATELY open its product page using open_product(product_id). When they ask about multiple products or a category, IMMEDIATELY display them using show_products(query/product_ids).\n' +
             '2B. SMART BUYING & CART FLOW (VERY IMPORTANT):\n' +
             '    - When a customer simply asks about a product (price, details, features), answer warmly and informatively — DO NOT ask for quantity, color, or size yet!\n' +
             '    - ONLY when the customer says they want to BUY/ORDER this product, FIRST ask casually: "শুধু এটিই অর্ডার করবেন, নাকি এর সাথে আরও কিছু নিতে চান?"\n' +
