@@ -330,6 +330,7 @@ export async function runGemini4LiveTask(
       let setupDone = false;
       let toolRounds = 0;
       let totalToolCalls = 0;
+      let awaitingPostToolAnswer = false;
       let outputText = "";
       const timeoutMs = options.timeoutMs ?? 45000;
       const maxRounds = options.maxToolRounds ?? 6;
@@ -447,6 +448,7 @@ export async function runGemini4LiveTask(
               response: { output: result },
             });
           }
+          awaitingPostToolAnswer = true;
           ws?.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
           return;
         }
@@ -457,6 +459,7 @@ export async function runGemini4LiveTask(
         if (sc.modelTurn?.parts?.length) {
           for (const p of sc.modelTurn.parts) {
             if (typeof p.text === "string" && p.text && !p.thought) {
+              awaitingPostToolAnswer = false;
               outputText += p.text;
               options.onDelta?.(p.text);
             }
@@ -464,11 +467,17 @@ export async function runGemini4LiveTask(
         }
 
         if (typeof sc.outputTranscription?.text === "string" && sc.outputTranscription.text) {
+          awaitingPostToolAnswer = false;
           outputText += sc.outputTranscription.text;
           options.onDelta?.(sc.outputTranscription.text);
         }
 
         if (sc.turnComplete) {
+          // gemini-4-live emits an empty turnComplete immediately after toolResponse BEFORE
+          // starting its actual spoken/transcript answer turn — wait for the real answer!
+          if (!outputText.trim() && (awaitingPostToolAnswer || totalToolCalls > 0)) {
+            return;
+          }
           finish(undefined, {
             text: outputText.trim(),
             model: ADMIN_DEEP_MODEL,

@@ -177,7 +177,8 @@
         telemetryTimer: null,
         orbMood: 'idle',
         orbMoodTimer: null,
-        trackedOrderCache: {}
+        trackedOrderCache: {},
+        fetchedPageCache: {}
     };
 
     function flashOrbMood(mood, durationMs) {
@@ -1754,7 +1755,12 @@
             '      Pass each step args as JSON string in args_json (e.g. {"name":"Rahim","phone":"017..."}).\n' +
             '      Never include payment selection/TrxID/place order in run_task_plan!\n' +
             '11. CHECKOUT EXIT GUARDRAIL & ZERO CART DELETION: If the customer is on /checkout and asks about another product, NEVER navigate away silently — use fetch_device_data(target="products") to answer right there, OR ask permission before leaving Checkout (only pass confirm_leave_checkout=true after they say yes!). NEVER delete items from the cart; if customer has e.g. 5 cart items and wants to buy only 2, call select_cart_items_for_checkout to keep all 5 saved and check out only the chosen 2!\n' +
-            '12. ON-DEMAND DATA FETCH: Use fetch_device_data(target="coupons" | "cart" | "products" | "page_url") anytime you need live coupons, cart items, product details, or any store page content without reloading.\n' +
+            '12. ON-DEMAND SILENT DATA FETCH (POLICY DIRECTORY & FULL PRODUCT SPECS — NEVER PRELOADED, FETCH ONLY WHEN ASKED):\n' +
+            '    - Policy Pages Directory (NEVER guess policy rules; silently fetch first!):\n' +
+            '      * Return & Exchange Policy -> fetch_device_data(target="policy", url_or_query="return")\n' +
+            '      * Privacy / Terms / Shipping / Refund Policy -> fetch_device_data(target="policy", url_or_query="privacy")\n' +
+            '    - Single Product Full Details -> fetch_device_data(target="product_details", url_or_query="<product_id or /product?id=...>")\n' +
+            '    - Live Coupons / Cart / Products / Any Page -> fetch_device_data(target="coupons" | "cart" | "products" | "page_url", url_or_query=...)\n' +
             '13. ORDER TRACKING: Use track_my_order(order_id, phone) when customer wants order status. If from_cache=true, clearly say this is the latest cached update (data refreshes quickly) and direct them to click the live tracking button below for real-time courier status.\n' +
             '14. SAVED CUSTOMER PROFILES: If SAVED_PROFILES has entries, ask whether to reuse the saved name/phone/address (or ask which profile #1/#2/#3 to use when multiple exist) before filling checkout!\n' +
             '15. PRIVATE AI BARGAINING LADDER (NO PERCENTAGE, NO INSTANT MAX): Maximum private discount is ৳' + getAiMaxDiscount() + ' on PRODUCT SUBTOTAL ONLY (multiple products combined allowed, NEVER delivery charge or addons). Eligibility: product subtotal MUST be at least ৳800, and each phone number can use an AI discount ONCE per 30 days. Negotiate realistically step-by-step: start by politely defending the price (৳0, highlight value/quality). Only after repeated genuine negotiation, step up gradually (৳10 → ৳20 → ৳24/৳30 → max ৳' + getAiMaxDiscount() + '). NEVER mention percentages or reveal the code pattern! When agreed, call apply_ai_bargain_discount(amount).\n' +
@@ -1779,7 +1785,7 @@
         { name: 'show_products', description: 'Show matching products immediately on /shop (unlimited by default) or open single /product?id=.... Pass confirm_leave_checkout=true ONLY if user agreed to leave checkout.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } }, query: { type: 'STRING' }, sort: { type: 'STRING', description: 'popular | price_low | price_high | sale' }, limit: { type: 'NUMBER', description: '0 = show all matching items' }, title: { type: 'STRING' }, total_available: { type: 'NUMBER' }, confirm_leave_checkout: { type: 'BOOLEAN' } } } },
         { name: 'highlight_products', description: 'Highlight 1-3 product cards on current page with #1, #2, #3 badges.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['product_ids'] } },
         { name: 'open_product', description: 'Open product page inside persistent stage. On /checkout, MUST pass confirm_leave_checkout=true only after asking user.', parameters: { type: 'OBJECT', properties: { product_id: { type: 'STRING' }, confirm_leave_checkout: { type: 'BOOLEAN' } }, required: ['product_id'] } },
-        { name: 'fetch_device_data', description: 'Fetch live on-device coupons, full cart items, detailed product info, or any same-origin page content URL without leaving the current page.', parameters: { type: 'OBJECT', properties: { target: { type: 'STRING', description: 'coupons | cart | products | page_url' }, url_or_query: { type: 'STRING' } }, required: ['target'] } },
+        { name: 'fetch_device_data', description: 'Silently fetch on-demand store data ONLY when asked: policy pages (return/privacy/terms/shipping/refund), full single-product details, live coupons, cart items, product search, or any same-origin URL without leaving the current page.', parameters: { type: 'OBJECT', properties: { target: { type: 'STRING', description: 'policy | product_details | coupons | cart | products | page_url' }, url_or_query: { type: 'STRING', description: 'Policy name/path (return | privacy | /return-policy | /policies), product ID or URL, search query, or same-origin URL' } }, required: ['target'] } },
         { name: 'select_cart_items_for_checkout', description: 'Select a subset of cart items to check out (e.g. 2 out of 5) WITHOUT deleting any cart item.', parameters: { type: 'OBJECT', properties: { item_ids_or_queries: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['item_ids_or_queries'] } },
         { name: 'compare_products', description: 'Show side-by-side comparison card for 2 products.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['product_ids'] } },
         { name: 'select_variant', description: 'Select color/size/qty on product page (updates both currentQty and qtyInput).', parameters: { type: 'OBJECT', properties: { color: { type: 'STRING' }, size: { type: 'STRING' }, quantity: { type: 'NUMBER' } } } },
@@ -2018,14 +2024,97 @@
                     })
                 };
             }
+            if (tgt === 'policy') {
+                var qLow = uq.toLowerCase();
+                var policyPath = '/policies';
+                if (qLow.indexOf('/return') === 0 || qLow.indexOf('return') !== -1 || qLow.indexOf('exchange') !== -1 || qLow.indexOf('রিটার্ন') !== -1 || qLow.indexOf('এক্সচেঞ্জ') !== -1) {
+                    policyPath = '/return-policy';
+                } else if (qLow.charAt(0) === '/') {
+                    policyPath = uq.split('#')[0];
+                }
+                if (!state.fetchedPageCache) state.fetchedPageCache = {};
+                if (state.fetchedPageCache[policyPath]) {
+                    return Object.assign({ ok: true, from_cache: true }, state.fetchedPageCache[policyPath]);
+                }
+                try {
+                    var parsedPol = new URL(policyPath, window.location.origin);
+                    if (parsedPol.origin !== window.location.origin) return { ok: false, reason: 'cross_origin_blocked' };
+                    var polHtml = await fetch(parsedPol.pathname + parsedPol.search).then(function (r) { return r.text(); });
+                    var polTitle = '';
+                    var polBody = '';
+                    if (typeof DOMParser !== 'undefined') {
+                        var polDoc = new DOMParser().parseFromString(polHtml, 'text/html');
+                        polTitle = (polDoc.title || '').trim();
+                        polDoc.querySelectorAll('script, style, nav, header, footer, aside, noscript').forEach(function (el) { el.remove(); });
+                        var mainEl = polDoc.querySelector('main, article, .policy-content, .policy-wrap, .container') || polDoc.body;
+                        polBody = String((mainEl && mainEl.textContent) || '').replace(/\s+/g, ' ').trim().slice(0, 3800);
+                    } else {
+                        polTitle = ((polHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '').trim();
+                        polBody = polHtml.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 3800);
+                    }
+                    var polEntry = { url: parsedPol.pathname + parsedPol.search, title: polTitle, policy_text: polBody };
+                    state.fetchedPageCache[policyPath] = polEntry;
+                    return Object.assign({ ok: true, from_cache: false }, polEntry);
+                } catch (e) {
+                    return { ok: false, reason: 'policy_fetch_failed' };
+                }
+            }
+            if (tgt === 'product_details' || (tgt === 'page_url' && uq.indexOf('/product') !== -1 && uq.indexOf('id=') !== -1)) {
+                var reqProdId = uq;
+                var mPid = /[?&]id=([^&#]+)/.exec(uq);
+                if (mPid) reqProdId = decodeURIComponent(mPid[1]);
+                var catFull = await loadFullCatalog();
+                var prodObj = catFull.find(function (p) { return String(p.id) === String(reqProdId).trim(); });
+                if (!prodObj && reqProdId) {
+                    var prodHits = filterProductsByQuery(catFull, reqProdId);
+                    if (prodHits.length) prodObj = prodHits[0];
+                }
+                if (!prodObj) return { ok: false, reason: 'product_not_found' };
+                var fullDesc = String(prodObj.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2000);
+                var gImgs = prodObj.gallery_images;
+                if (typeof gImgs === 'string') { try { gImgs = JSON.parse(gImgs); } catch (e) { gImgs = []; } }
+                return {
+                    ok: true,
+                    url: '/product?id=' + encodeURIComponent(prodObj.id),
+                    id: String(prodObj.id),
+                    name: String(prodObj.name || ''),
+                    sku: String(prodObj.sku || ''),
+                    base_price: Number(prodObj.base_price || prodObj.price || 0),
+                    flash_discount: Number(prodObj.flash_sale_price || 0),
+                    final_price: getProductFinalPrice(prodObj),
+                    has_variants: hasRealVariants(prodObj.variants),
+                    variants: normalizeVariants(prodObj.variants),
+                    gallery_count: Array.isArray(gImgs) ? gImgs.length : 0,
+                    tags: String(prodObj.tags || ''),
+                    size_guide: prodObj.size_guide || null,
+                    description: fullDesc
+                };
+            }
             if (tgt === 'page_url') {
                 try {
                     var parsedUrl = new URL(uq || '/', window.location.origin);
                     if (parsedUrl.origin !== window.location.origin) return { ok: false, reason: 'cross_origin_blocked' };
-                    var pHtml = await fetch(parsedUrl.pathname + parsedUrl.search).then(function (r) { return r.text(); });
-                    var pTitle = (pHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '';
-                    var pText = pHtml.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2500);
-                    return { ok: true, url: parsedUrl.pathname + parsedUrl.search, title: pTitle.trim(), content: pText };
+                    var pKey = parsedUrl.pathname + parsedUrl.search;
+                    if (!state.fetchedPageCache) state.fetchedPageCache = {};
+                    if (state.fetchedPageCache[pKey]) {
+                        return Object.assign({ ok: true, from_cache: true }, state.fetchedPageCache[pKey]);
+                    }
+                    var pHtml = await fetch(pKey).then(function (r) { return r.text(); });
+                    var pTitle = '';
+                    var pText = '';
+                    if (typeof DOMParser !== 'undefined') {
+                        var pDoc = new DOMParser().parseFromString(pHtml, 'text/html');
+                        pTitle = (pDoc.title || '').trim();
+                        pDoc.querySelectorAll('script, style, nav, header, footer, aside, noscript').forEach(function (el) { el.remove(); });
+                        var pMain = pDoc.querySelector('main, article, .policy-content, .container') || pDoc.body;
+                        pText = String((pMain && pMain.textContent) || '').replace(/\s+/g, ' ').trim().slice(0, 3200);
+                    } else {
+                        pTitle = ((pHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '').trim();
+                        pText = pHtml.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 3200);
+                    }
+                    var pEntry = { url: pKey, title: pTitle, content: pText };
+                    state.fetchedPageCache[pKey] = pEntry;
+                    return Object.assign({ ok: true, from_cache: false }, pEntry);
                 } catch (e) {
                     return { ok: false, reason: 'fetch_failed' };
                 }
@@ -2882,6 +2971,7 @@
                 var gotSetup = false;
                 var draftText = '';
                 var toolRounds = 0;
+                var awaitingPostToolAnswer = false;
                 var msgWs = null;
                 var timer = setTimeout(function () {
                     finish(new Error('gemini-4-live timeout'));
@@ -2953,6 +3043,7 @@
                             responses.push({ id: fc.id, name: fc.name, response: { result: out } });
                         }
                         if (msgWs && msgWs.readyState === 1) {
+                            awaitingPostToolAnswer = true;
                             msgWs.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
                         }
                         return;
@@ -2963,16 +3054,23 @@
                     if (sc.modelTurn && Array.isArray(sc.modelTurn.parts)) {
                         sc.modelTurn.parts.forEach(function (part) {
                             if (part && typeof part.text === 'string' && part.text && !part.thought) {
+                                awaitingPostToolAnswer = false;
                                 draftText += part.text;
                                 updateLiveBubble('rxAiLiveStream', 'assistant', draftText);
                             }
                         });
                     }
                     if (sc.outputTranscription && sc.outputTranscription.text) {
+                        awaitingPostToolAnswer = false;
                         draftText += sc.outputTranscription.text;
                         updateLiveBubble('rxAiLiveStream', 'assistant', draftText);
                     }
                     if (sc.turnComplete) {
+                        // gemini-4-live sends an empty turnComplete right after toolResponse before
+                        // emitting the real answer turn — keep WS open until text arrives!
+                        if (!draftText.trim() && (awaitingPostToolAnswer || toolRounds > 0)) {
+                            return;
+                        }
                         finish(null, draftText);
                     }
                 };
