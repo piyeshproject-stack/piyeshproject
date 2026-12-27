@@ -464,6 +464,7 @@ export interface Settings {
   customPaymentMethods: CustomPaymentMethod[];
   megaSale?: MegaSaleConfig;
   supportDock?: SupportDockConfig;
+  maxAiDiscount?: number;
   messagingApps: MessagingApp[];
   pickup: boolean;
   pickupAddress: string;

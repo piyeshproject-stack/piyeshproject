@@ -491,8 +491,8 @@ export function Settings() {
                               type="number"
                               min={0}
                               max={5000}
-                              value={(draft as any).maxAiDiscount ?? 50}
-                              onChange={(e) => d({ maxAiDiscount: Math.max(0, Math.min(5000, Number(e.target.value) || 0)) } as any)}
+                              value={draft.maxAiDiscount ?? 50}
+                              onChange={(e) => d({ maxAiDiscount: Math.max(0, Math.min(5000, Number(e.target.value) || 0)) })}
                               className="h-9 w-24 text-xs"
                             />
                           </div>

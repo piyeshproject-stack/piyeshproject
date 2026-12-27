@@ -184,12 +184,34 @@
     }
 
     function getAiMaxDiscount() {
+        function parseCap(val) {
+            var n = Number(val);
+            return (isFinite(n) && n >= 0) ? Math.min(5000, Math.round(n)) : null;
+        }
+        // 1. Live in-memory Chunk-0 site_config (0 extra requests)
+        try {
+            var memCap = parseCap(window.__rxSiteConfig && window.__rxSiteConfig.ai_max_discount);
+            if (memCap !== null) return memCap;
+        } catch (e) {}
+        // 2. Cached Chunk-0 master payload (__fbr_master_json_5m_<brand>)
+        try {
+            var slug = (window.BRAND && window.BRAND.slug) ? window.BRAND.slug : 'main';
+            var keys = ['__fbr_master_json_5m_' + slug, '__fbr_master_json_5m_main'];
+            for (var i = 0; i < keys.length; i++) {
+                var rawMaster = sessionStorage.getItem(keys[i]) || localStorage.getItem(keys[i]) || '';
+                if (!rawMaster) continue;
+                var parsed = JSON.parse(rawMaster);
+                var mCap = parseCap(parsed && parsed.data && parsed.data.site_config && parsed.data.site_config.ai_max_discount);
+                if (mCap !== null) return mCap;
+            }
+        } catch (e) {}
+        // 3. Fallback localStorage['rx_site_config']
         try {
             var raw = localStorage.getItem('rx_site_config');
             if (raw) {
                 var sc = JSON.parse(raw);
-                var v = Number(sc && sc.ai_max_discount);
-                if (isFinite(v) && v >= 0) return Math.min(5000, Math.round(v));
+                var v = parseCap(sc && sc.ai_max_discount);
+                if (v !== null) return v;
             }
         } catch (e) {}
         return 50;
@@ -451,31 +473,73 @@
         return !junk.test(s);
     }
 
+    // Produces a compact structured summary (<= 700 chars) instead of raw full chat/call history.
+    function buildCompactSummary(messagesOverride) {
+        var src = Array.isArray(messagesOverride) ? messagesOverride : state.messages;
+        var substantive = src.filter(function (m) {
+            return (m.role === 'user' || m.role === 'assistant') && m.text && isSubstantiveMemoryLine(m.text);
+        });
+        var parts = [];
+        if (state.pageTrail && state.pageTrail.length) {
+            var pages = state.pageTrail.slice(-4).map(function (p) { return p.label; }).join(' -> ');
+            if (pages) parts.push('Pages: ' + pages);
+        }
+        try {
+            var cartRaw = JSON.parse(localStorage.getItem((typeof CONFIG !== 'undefined' && CONFIG.CART_KEY) || 'fbr_cart') || '[]');
+            if (Array.isArray(cartRaw) && cartRaw.length) {
+                parts.push('Cart: ' + cartRaw.length + ' item(s)');
+            }
+        } catch (e) {}
+        if (state.lastTask && state.lastTask.action) {
+            parts.push('LastTask: ' + String(state.lastTask.action).slice(0, 60));
+        }
+        if (substantive.length) {
+            var userTopics = substantive
+                .filter(function (m) { return m.role === 'user'; })
+                .slice(-3)
+                .map(function (m) { return String(m.text).replace(/\s+/g, ' ').trim().slice(0, 75); });
+            var lastAi = substantive.slice().reverse().find(function (m) { return m.role === 'assistant'; });
+            if (userTopics.length) parts.push('Asked: ' + userTopics.join('; '));
+            if (lastAi && lastAi.text) parts.push('LastReply: ' + String(lastAi.text).replace(/\s+/g, ' ').trim().slice(0, 120));
+        }
+        var summary = parts.join(' | ');
+        return summary.length > 700 ? summary.slice(-700) : summary;
+    }
+
     function updateMemoryFromMessages() {
         try {
             var mem = loadMemory();
-            var lines = state.messages
-                .filter(function (m) { return (m.role === 'user' || m.role === 'assistant') && m.text && isSubstantiveMemoryLine(m.text); })
-                .slice(-8)
-                .map(function (m) { return (m.role === 'user' ? 'User: ' : 'AI: ') + String(m.text).slice(0, 140); });
-            var sessions = mem.sessions.slice(-5);
-            if (lines.length) {
-                var digest = lines.join(' | ');
+            var compact = buildCompactSummary(state.messages);
+            var sessions = mem.sessions.slice(-4);
+            if (compact) {
                 var last = sessions[sessions.length - 1];
                 var sid = state.sessionStartId || (state.sessionStartId = String(Date.now()));
-                if (last && last.id === sid) last.digest = digest;
-                else sessions.push({ id: sid, ts: new Date().toISOString().slice(0, 10), digest: digest });
+                if (last && last.id === sid) last.digest = compact;
+                else sessions.push({ id: sid, ts: new Date().toISOString().slice(0, 10), digest: compact });
             }
-            var rolling = sessions.map(function (s, i) { return 'S' + (i + 1) + '(' + s.ts + '): ' + s.digest; }).join('\n');
-            if (rolling.length > 1600) rolling = rolling.slice(-1600);
+            var rolling = compact;
+            if (!rolling && sessions.length) {
+                rolling = String(sessions[sessions.length - 1].digest || '').slice(-700);
+            }
             localStorage.setItem(MEMORY_KEY, JSON.stringify({
-                summary: rolling,
-                sessions: sessions.slice(-5),
+                summary: rolling.slice(-700),
+                sessions: sessions.slice(-4),
                 pageTrail: (state.pageTrail && state.pageTrail.length) ? state.pageTrail.slice(-6) : (mem.pageTrail || []),
                 lastTask: state.lastTask || mem.lastTask || null,
                 resumptionHandle: state.resumptionHandle || mem.resumptionHandle || null,
                 resumptionModel: state.resumptionModel || mem.resumptionModel || null
             }));
+        } catch (e) {}
+    }
+
+    function clearResumptionHandle() {
+        state.resumptionHandle = null;
+        state.resumptionModel = null;
+        try {
+            var mem = loadMemory();
+            mem.resumptionHandle = null;
+            mem.resumptionModel = null;
+            localStorage.setItem(MEMORY_KEY, JSON.stringify(mem));
         } catch (e) {}
     }
 
@@ -878,6 +942,22 @@
         if (muteBtn) { muteBtn.textContent = state.muted ? t('unmute') : t('mute'); muteBtn.classList.toggle('muted', state.muted); }
         if (endBtn) endBtn.textContent = t('endCall');
         if (bBtn) bBtn.classList.toggle('speaking', state.callActive || state.aiSpeakingNow);
+
+        // Lock typed message composer while a Live Voice Call is active.
+        var inpEl = document.getElementById('rxAiInput');
+        var sendEl = document.getElementById('rxAiSendBtn');
+        var compEl = document.querySelector('.rx-ai-composer');
+        if (inpEl) {
+            inpEl.disabled = Boolean(state.callActive);
+            inpEl.placeholder = state.callActive
+                ? (state.lang === 'bn' ? 'লাইভ কল চলছে — মেসেজ লিখতে কল এন্ড করুন' : 'Live call active — end call to type a message')
+                : t('placeholder');
+            if (state.callActive && document.activeElement === inpEl) inpEl.blur();
+        }
+        if (sendEl) sendEl.disabled = Boolean(state.callActive);
+        if (voiceBtn) voiceBtn.disabled = Boolean(state.callActive);
+        if (compEl) compEl.classList.toggle('call-locked', Boolean(state.callActive));
+
         syncOrbStageVisibility();
     }
 
@@ -2472,22 +2552,18 @@
     async function sendUserText(text) {
         var clean = String(text || '').trim();
         if (!clean || state.restBusy) return;
-        ensureOutputAudioUnlocked();
-        pushMessage('user', clean);
-
-        // During an active Live Call, send typed text directly over the gemini-3.8-live call socket.
-        if (state.callActive && state.ws && state.wsReady) {
-            setStatus(t('stThinking'), 'live');
-            armCallWatchdog();
-            try {
-                state.ws.send(JSON.stringify({
-                    clientContent: { turns: [{ role: 'user', parts: [{ text: clean }] }], turnComplete: true }
-                }));
-                return;
-            } catch (wsErr) {
-                console.warn('[RXAiCopilot] Active call WS text send failed, using gemini-4-live:', wsErr);
-            }
+        // Strict rule: typed messages are disabled while a Live Voice Call is active.
+        if (state.callActive) {
+            setStatus(state.lang === 'bn' ? 'লাইভ কল চলছে — মেসেজ লিখতে কল এন্ড করুন' : 'Live call active — end call to type a message', 'busy');
+            return;
         }
+        ensureOutputAudioUnlocked();
+
+        // Snapshot compact summary of PRIOR messages/calls BEFORE appending this new turn.
+        updateMemoryFromMessages();
+        var catalog = await loadFullCatalog();
+        var sysPrompt = buildSystemPrompt(catalog);
+        pushMessage('user', clean);
 
         setStatus(t('stThinking'), 'busy');
 
@@ -2500,14 +2576,8 @@
 
         state.restBusy = true;
         try {
-            var catalog = await loadFullCatalog();
-            var sysPrompt = buildSystemPrompt(catalog);
-            var turns = state.messages
-                .filter(function (m) { return (m.role === 'user' || m.role === 'assistant') && m.text; })
-                .slice(-14)
-                .map(function (m) {
-                    return { role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.text }] };
-                });
+            // Send ONLY the current message (compact prior summary travels inside systemInstruction).
+            var turns = [{ role: 'user', parts: [{ text: clean }] }];
 
             var finalReply = await runGemini4MessageTask(tok, sysPrompt, turns);
             pushMessage('assistant', finalReply || (state.lang === 'bn' ? 'কাজটি সম্পন্ন হয়েছে।' : 'Done.'));
@@ -2631,7 +2701,7 @@
                                         }
                                     },
                                     sessionResumption: validHandle ? { handle: validHandle } : {},
-                                    systemInstruction: { parts: [{ text: buildSystemPrompt(catalog) }] },
+                                    systemInstruction: { parts: [{ text: (updateMemoryFromMessages(), buildSystemPrompt(catalog)) }] },
                                     tools: [{ functionDeclarations: TOOL_DECLARATIONS }]
                                 }
                             }));
@@ -2744,6 +2814,8 @@
 
     // ─── Manual Start/Stop Voice Recording (uses Fast REST on Stop) ────────
     function toggleManualVoiceRecord() {
+        // Strict rule: block voice dictation while a Live Voice Call is active.
+        if (state.callActive) return;
         var inp = document.getElementById('rxAiInput');
         if (state.dictating) {
             var toSend = (state.dictatedFinal || (inp ? inp.value : '')).trim();
@@ -2930,6 +3002,13 @@
         state.inputAnalyser = null;
         state.inputCtx = null;
         state.stream = null;
+        // Save compact summary of this call and drop full WS resumption handle so the next call
+        // starts fresh with only the compact summary (never replaying full old call history).
+        updateMemoryFromMessages();
+        clearResumptionHandle();
+        try { if (state.ws && state.ws.readyState <= 1) state.ws.close(1000, 'call ended'); } catch (e) {}
+        state.ws = null;
+        state.wsReady = false;
         syncCallUi();
         setStatus('', hasBuildKey() ? 'live' : 'idle');
     }

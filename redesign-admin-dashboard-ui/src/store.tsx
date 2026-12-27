@@ -598,6 +598,9 @@ function useStoreValue() {
         // Strict dual-model policy: only gemini-4-live (page studios) and gemini-3.8-live (live call).
         aiModel: "gemini-4-live",
         aiAudioModel: "gemini-3.8-live",
+        maxAiDiscount: aiCfg.maxAiDiscount !== undefined && Number.isFinite(Number(aiCfg.maxAiDiscount))
+          ? Math.max(0, Math.min(5000, Math.round(Number(aiCfg.maxAiDiscount))))
+          : 50,
         adminCopilot: aiCfg.adminCopilot && typeof aiCfg.adminCopilot === "object"
           ? {
             sop: String(aiCfg.adminCopilot.sop ?? INITIAL_SETTINGS.adminCopilot!.sop),
@@ -1887,6 +1890,9 @@ function useStoreValue() {
         customPaymentMethods: next.customPaymentMethods || [],
         megaSale: next.megaSale || { enabled: true, productIds: ["", "", ""], title: "", subtitle: "" },
         supportDock: next.supportDock || INITIAL_SETTINGS.supportDock,
+        maxAiDiscount: next.maxAiDiscount !== undefined && Number.isFinite(Number(next.maxAiDiscount))
+          ? Math.max(0, Math.min(5000, Math.round(Number(next.maxAiDiscount))))
+          : 50,
       }),
     };
 

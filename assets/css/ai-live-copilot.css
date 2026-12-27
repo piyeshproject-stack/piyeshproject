@@ -384,6 +384,16 @@
     border-color: #0f172a;
     background: #ffffff;
 }
+.rx-ai-composer.call-locked {
+    opacity: 0.55;
+    background: #f1f5f9;
+    cursor: not-allowed;
+}
+.rx-ai-composer.call-locked .rx-ai-input,
+.rx-ai-composer.call-locked .rx-ai-act-btn {
+    cursor: not-allowed;
+    pointer-events: none;
+}
 .rx-ai-input {
     flex: 1;
     min-width: 0;

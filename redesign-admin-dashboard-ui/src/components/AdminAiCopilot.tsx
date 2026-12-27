@@ -292,11 +292,13 @@ export function AdminLiveCallDock({
     }
   }, [micOn]);
 
+  const inLiveCall = callState === "connecting" || callState === "ready" || callState === "listening" || callState === "speaking";
+
   const handleSend = () => {
     const text = input.trim();
-    if (!text) return;
+    if (!text || inLiveCall) return;
     if (!liveRef.current) {
-      setMessages((prev) => [...prev, { id: `vs-${Date.now()}`, role: "system", text: "প্রথমে Start Call চাপুন — লাইভ কল কানেক্ট হলে মেসেজ ও ভয়েস দুটোই চলবে।" }]);
+      setMessages((prev) => [...prev, { id: `vs-${Date.now()}`, role: "system", text: "প্রথমে Start Call চাপুন অথবা পাশে Page AI (gemini-4-live) দিয়ে মেসেজ পাঠান।" }]);
       return;
     }
     liveRef.current.sendText(text);
@@ -314,8 +316,6 @@ export function AdminLiveCallDock({
   };
 
   if (!aiEnabled) return null;
-
-  const inLiveCall = callState === "connecting" || callState === "ready" || callState === "listening" || callState === "speaking";
 
   return (
     <>
@@ -469,6 +469,7 @@ export function AdminLiveCallDock({
               <textarea
                 rows={2}
                 value={input}
+                disabled={inLiveCall}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
@@ -476,18 +477,18 @@ export function AdminLiveCallDock({
                     handleSend();
                   }
                 }}
-                placeholder={inLiveCall ? "কলের মধ্যে লিখুন বা মাইকে বলুন…" : "Start Call চেপে কথা বলুন…"}
+                placeholder={inLiveCall ? "লাইভ কল চলছে — মেসেজ লিখতে কল এন্ড করুন" : "Start Call চেপে কথা বলুন…"}
                 className={cn(
-                  "flex-1 resize-none rounded-xl border px-3 py-2 text-[12.5px] outline-none",
+                  "flex-1 resize-none rounded-xl border px-3 py-2 text-[12.5px] outline-none disabled:cursor-not-allowed disabled:opacity-60",
                   isDark ? "border-slate-700 bg-slate-900 text-slate-100 focus:border-emerald-500" : "border-slate-200 bg-slate-50 text-slate-900 focus:border-emerald-500"
                 )}
               />
               <button
                 type="button"
                 onClick={handleSend}
-                disabled={!input.trim()}
+                disabled={inLiveCall || !input.trim()}
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40"
-                title="Send"
+                title={inLiveCall ? "কল এন্ড করে মেসেজ পাঠান" : "Send"}
               >
                 <Send size={15} />
               </button>
