@@ -141,6 +141,13 @@
             height: 4px;
             background: linear-gradient(90deg, var(--aw-accent), var(--aw-ai));
         }
+        .aw-eyebrow-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
         .aw-eyebrow {
             display: inline-flex;
             align-items: center;
@@ -153,7 +160,18 @@
             font-weight: 800;
             text-transform: uppercase;
             letter-spacing: 0.08em;
-            margin-bottom: 10px;
+        }
+        .aw-ver-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 4px 10px;
+            border-radius: 999px;
+            background: #0f172a;
+            color: #fff;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 0.04em;
         }
         .aw-hero h1 {
             margin: 0 0 8px;
@@ -280,98 +298,135 @@
         .aw-days {
             display: grid;
             grid-template-columns: repeat(7, 1fr);
-            gap: 4px;
+            gap: 6px;
         }
         .aw-day {
-            height: 40px;
-            border-radius: 10px;
+            height: 44px;
+            border-radius: 12px;
             border: 1px solid transparent;
             background: transparent;
             color: var(--aw-ink);
-            font-size: 13px;
+            font-size: 13.5px;
             font-weight: 600;
             cursor: default;
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
+            gap: 3px;
             position: relative;
-            transition: transform 0.12s, background 0.15s, border-color 0.15s;
+            transition: transform 0.14s ease, background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+            user-select: none;
         }
         .aw-day.empty { pointer-events: none; }
+        .aw-day.no-update {
+            color: #94a3b8;
+            font-weight: 500;
+            background: #fafbfc;
+            border-color: transparent;
+        }
+        .aw-day.no-update:hover {
+            background: #f1f5f9;
+            color: #64748b;
+        }
         .aw-day.has-update {
             cursor: pointer;
-            background: var(--aw-accent-soft);
-            border-color: color-mix(in srgb, var(--aw-accent) 28%, transparent);
+            background: color-mix(in srgb, var(--aw-accent) 9%, #ffffff);
+            border-color: color-mix(in srgb, var(--aw-accent) 26%, transparent);
             color: var(--aw-accent);
             font-weight: 800;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
         }
         .aw-day.has-update.is-ai {
-            background: var(--aw-ai-soft);
-            border-color: rgba(79, 70, 229, 0.35);
+            background: rgba(79, 70, 229, 0.09);
+            border-color: rgba(79, 70, 229, 0.3);
             color: var(--aw-ai);
         }
         .aw-day.has-update:hover {
-            transform: scale(1.06);
-            box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08);
+            transform: translateY(-2px);
+            box-shadow: 0 6px 14px rgba(15, 23, 42, 0.09);
         }
         .aw-day.selected {
             background: var(--aw-accent) !important;
             border-color: var(--aw-accent) !important;
             color: #fff !important;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+            box-shadow: 0 6px 16px rgba(15, 23, 42, 0.18) !important;
+            transform: translateY(-1px);
         }
-        .aw-day.selected .aw-day-dot { background: #fff !important; }
-        .aw-day-dot {
-            width: 5px;
-            height: 5px;
-            border-radius: 50%;
-            background: currentColor;
-            position: absolute;
-            bottom: 4px;
-        }
-        .aw-day-cnt {
-            position: absolute;
-            top: 2px;
-            right: 3px;
-            font-size: 9px;
-            font-weight: 900;
+        .aw-day.selected .aw-dot { background: rgba(255, 255, 255, 0.92) !important; }
+        .aw-day-num {
             line-height: 1;
-            min-width: 13px;
-            height: 13px;
-            padding: 0 3px;
-            border-radius: 999px;
-            background: currentColor;
-            color: #fff;
+            font-variant-numeric: tabular-nums;
+        }
+        .aw-day-dots {
             display: inline-flex;
             align-items: center;
             justify-content: center;
+            gap: 2.5px;
+            height: 5px;
         }
-        .aw-day.selected .aw-day-cnt {
-            background: rgba(255, 255, 255, 0.25);
-            color: #fff;
+        .aw-dot {
+            width: 4.5px;
+            height: 4.5px;
+            border-radius: 50%;
+            background: currentColor;
+            opacity: 0.85;
+        }
+        .aw-day.today:not(.selected) {
+            box-shadow: inset 0 0 0 1.5px #0f172a;
+        }
+        .aw-cal-status {
+            margin-top: 12px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            background: #f8fafc;
+            border: 1px solid var(--aw-border);
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--aw-muted);
+            min-height: 38px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            transition: background 0.18s, border-color 0.18s, color 0.18s;
+        }
+        .aw-cal-status.is-empty-hint {
+            background: #f8fafc;
+            border-style: dashed;
+            color: #64748b;
+        }
+        .aw-cal-status.is-has-hint {
+            background: color-mix(in srgb, var(--aw-accent) 6%, #ffffff);
+            border-color: color-mix(in srgb, var(--aw-accent) 22%, transparent);
+            color: var(--aw-ink);
+        }
+        .aw-cal-legend {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-top: 10px;
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--aw-muted);
+            justify-content: center;
+        }
+        .aw-legend-item {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .aw-legend-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            display: inline-block;
         }
         .aw-results-count {
             font-size: 12.5px;
             font-weight: 700;
             color: var(--aw-muted);
             margin: 0 0 12px 2px;
-        }
-        .aw-day.today {
-            box-shadow: inset 0 0 0 1.5px #0f172a;
-        }
-        .aw-month-note {
-            margin-top: 12px;
-            padding: 9px 12px;
-            border-radius: 10px;
-            background: #f8fafc;
-            border: 1px solid var(--aw-border);
-            font-size: 12px;
-            color: var(--aw-muted);
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
         }
         .aw-jump-row {
             display: flex;
@@ -719,9 +774,12 @@
     <main class="aw-wrap">
         <!-- Hero Summary -->
         <section class="aw-hero">
-            <div class="aw-eyebrow" data-i18n="eyebrow">Verified Release & Feature History</div>
+            <div class="aw-eyebrow-row">
+                <div class="aw-eyebrow" data-i18n="eyebrow">Verified Release & Feature History</div>
+                <span class="aw-ver-badge" data-i18n="versionBadge">Version 2.0</span>
+            </div>
             <h1 data-i18n="pageTitle">About This Website</h1>
-            <p data-i18n="pageDesc">A transparent chronological record of major features, upgrades, and innovations launched on this platform from Day 1 to today.</p>
+            <p data-i18n="pageDesc">Version 1.0 originally launched on 9 July 2025 and was retired on 16 March 2026 to build Website Version 2.0 — explore every major feature from Day 1 to today.</p>
             <div class="aw-stats">
                 <div class="aw-stat">
                     <div class="aw-stat-label" data-i18n="launchDateLabel">Launch Date</div>
@@ -775,16 +833,18 @@
                 <div class="aw-weekdays" id="calWeekdays"></div>
                 <div class="aw-days" id="calDays"></div>
 
-                <div class="aw-month-note">
+                <div class="aw-cal-status" id="calStatusLine">
                     <span id="calMonthSummary">—</span>
-                    <span style="display:inline-flex;align-items:center;gap:6px;font-weight:700;">
-                        <span style="width:8px;height:8px;border-radius:50%;background:var(--aw-accent);display:inline-block;"></span>
-                        <span style="width:8px;height:8px;border-radius:50%;background:var(--aw-ai);display:inline-block;"></span>
-                    </span>
+                </div>
+
+                <div class="aw-cal-legend">
+                    <span class="aw-legend-item"><span class="aw-legend-dot" style="background:var(--aw-accent);"></span> <span data-i18n="legendFeature">Major Update</span></span>
+                    <span class="aw-legend-item"><span class="aw-legend-dot" style="background:var(--aw-ai);"></span> <span data-i18n="legendAi">AI Milestone</span></span>
                 </div>
 
                 <div class="aw-jump-row">
-                    <button type="button" class="aw-jump-chip" onclick="jumpToDate('2026-07-21')" data-i18n="jumpLaunch">Launch Day</button>
+                    <button type="button" class="aw-jump-chip" onclick="jumpToDate('2025-07-09')" data-i18n="jumpV1">v1.0 Launch</button>
+                    <button type="button" class="aw-jump-chip" onclick="jumpToDate('2026-03-16')" data-i18n="jumpV2">v2.0 Started</button>
                     <button type="button" class="aw-jump-chip ai" onclick="jumpToDate('2026-10-06')" data-i18n="jumpAiStart">AI Installed</button>
                     <button type="button" class="aw-jump-chip ai" onclick="jumpToLatest()" data-i18n="jumpLatest">Latest Update</button>
                 </div>
@@ -856,16 +916,22 @@
                     aboutUs: 'About Us',
                     aboutWebsite: 'About This Website',
                     eyebrow: 'Verified Release & Feature History',
+                    versionBadge: 'Version 2.0',
                     pageTitle: 'About This Website',
-                    pageDesc: 'A transparent chronological record of major features, upgrades, and innovations launched on this platform from Day 1 to today.',
-                    launchDateLabel: 'Launch Date',
+                    pageDesc: 'Version 1.0 originally launched on 9 July 2025 and was retired on 16 March 2026 to build Website Version 2.0 — explore every major feature from Day 1 to today.',
+                    launchDateLabel: 'First Launch (v1.0)',
                     lastUpdatedLabel: 'Last Major Update',
                     totalMilestonesLabel: 'Major Milestones',
                     calendarTitle: 'Update Calendar',
                     showAll: 'Show All',
-                    jumpLaunch: 'Launch Day',
+                    legendFeature: 'Major Update',
+                    legendAi: 'AI Milestone',
+                    jumpV1: 'v1.0 Launch',
+                    jumpV2: 'v2.0 Started',
                     jumpAiStart: 'AI Installed',
                     jumpLatest: 'Latest Update',
+                    emptyDateMsg: 'Nothing to show on this date',
+                    majorUpdateWord: 'major update(s)',
                     kbdMonth: 'Month',
                     kbdYear: 'Year',
                     searchPlaceholder: 'Search updates by feature, keyword, or date...',
@@ -886,16 +952,22 @@
                     aboutUs: 'আমাদের সম্পর্কে',
                     aboutWebsite: 'এই ওয়েবসাইট সম্পর্কে',
                     eyebrow: 'যাচাইকৃত রিলিজ ও ফিচার ইতিহাস',
+                    versionBadge: 'ভার্সন ২.০',
                     pageTitle: 'এই ওয়েবসাইট সম্পর্কে',
-                    pageDesc: 'প্রথম দিন থেকে আজ পর্যন্ত এই প্ল্যাটফর্মে যুক্ত হওয়া সকল বড় ফিচার, আপগ্রেড ও উদ্ভাবনের তারিখভিত্তিক পূর্ণাঙ্গ ইতিহাস।',
-                    launchDateLabel: 'লঞ্চের তারিখ',
+                    pageDesc: 'ওয়েবসাইট ভার্সন ১.০ প্রথম চালু হয় ৯ জুলাই ২০২৫ তারিখে এবং ১৬ মার্চ ২০২৬ তারিখে ভার্সন ১.০ বন্ধ করে নতুন ওয়েবসাইট ভার্সন ২.০-এর কাজ শুরু হয়। প্রথম দিন থেকে আজ পর্যন্ত সব বড় আপডেট নিচে দেখুন।',
+                    launchDateLabel: 'প্রথম লঞ্চ (ভার্সন ১.০)',
                     lastUpdatedLabel: 'সর্বশেষ বড় আপডেট',
                     totalMilestonesLabel: 'মোট বড় মাইলস্টোন',
                     calendarTitle: 'আপডেট ক্যালেন্ডার',
                     showAll: 'সব দেখুন',
-                    jumpLaunch: 'লঞ্চের দিন',
+                    legendFeature: 'বড় আপডেট',
+                    legendAi: 'AI মাইলস্টোন',
+                    jumpV1: 'v1.0 লঞ্চ',
+                    jumpV2: 'v2.0 শুরু',
                     jumpAiStart: 'AI ইনস্টল',
                     jumpLatest: 'সর্বশেষ আপডেট',
+                    emptyDateMsg: 'এই তারিখে দেখানোর মতো কোনো আপডেট নেই',
+                    majorUpdateWord: 'টি বড় আপডেট',
                     kbdMonth: 'মাস',
                     kbdYear: 'বছর',
                     searchPlaceholder: 'ফিচার, কি-ওয়ার্ড বা তারিখ দিয়ে খুঁজুন...',
@@ -919,7 +991,8 @@
             };
 
             var lang = 'en';
-            var changelog = { launchDate: '2026-07-21', lastUpdated: '2026-12-27', categories: ['All'], milestones: [] };
+            var defaultMonthSummary = '';
+            var changelog = { version: '2.0', launchDate: '2025-07-09', v2StartDate: '2026-03-16', lastUpdated: '2026-12-27', categories: ['All'], milestones: [] };
             var dateMap = {}; // YYYY-MM-DD -> Milestone[]
             var calYear = 2026;
             var calMonth = 11; // 0-indexed (11 = December)
@@ -1089,6 +1162,31 @@
                 if (selectedDate) scrollToTimeline();
             };
 
+            window.previewDay = function(iso, count) {
+                var box = document.getElementById('calStatusLine');
+                var txt = document.getElementById('calMonthSummary');
+                if (!box || !txt) return;
+                if (count > 0) {
+                    box.className = 'aw-cal-status is-has-hint';
+                    txt.textContent = formatDateHuman(iso) + ' — ' + count + (lang === 'bn' ? t('majorUpdateWord') : (' ' + t('majorUpdateWord')));
+                } else {
+                    box.className = 'aw-cal-status is-empty-hint';
+                    txt.textContent = formatDateHuman(iso) + ' — ' + t('emptyDateMsg');
+                }
+            };
+
+            window.restoreMonthSummary = function() {
+                var box = document.getElementById('calStatusLine');
+                var txt = document.getElementById('calMonthSummary');
+                if (!box || !txt) return;
+                box.className = 'aw-cal-status';
+                txt.textContent = defaultMonthSummary;
+            };
+
+            window.onEmptyDayTap = function(iso) {
+                window.previewDay(iso, 0);
+            };
+
             function renderCalendar() {
                 var months = lang === 'bn' ? MONTHS_BN : MONTHS_EN;
                 var wds = lang === 'bn' ? WEEKDAYS_BN : WEEKDAYS_EN;
@@ -1116,24 +1214,44 @@
                     var isAi = items.some(function(x) { return x.category === 'AI'; });
                     var cls = ['aw-day'];
                     if (items.length > 0) cls.push('has-update');
+                    else cls.push('no-update');
                     if (isAi) cls.push('is-ai');
                     if (selectedDate === iso) cls.push('selected');
                     if (iso === todayIso) cls.push('today');
-                    var title = items.length
-                        ? (iso + ' (' + items.length + '): ' + (lang === 'bn' ? items[0].title_bn : items[0].title_en))
-                        : iso;
+
                     if (items.length > 0) {
-                        var cntHtml = items.length > 1 ? '<span class="aw-day-cnt">' + items.length + '</span>' : '';
-                        cells.push('<button type="button" class="' + cls.join(' ') + '" title="' + esc(title) + '" onclick="onDayClick(\'' + iso + '\')">' +
-                            cntHtml + '<span>' + day + '</span><span class="aw-day-dot"></span></button>');
+                        // Show 1–3 sleek bottom dots instead of a cluttered corner badge
+                        var dotTotal = Math.min(3, items.length);
+                        var dotsHtml = '';
+                        for (var di = 0; di < dotTotal; di++) dotsHtml += '<span class="aw-dot"></span>';
+                        var title = iso + ' — ' + items.length + (lang === 'bn' ? t('majorUpdateWord') : (' ' + t('majorUpdateWord')));
+                        cells.push(
+                            '<button type="button" class="' + cls.join(' ') + '" title="' + esc(title) + '"' +
+                            ' onmouseenter="previewDay(\'' + iso + '\',' + items.length + ')"' +
+                            ' onmouseleave="restoreMonthSummary()"' +
+                            ' onclick="onDayClick(\'' + iso + '\')">' +
+                            '<span class="aw-day-num">' + day + '</span>' +
+                            '<span class="aw-day-dots">' + dotsHtml + '</span>' +
+                            '</button>'
+                        );
                     } else {
-                        cells.push('<div class="' + cls.join(' ') + '">' + day + '</div>');
+                        var emptyTitle = formatDateHuman(iso) + ' — ' + t('emptyDateMsg');
+                        cells.push(
+                            '<div class="' + cls.join(' ') + '" aria-disabled="true" title="' + esc(emptyTitle) + '"' +
+                            ' onmouseenter="previewDay(\'' + iso + '\',0)"' +
+                            ' onmouseleave="restoreMonthSummary()"' +
+                            ' onclick="onEmptyDayTap(\'' + iso + '\')">' +
+                            '<span class="aw-day-num">' + day + '</span>' +
+                            '<span class="aw-day-dots"></span>' +
+                            '</div>'
+                        );
                     }
                 }
                 document.getElementById('calDays').innerHTML = cells.join('');
-                document.getElementById('calMonthSummary').textContent = monthCount > 0
+                defaultMonthSummary = monthCount > 0
                     ? (monthCount + t('updatesThisMonth'))
                     : t('noUpdatesThisMonth');
+                window.restoreMonthSummary();
             }
 
             function renderTimeline() {

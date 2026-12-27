@@ -1,13 +1,15 @@
 {
-  "launchDate": "2026-07-21",
+  "version": "2.0",
+  "launchDate": "2025-07-09",
+  "v2StartDate": "2026-03-16",
   "lastUpdated": "2026-12-27",
   "aiSummary": {
     "links": {
       "about": "/about",
       "aboutWebsite": "/about-website"
     },
-    "en": "Launched on 21 July 2026, this e-commerce platform grew into a multi-brand, edge-cached, 3D/AR-ready storefront with enterprise security, verified 10M-request stress resilience, and a Dual-Live AI assistant. AI foundations and roadmap were installed on 6 October 2026 and all planned AI features are upgraded and up-to-date as of 27 December 2026.",
-    "bn": "২১ জুলাই ২০২৬ তারিখে লঞ্চ হওয়া এই ই-কমার্স প্ল্যাটফর্মটি বর্তমানে মাল্টি-ব্র্যান্ড, এজ-ক্যাশড, ৩D/AR-সমর্থিত, এন্টারপ্রাইজ সিকিউরিটি, ১ কোটি রিকোয়েস্টের বেঞ্চমার্ক-প্রমাণিত ও ডুয়াল-লাইভ AI অ্যাসিস্ট্যান্টযুক্ত একটি পূর্ণাঙ্গ স্টোরফ্রন্ট। ৬ অক্টোবর ২০২৬ তারিখে AI ভিত্তি ও রোডম্যাপ স্থাপন করা হয় এবং ২৭ ডিসেম্বর ২০২৬ থেকে সকল পরিকল্পিত AI ফিচার আপগ্রেডেড ও আপ-টু-ডেট রয়েছে।"
+    "en": "Website Version 1.0 originally launched on 9 July 2025. On 16 March 2026, Version 1.0 was retired and Website Version 2.0 development began to deliver higher speed, modern architecture, multi-brand storefronts, enterprise security, verified 10M-request stress resilience, and a Dual-Live AI assistant. Version 2.0's core storefront went live on 21 July 2026, AI foundations and roadmap were installed on 6 October 2026, and all planned AI features are upgraded and up-to-date as of 27 December 2026.",
+    "bn": "ওয়েবসাইট ভার্সন ১.০ প্রথম আনুষ্ঠানিকভাবে লঞ্চ হয়েছিল ৯ জুলাই ২০২৫ তারিখে। ১৬ মার্চ ২০২৬ তারিখে ভার্সন ১.০ বন্ধ করে আরও দ্রুতগতি, আধুনিক আর্কিটেকচার, মাল্টি-ব্র্যান্ড স্টোরফ্রন্ট, এন্টারপ্রাইজ সিকিউরিটি, ১ কোটি রিকোয়েস্টের বেঞ্চমার্ক-প্রমাণিত স্থায়িত্ব ও ডুয়াল-লাইভ AI অ্যাসিস্ট্যান্টসহ ওয়েবসাইট ভার্সন ২.০-এর কাজ শুরু করা হয়। ২১ জুলাই ২০২৬ তারিখে ভার্সন ২.০-এর মূল স্টোরফ্রন্ট চালু হয়, ৬ অক্টোবর ২০২৬ তারিখে AI ভিত্তি ও রোডম্যাপ স্থাপন করা হয় এবং ২৭ ডিসেম্বর ২০২৬ থেকে সকল পরিকল্পিত AI ফিচার আপগ্রেডেড ও আপ-টু-ডেট রয়েছে।"
   },
   "categories": [
     "All",
@@ -19,35 +21,57 @@
   ],
   "milestones": [
     {
+      "date": "2025-07-09",
+      "category": "Storefront",
+      "badge": "v1.0 Launch",
+      "title_en": "Website Version 1.0 — Official First Launch",
+      "title_bn": "ওয়েবসাইট ভার্সন ১.০ — প্রথম আনুষ্ঠানিক লঞ্চ",
+      "summary_en": "The original first generation (Version 1.0) of the e-commerce platform officially went live on 9 July 2025, establishing the brand's online storefront foundation.",
+      "summary_bn": "৯ জুলাই ২০২৫ তারিখে এই ই-কমার্স প্ল্যাটফর্মের প্রথম সংস্করণ (ভার্সন ১.০) আনুষ্ঠানিকভাবে চালু হয় এবং ব্র্যান্ডের অনলাইন যাত্রার সূচনা ঘটে।",
+      "highlights_en": ["Original Version 1.0 public storefront launch", "First-generation product listing and online ordering foundation"],
+      "highlights_bn": ["মূল ভার্সন ১.০ পাবলিক স্টোরফ্রন্ট লঞ্চ", "প্রথম প্রজন্মের পণ্য প্রদর্শন ও অনলাইন অর্ডারিংয়ের ভিত্তি"]
+    },
+    {
+      "date": "2026-03-16",
+      "category": "Storefront",
+      "badge": "v2.0 Started",
+      "title_en": "Version 1.0 Retired & Website Version 2.0 Started",
+      "title_bn": "ভার্সন ১.০ বন্ধ ও ওয়েবসাইট ভার্সন ২.০-এর কাজ শুরু",
+      "summary_en": "On 16 March 2026, Website Version 1.0 was officially retired to build Website Version 2.0 from the ground up with faster architecture, multi-brand capabilities, modern UX, and future AI readiness.",
+      "summary_bn": "১৬ মার্চ ২০২৬ তারিখে ওয়েবসাইট ভার্সন ১.০ আনুষ্ঠানিকভাবে বন্ধ করে আরও দ্রুত আর্কিটেকচার, মাল্টি-ব্র্যান্ড সুবিধা, আধুনিক UX এবং ভবিষ্যৎ AI প্রস্তুতির লক্ষ্যে ভার্সন ২.০-এর কাজ শুরু করা হয়।",
+      "highlights_en": ["Version 1.0 officially retired on 16 March 2026", "Clean-slate Version 2.0 engineering & design initiated"],
+      "highlights_bn": ["১৬ মার্চ ২০২৬ তারিখে ভার্সন ১.০ আনুষ্ঠানিকভাবে বন্ধ", "নতুনভাবে ওয়েবসাইট ভার্সন ২.০-এর ডিজাইন ও উন্নয়ন শুরু"]
+    },
+    {
       "date": "2026-07-21",
       "category": "Storefront",
-      "badge": "Launch",
-      "title_en": "Online Storefront & Product Catalog",
-      "title_bn": "অনলাইন স্টোরফ্রন্ট ও প্রোডাক্ট ক্যাটালগ",
-      "summary_en": "Official Day 1 launch of the responsive online storefront featuring structured product browsing, category navigation, and detailed product pages.",
-      "summary_bn": "প্রথম দিনে রেসপন্সিভ অনলাইন স্টোরফ্রন্ট, ক্যাটাগরি ন্যাভিগেশন ও বিস্তারিত প্রোডাক্ট পেজসহ মূল ক্যাটালগের আনুষ্ঠানিক যাত্রা শুরু।",
-      "highlights_en": ["Mobile & desktop responsive product grid", "Category filtering and clean product details view"],
-      "highlights_bn": ["মোবাইল ও ডেস্কটপ রেসপন্সিভ প্রোডাক্ট গ্রিড", "ক্যাটাগরি ফিল্টারিং ও বিস্তারিত প্রোডাক্ট ভিউ"]
+      "badge": "v2.0 Launch",
+      "title_en": "Version 2.0 Storefront & Product Catalog",
+      "title_bn": "ভার্সন ২.০ স্টোরফ্রন্ট ও প্রোডাক্ট ক্যাটালগ",
+      "summary_en": "Official launch of the new Website Version 2.0 responsive storefront featuring structured product browsing, category navigation, and detailed product pages.",
+      "summary_bn": "নতুন ওয়েবসাইট ভার্সন ২.০-এর রেসপন্সিভ স্টোরফ্রন্ট, ক্যাটাগরি ন্যাভিগেশন ও বিস্তারিত প্রোডাক্ট পেজসহ মূল ক্যাটালগ আনুষ্ঠানিকভাবে চালু করা হয়েছে।",
+      "highlights_en": ["Mobile & desktop responsive Version 2.0 product grid", "Category filtering and clean product details view"],
+      "highlights_bn": ["মোবাইল ও ডেস্কটপ রেসপন্সিভ ভার্সন ২.০ প্রোডাক্ট গ্রিড", "ক্যাটাগরি ফিল্টারিং ও বিস্তারিত প্রোডাক্ট ভিউ"]
     },
     {
       "date": "2026-07-21",
       "category": "Checkout",
-      "badge": "Launch",
-      "title_en": "Shopping Cart & Checkout Flow",
-      "title_bn": "শপিং কার্ট ও চেকআউট ফ্লো",
-      "summary_en": "Introduced a fast persistent shopping cart paired with a straightforward customer checkout workflow.",
-      "summary_bn": "দ্রুত পারসিস্টেন্ট শপিং কার্ট এবং ক্রেতাদের জন্য সহজ অর্ডার প্লেসমেন্ট চেকআউট সিস্টেম চালু করা হয়েছে।",
+      "badge": "v2.0 Launch",
+      "title_en": "Version 2.0 Shopping Cart & Checkout Flow",
+      "title_bn": "ভার্সন ২.০ শপিং কার্ট ও চেকআউট ফ্লো",
+      "summary_en": "Launched the Version 2.0 persistent shopping cart paired with a straightforward customer checkout workflow.",
+      "summary_bn": "ভার্সন ২.০-এর দ্রুত পারসিস্টেন্ট শপিং কার্ট এবং ক্রেতাদের জন্য সহজ অর্ডার প্লেসমেন্ট চেকআউট সিস্টেম চালু করা হয়েছে।",
       "highlights_en": ["Persistent cart saved on the customer's device", "Clear shipping info & order summary breakdown"],
       "highlights_bn": ["ক্রেতার ডিভাইসে সংরক্ষিত পারসিস্টেন্ট কার্ট", "স্পষ্ট ডেলিভারি তথ্য ও অর্ডার সামারি"]
     },
     {
       "date": "2026-07-21",
       "category": "Admin",
-      "badge": "Launch",
-      "title_en": "Order Tracking & Core Admin Dashboard",
-      "title_bn": "অর্ডার ট্র্যাকিং ও মূল অ্যাডমিন ড্যাশবোর্ড",
-      "summary_en": "Launched customer self-service order tracking alongside the central dashboard to manage products, orders, and store settings.",
-      "summary_bn": "ক্রেতাদের জন্য অর্ডার ট্র্যাকিং এবং পণ্য, অর্ডার ও স্টোর সেটিংস পরিচালনার কেন্দ্রীয় অ্যাডমিন ড্যাশবোর্ড চালু করা হয়েছে।",
+      "badge": "v2.0 Launch",
+      "title_en": "Version 2.0 Order Tracking & Admin Dashboard",
+      "title_bn": "ভার্সন ২.০ অর্ডার ট্র্যাকিং ও অ্যাডমিন ড্যাশবোর্ড",
+      "summary_en": "Launched Version 2.0 self-service order tracking alongside the central dashboard to manage products, orders, and store settings.",
+      "summary_bn": "ভার্সন ২.০-তে ক্রেতাদের জন্য অর্ডার ট্র্যাকিং এবং পণ্য, অর্ডার ও স্টোর সেটিংস পরিচালনার কেন্দ্রীয় অ্যাডমিন ড্যাশবোর্ড চালু করা হয়েছে।",
       "highlights_en": ["Self-service order lookup for customers", "Centralized product, order & settings management"],
       "highlights_bn": ["ক্রেতাদের জন্য নিজস্ব অর্ডার ট্র্যাকিং পেজ", "পণ্য, অর্ডার ও সেটিংস ব্যবস্থাপনার কেন্দ্রীয় প্যানেল"]
     },
