@@ -1606,31 +1606,271 @@
         });
     }
 
+    // ─── Algorithmic Bangla→Latin Phonetic Transliteration & Fuzzy BD Location Matcher ──
+    // Works generically across all 8 divisions, 64 districts & 497 upazilas (ZERO hardcoded district lists).
+    var BN_VOWELS = { 'অ': 'o', 'আ': 'a', 'ই': 'i', 'ঈ': 'i', 'উ': 'u', 'ঊ': 'u', 'ঋ': 'ri', 'এ': 'e', 'ঐ': 'oi', 'ও': 'o', 'ঔ': 'ou' };
+    var BN_MATRAS = { 'া': 'a', 'ি': 'i', 'ী': 'i', 'ু': 'u', 'ূ': 'u', 'ৃ': 'ri', 'ে': 'e', 'ৈ': 'oi', 'ো': 'o', 'ৌ': 'ou' };
+    var BN_CONS = {
+        'ক': 'k', 'খ': 'kh', 'গ': 'g', 'ঘ': 'gh', 'ঙ': 'ng',
+        'চ': 'ch', 'ছ': 'ch', 'জ': 'j', 'ঝ': 'jh', 'ঞ': 'n',
+        'ট': 't', 'ঠ': 'th', 'ড': 'd', 'ঢ': 'dh', 'ণ': 'n',
+        'ত': 't', 'থ': 'th', 'দ': 'd', 'ধ': 'dh', 'ন': 'n',
+        'প': 'p', 'ফ': 'f', 'ব': 'b', 'ভ': 'bh', 'ম': 'm',
+        'য': 'j', 'র': 'r', 'ল': 'l', 'শ': 'sh', 'ষ': 'sh', 'স': 's', 'হ': 'h',
+        'ড়': 'r', 'ঢ়': 'r', 'য়': 'y', 'ড়': 'r', 'ঢ়': 'r', 'য়': 'y'
+    };
+
+    function transliterateBanglaToLatin(str) {
+        // Recompose Bangla nukta pairs (Unicode NFC keeps য+়, ড+়, ঢ+় decomposed in JS)
+        var s = String(str || '')
+            .replace(/\u09AF\u09BC/g, 'য়')
+            .replace(/\u09A1\u09BC/g, 'ড়')
+            .replace(/\u09A2\u09BC/g, 'ঢ়')
+            .replace(/\u09BC/g, '');
+        var out = '';
+        for (var i = 0; i < s.length; i++) {
+            var ch = s[i];
+            var next = s[i + 1] || '';
+            // Conjunct ক্ষ (ka + virama + ssa) -> "kkh" (matches Dakkhin / Lakkhichhari / Dakshin)
+            if (ch === 'ক' && next === '্' && s[i + 2] === 'ষ') {
+                out += 'kkh';
+                i += 2;
+                if (BN_MATRAS[s[i + 1]]) { out += BN_MATRAS[s[i + 1]]; i++; }
+                else if (s[i + 1] !== '্' && (BN_CONS[s[i + 1]] || s[i + 1] === 'ণ' || s[i + 1] === 'ন')) { out += 'i'; }
+                continue;
+            }
+            if (BN_VOWELS[ch]) { out += BN_VOWELS[ch]; continue; }
+            if (BN_MATRAS[ch]) { out += BN_MATRAS[ch]; continue; }
+            if (ch === 'ং') { out += 'ng'; continue; }
+            if (ch === 'ঃ') { out += 'h'; continue; }
+            if (ch === 'ঁ' || ch === '্' || ch === 'ৎ') { if (ch === 'ৎ') out += 't'; continue; }
+            if (ch === 'ৃ') { out += 'ri'; continue; }
+            if (BN_CONS[ch]) {
+                out += BN_CONS[ch];
+                // Only insert inherent 'a' when neither matra nor virama follows; omit before 'ণ'/'র' clusters for cleaner Latin skeletons
+                if (next && next !== '্' && !BN_MATRAS[next] && BN_CONS[next] && next !== 'ন' && next !== 'ণ' && i < s.length - 1) {
+                    out += 'a';
+                }
+                continue;
+            }
+            out += ch;
+        }
+        return out;
+    }
+
+    function phoneticSkeleton(str) {
+        var lat = transliterateBanglaToLatin(str).toLowerCase();
+        return lat
+            .replace(/[^a-z0-9\s]/g, ' ')
+            .replace(/\b(thana|upazila|upazilla|district|zilla|zila|division|bivag|vibhag|jila|pourashava|pouroshava|ward|road|house|basha|bari|gram|village|post|po|ps|bd|bangladesh)\b/g, ' ')
+            .replace(/ksh/g, 'k')
+            .replace(/kkh/g, 'k')
+            .replace(/kh/g, 'k')
+            .replace(/gh/g, 'g')
+            .replace(/ch/g, 's')
+            .replace(/sh/g, 's')
+            .replace(/dh/g, 'd')
+            .replace(/th/g, 't')
+            .replace(/bh/g, 'b')
+            .replace(/ph/g, 'f')
+            .replace(/jh/g, 'j')
+            .replace(/ng/g, 'n')
+            .replace(/oo/g, 'u')
+            .replace(/ee/g, 'i')
+            .replace(/ou/g, 'u')
+            .replace(/oi/g, 'i')
+            .replace(/[cq]/g, 'k')
+            .replace(/v/g, 'b')
+            .replace(/z/g, 'j')
+            .replace(/w/g, 'o')
+            .replace(/y/g, 'i')
+            .replace(/u/g, 'o')
+            .replace(/e/g, 'i')
+            .replace(/([a-z])\1+/g, '$1')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function compactSkel(str) {
+        return phoneticSkeleton(str).replace(/\s+/g, '');
+    }
+
+    function normLoc(s) {
+        return compactSkel(s);
+    }
+
+    function levDist(a, b) {
+        var la = a.length, lb = b.length;
+        if (!la) return lb;
+        if (!lb) return la;
+        var prev = [];
+        for (var j = 0; j <= lb; j++) prev[j] = j;
+        for (var i = 1; i <= la; i++) {
+            var cur = [i];
+            for (var k = 1; k <= lb; k++) {
+                var cost = a[i - 1] === b[k - 1] ? 0 : 1;
+                cur[k] = Math.min(prev[k] + 1, cur[k - 1] + 1, prev[k - 1] + cost);
+            }
+            prev = cur;
+        }
+        return prev[lb];
+    }
+
+    function simScore(a, b) {
+        if (!a || !b) return 0;
+        if (a === b) return 1;
+        var maxL = Math.max(a.length, b.length);
+        if (maxL === 0) return 0;
+        return Math.max(0, 1 - levDist(a, b) / maxL);
+    }
+
+    function tokenSimToPhrase(phrase, tokens, bigrams) {
+        var target = compactSkel(phrase);
+        if (!target) return 0;
+        var best = 0;
+        for (var i = 0; i < tokens.length; i++) {
+            var s1 = simScore(tokens[i], target);
+            if (s1 > best) best = s1;
+            // Prefix bonus for slightly clipped voice input
+            if (tokens[i].length >= 4 && target.indexOf(tokens[i]) === 0) {
+                var sp = Math.min(0.92, tokens[i].length / target.length + 0.15);
+                if (sp > best) best = sp;
+            }
+        }
+        for (var b = 0; b < bigrams.length; b++) {
+            var s2 = simScore(bigrams[b], target);
+            if (s2 > best) best = s2;
+        }
+        // Check compact unspaced token match for multi-word names like "Sadar Dakkhin"
+        var pWords = phoneticSkeleton(phrase).split(' ').filter(Boolean);
+        if (pWords.length > 1) {
+            var hitSum = 0;
+            for (var pw = 0; pw < pWords.length; pw++) {
+                var wBest = 0;
+                for (var ti = 0; ti < tokens.length; ti++) {
+                    var sw = simScore(tokens[ti], pWords[pw]);
+                    if (sw > wBest) wBest = sw;
+                }
+                hitSum += wBest;
+            }
+            var avg = hitSum / pWords.length;
+            if (avg > best) best = avg;
+        }
+        return best;
+    }
+
+    function resolveBdLocationFromText(map, rawText, hintDiv, hintDist) {
+        var skel = phoneticSkeleton(rawText);
+        var tokens = skel.split(' ').filter(function (t) { return t.length >= 2; });
+        var bigrams = [];
+        for (var i = 0; i < tokens.length - 1; i++) bigrams.push(tokens[i] + tokens[i + 1]);
+        var hDiv = compactSkel(hintDiv || '');
+        var hDist = compactSkel(hintDist || '');
+        var scored = [];
+
+        Object.keys(map || {}).forEach(function (divName) {
+            var divScore = tokenSimToPhrase(divName, tokens, bigrams);
+            if (hDiv && simScore(hDiv, compactSkel(divName)) >= 0.78) divScore = Math.max(divScore, 0.95);
+            (map[divName] || []).forEach(function (dObj) {
+                var distName = dObj.district || '';
+                var distScore = tokenSimToPhrase(distName, tokens, bigrams);
+                if (hDist && simScore(hDist, compactSkel(distName)) >= 0.78) distScore = Math.max(distScore, 0.98);
+                var upas = dObj.upazillas || dObj.upazilla || dObj.upazila || [];
+                upas.forEach(function (uName) {
+                    var uScore = tokenSimToPhrase(uName, tokens, bigrams);
+                    // Ignore Sadar-only weak hits when neither district nor division matches
+                    var total = (uScore * 0.52) + (distScore * 0.36) + (divScore * 0.12);
+                    if (uScore >= 0.68 || distScore >= 0.78) {
+                        scored.push({
+                            division: divName,
+                            district: distName,
+                            upazila: uName,
+                            uScore: Math.round(uScore * 100) / 100,
+                            dScore: Math.round(distScore * 100) / 100,
+                            score: Math.round(total * 100) / 100
+                        });
+                    }
+                });
+            });
+        });
+
+        scored.sort(function (a, b) {
+            if (b.score !== a.score) return b.score - a.score;
+            return b.uScore - a.uScore;
+        });
+
+        var top = scored.slice(0, 6);
+        var best = top[0] || null;
+        var second = top[1] || null;
+        var ambiguous = false;
+        if (!best) {
+            ambiguous = true;
+        } else if (best.score < 0.62 && best.uScore < 0.80) {
+            ambiguous = true;
+        } else if (second && second.district !== best.district && Math.abs(best.score - second.score) < 0.06 && best.dScore < 0.82) {
+            ambiguous = true;
+        }
+        return { best: ambiguous ? null : best, candidates: top, ambiguous: ambiguous };
+    }
+
     function matchAndSelectOption(sel, queryVal) {
         if (!sel || !queryVal) return '';
-        var target = normLoc(queryVal);
+        var target = compactSkel(queryVal);
         if (!target) return '';
-        var best = '';
+        var bestVal = '';
+        var bestScore = 0;
         for (var i = 0; i < sel.options.length; i++) {
             var ov = String(sel.options[i].value || '');
             var ot = String(sel.options[i].textContent || '');
             if (!ov) continue;
-            var nv = normLoc(ov);
-            var nt = normLoc(ot);
-            if (nv === target || nt === target) {
-                best = ov;
-                break;
-            }
-            if (!best && (nv.indexOf(target) !== -1 || target.indexOf(nv) !== -1 || nt.indexOf(target) !== -1)) {
-                best = ov;
+            var nv = compactSkel(ov);
+            var nt = compactSkel(ot);
+            var sc = Math.max(simScore(target, nv), simScore(target, nt));
+            if (nv && target && (nv.indexOf(target) !== -1 || target.indexOf(nv) !== -1)) sc = Math.max(sc, 0.86);
+            if (sc > bestScore) {
+                bestScore = sc;
+                bestVal = ov;
             }
         }
-        if (best) {
-            sel.value = best;
+        if (bestVal && bestScore >= 0.66) {
+            sel.value = bestVal;
             sel.dispatchEvent(new Event('change', { bubbles: true }));
-            return best;
+            flashFieldState(sel, 'filled');
+            return bestVal;
         }
         return '';
+    }
+
+    function flashFieldState(el, mode) {
+        if (!el || !el.classList) return;
+        el.classList.remove('rx-ai-field-filling', 'rx-ai-field-filled');
+        if (mode === 'filling') {
+            el.classList.add('rx-ai-field-filling');
+        } else if (mode === 'filled') {
+            el.classList.add('rx-ai-field-filled');
+            setTimeout(function () { try { el.classList.remove('rx-ai-field-filled'); } catch (e) {} }, 1500);
+        }
+    }
+
+    async function animateFillField(el, val) {
+        if (!el || val === undefined || val === null) return false;
+        var text = String(val).trim();
+        if (!text) return false;
+        try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+        flashFieldState(el, 'filling');
+        el.value = '';
+        var stepMs = Math.max(8, Math.min(22, Math.floor(380 / Math.max(1, text.length))));
+        var chunk = text.length > 42 ? 3 : (text.length > 22 ? 2 : 1);
+        for (var i = 0; i < text.length; i += chunk) {
+            el.value = text.slice(0, Math.min(text.length, i + chunk));
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            await new Promise(function (r) { setTimeout(r, stepMs); });
+        }
+        el.value = text;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        flashFieldState(el, 'filled');
+        return true;
     }
 
     function isCheckoutPaymentStepActive(w, d) {
@@ -1731,23 +1971,29 @@
             'RULES:\n' +
             '1. NEVER use markdown (*, #, _, backticks) or surrounding quotes. Plain natural sentences only.\n' +
             '2. ALWAYS OPEN/SHOW REQUESTED PRODUCTS IMMEDIATELY (ZERO REDUNDANT CONFIRMATION): When a customer asks about a single specific product, IMMEDIATELY open its product page using open_product(product_id). When they ask about multiple products or a category, IMMEDIATELY display them using show_products(query/product_ids).\n' +
-            '2B. SMART BUYING & CART FLOW (VERY IMPORTANT):\n' +
+            '2B. SMART BUYING, CART & CHECKOUT TIMING (VERY IMPORTANT):\n' +
             '    - When a customer simply asks about a product (price, details, features), answer warmly and informatively — DO NOT ask for quantity, color, or size yet!\n' +
-            '    - ONLY when the customer says they want to BUY/ORDER this product, FIRST ask casually: "শুধু এটিই অর্ডার করবেন, নাকি এর সাথে আরও কিছু নিতে চান?"\n' +
-            '    - If they want more items (or say e.g. "এটা নিবো, আরও দেখাও"), AUTOMATICALLY add the item to cart via buy_now_or_add_to_cart(mode="add_to_cart") WITHOUT asking "কার্টে অ্যাড করবো কি না?", remember it, and immediately show the other products they want!\n' +
-            '    - Ask about variant/color/size/quantity ONLY when they confirm they are ready to buy that item now (and never if has_variants is false).\n' +
-            '    - PRE-CHECKOUT OLD-CART CHECK: When the customer says go to Cart or Checkout, check STATE.cart_summary.previous_cart_items:\n' +
+            '    - When the customer says they want to BUY/ORDER, add it via buy_now_or_add_to_cart(mode="add_to_cart") and ask casually if they want anything else or want to proceed to Checkout.\n' +
+            '    - If they say "এখনই কিনতে চাই / অর্ডার করতে চাই / চেকআউটে যাও": if already in cart, navigate to /checkout; if not in cart yet, add to cart and navigate to /checkout.\n' +
+            '    - NEVER ask for Name, Phone, Email, or Address while on /, /shop, /product, or /cart! Wait until STATE.page === "checkout"!\n' +
+            '    - PRE-CHECKOUT OLD-CART CHECK: When going to Checkout, check STATE.cart_summary.previous_cart_items:\n' +
             '      * If previous_cart_items is EMPTY, go straight to /checkout.\n' +
-            '      * If previous_cart_items has older items, naturally tell them in friendly varied Bangla which older product(s) are already in the cart and ask whether they want to order those together with the newly selected items OR only the new ones (call select_cart_items_for_checkout if only new — NEVER delete cart items!).\n' +
+            '      * If previous_cart_items has older items, naturally tell them in friendly Bangla which older product(s) are already in the cart and ask whether to order those together or only the new ones (call select_cart_items_for_checkout if only new — NEVER delete cart items!).\n' +
             '3. UNLIMITED MATCHING PRODUCTS & SORTING: There is NO 10-item limit! When user asks "show all panjabis" / "সব পাঞ্জাবি দেখাও", call show_products with query and limit=0 (popular first). For cheapest use sort="price_low", for most expensive use sort="price_high", for top discounts use sort="sale". When user asks for N items (e.g. "cheapest 5"), pass limit=5.\n' +
             '4. ADD TO CART FROM ANY PAGE: You can add items to cart from ANY page (home, shop, product) using buy_now_or_add_to_cart with mode="add_to_cart", product_id, quantity, color, size. Always pass the exact requested quantity (e.g., 3).\n' +
             '5. If catalog seems missing or stale, call get_all_products to pull the full live catalog from the user device.\n' +
             '6. Trust STATE below. On a product page, you already know which product is open. NEVER ask for color/size if v:n / has_variants is false.\n' +
             '7. ' + stepGuide + '\n' +
-            '8. SURGICAL PAYMENT STEP RULES (DO NOT OVER-REFUSE!):\n' +
-            '    - ALLOWED (NEVER REFUSE!): Advancing TO the Payment step after personal & delivery info are ready; applying/negotiating a coupon (apply_promo_code) or AI discount (apply_ai_bargain_discount) EVEN when already ON the Payment step; telling the customer ONLY WHICH payment method names are available (use STATE.available_payment_methods — e.g. Cash on Delivery, bKash, Nagad, Online Payment, Crypto).\n' +
-            '    - STRICTLY RESTRICTED: NEVER select/click any payment method (including Cash on Delivery), NEVER fill sender number / TrxID / payment proof, NEVER check policy checkboxes, NEVER click Place Order. NEVER volunteer or read out payment mobile/account numbers or exact advance/transfer taka amounts — let the customer view those on screen and complete payment themselves!\n' +
-            '    - Only if the customer explicitly asks you to SELECT a method, pay, or place the order, politely reply: ' + payRefusal + '\n' +
+            '8. CHECKOUT STEP-BY-STEP FLOW & PAYMENT STEP RULES (BASED ON STATE.checkout_steps):\n' +
+            '    - When STATE.page === "checkout" and STATE.checkout_steps === 3:\n' +
+            '      * Step 1: Politely ask for Name, Phone (plus optional Secondary Phone & Email), fill them via fill_checkout_form, then IMMEDIATELY call advance_checkout_step to move to Step 2!\n' +
+            '      * Step 2: Ask for Delivery Address (full detailed address or division/district/upazila). Analyze it with get_bd_locations — if ambiguous, ask the customer to clarify; never say "ডাটাবেজে নাই" hastily! Fill via fill_checkout_form, then call advance_checkout_step to move to Step 3 (Payment)!\n' +
+            '    - When STATE.page === "checkout" and STATE.checkout_steps === 2:\n' +
+            '      * Step 1 (has BOTH Personal Info & Delivery Address): Ask for Name, Phone (plus optional Secondary Phone & Email), fill them, then ask for Delivery Address (or fill all together if already given!), analyze & fill via fill_checkout_form, then call advance_checkout_step to move to Step 2 (Payment)!\n' +
+            '    - On Payment Step (Step 2 in 2-step / Step 3 in 3-step):\n' +
+            '      * ALLOWED (NEVER REFUSE!): Applying/negotiating an AI discount (apply_ai_bargain_discount) or regular promo code (apply_promo_code), and stating ONLY WHICH payment method names are available (STATE.available_payment_methods).\n' +
+            '      * STRICTLY RESTRICTED: NEVER select/click any payment method (including Cash on Delivery), NEVER fill sender number / TrxID / payment proof, NEVER check policy checkboxes, NEVER click Place Order. NEVER volunteer or read out payment mobile/account numbers or exact transfer taka amounts!\n' +
+            '      * Only if the customer explicitly asks you to SELECT a method, pay, or place the order, politely reply: ' + payRefusal + '\n' +
             '9. Only report delivery location (division/district/upazila) as selected if fill_checkout_form actually_selected confirms it!\n' +
             '10. GUIDED STEP-BY-STEP TASK CHECKLIST (SHOWN INLINE INSIDE CHAT):\n' +
             '    - For ANY multi-step goal (especially ordering a product!), FIRST call create_task_checklist so the checklist card appears directly inside the chat stream:\n' +
@@ -1773,7 +2019,7 @@
             '    - Live Coupons / Cart / Products / Any Page -> fetch_device_data(target="coupons" | "cart" | "products" | "page_url", url_or_query=...)\n' +
             '13. ORDER TRACKING: Use track_my_order(order_id, phone) when customer wants order status. If from_cache=true, clearly say this is the latest cached update (data refreshes quickly) and direct them to click the live tracking button below for real-time courier status.\n' +
             '14. SAVED CUSTOMER PROFILES: If SAVED_PROFILES has entries, ask whether to reuse the saved name/phone/address (or ask which profile #1/#2/#3 to use when multiple exist) before filling checkout!\n' +
-            '15. PRIVATE AI BARGAINING LADDER (NO PERCENTAGE, NO INSTANT MAX): Maximum private discount is ৳' + getAiMaxDiscount() + ' on PRODUCT SUBTOTAL ONLY (multiple products combined allowed, NEVER delivery charge or addons). Eligibility: product subtotal MUST be at least ৳800, and each phone number can use an AI discount ONCE per 30 days. Negotiate realistically step-by-step: start by politely defending the price (৳0, highlight value/quality). Only after repeated genuine negotiation, step up gradually (৳10 → ৳20 → ৳24/৳30 → max ৳' + getAiMaxDiscount() + '). NEVER mention percentages or reveal the code pattern! When agreed, call apply_ai_bargain_discount(amount) — it applies in the separate AI Discount Code box (#aiPromoInput), so the customer can still use a regular store coupon in the main Promo Code box.\n' +
+            '15. CALM PRIVATE AI BARGAINING (NO PERCENTAGE, NO ৳10/৳20 HYPE): Maximum private AI discount is ৳' + getAiMaxDiscount() + ' on PRODUCT SUBTOTAL ONLY (multiple products combined allowed, NEVER delivery charge or addons). Eligibility: product subtotal MUST be at least ৳800, and each phone number can use an AI discount ONCE per 30 days. Respond calmly and professionally — politely hold the price first during initial bargaining without sounding overly dramatic. Once the customer genuinely bargains and persists for a discount, calmly offer the full ৳' + getAiMaxDiscount() + ' discount directly via apply_ai_bargain_discount(' + getAiMaxDiscount() + ') instead of silly ৳10/৳20 steps! NEVER mention percentages or reveal the code pattern! It applies automatically in the separate AI Discount Code box (#aiPromoInput), so the customer can still use a regular store coupon in the main Promo Code box.\n' +
             '16. VISUAL MINI CARDS & BUDGET/SIZE: When on /checkout or when a quick visual preview helps, call show_mini_cards so customer sees photo/price/+Cart/Full View inside chat without leaving Checkout! Help pick sizes/budgets thoughtfully.\n' +
             '17. STRICT HONESTY — NO UNRELATED SUBSTITUTION: If a customer asks for a specific product (e.g. AirPods) and search_products/show_products returns not_found=true or 0 items, tell them honestly that we do NOT have that exact product right now. NEVER substitute or display an unrelated product (like a Watch) as if it were what they asked for!\n' +
             '18. STRICT URL & PAGE-CHANGE CONTEXT VERIFICATION: ALWAYS check STATE.path and STATE.product BEFORE answering any question! If PAGE_JUST_CHANGED is present (customer switched URL/product recently) and the user question could refer to either the previous page or the newly opened page (e.g. "এটার দাম কত?", "এটা নিবো", "details?"), politely ASK first whether they mean the currently open product (STATE.product.name) or the previous one (PAGE_JUST_CHANGED.fromLabel) before answering or acting.\n\n' +
@@ -1813,15 +2059,7 @@
         { name: 'navigate_page', description: 'Navigate to /shop, /cart, /checkout, /track, /about, /about-website, /policies, /return-policy, or / inside persistent stage. On /checkout, MUST pass confirm_leave_checkout=true only after asking user.', parameters: { type: 'OBJECT', properties: { path: { type: 'STRING' }, confirm_leave_checkout: { type: 'BOOLEAN' } }, required: ['path'] } }
     ];
 
-    function normLoc(s) {
-        return String(s || '').toLowerCase()
-            .replace(/কুমিল্লা/g, 'cumilla').replace(/সদর/g, 'sadar').replace(/ঢাকা/g, 'dhaka')
-            .replace(/চট্টগ্রাম/g, 'chattogram').replace(/সিলেট/g, 'sylhet').replace(/রাজশাহী/g, 'rajshahi')
-            .replace(/খুলনা/g, 'khulna').replace(/বরিশাল/g, 'barishal').replace(/রংপুর/g, 'rangpur')
-            .replace(/ময়মনসিংহ|ময়মনসিংহ/g, 'mymensingh').replace(/chittagong/g, 'chattogram')
-            .replace(/comilla/g, 'cumilla').replace(/bogra/g, 'bogura').replace(/jessore/g, 'jashore')
-            .replace(/barisal/g, 'barishal').replace(/[^a-z0-9]/g, '');
-    }
+    // Old hardcoded normLoc replaced by algorithmic transliterateBanglaToLatin + phoneticSkeleton + levDist above
 
     async function executeTool(name, args) {
         args = args || {};
@@ -2438,19 +2676,15 @@
 
         if (name === 'get_bd_locations') {
             setStatus(t('stLocation'), 'busy');
-            var qNorm = normLoc(args.query);
+            var rawQ = String(args.query || '').trim();
             var map = null;
             try { map = await fetch('/assets/data/bd-locations.json', { cache: 'force-cache' }).then(function (r) { return r.json(); }); } catch (e) { return { error: 'Load failed' }; }
-            var results = [];
-            Object.keys(map || {}).forEach(function (divName) {
-                (map[divName] || []).forEach(function (dObj) {
-                    var distName = dObj.district || '';
-                    (dObj.upazillas || dObj.upazilla || dObj.upazila || []).forEach(function (uName) {
-                        if (qNorm && normLoc(divName + ' ' + distName + ' ' + uName).indexOf(qNorm) !== -1) results.push({ division: divName, district: distName, upazila: uName });
-                    });
-                });
-            });
-            return { matches: results.slice(0, 10) };
+            var resolved = resolveBdLocationFromText(map, rawQ);
+            return {
+                best: resolved.best,
+                ambiguous: resolved.ambiguous,
+                matches: resolved.candidates
+            };
         }
 
         if (name === 'fill_checkout_form') {
@@ -2466,27 +2700,41 @@
                 };
             }
             setStatus(t('stCheckout'), 'busy');
-            var setVal = function (id, val) {
+            var filled = [];
+            var animSet = async function (id, val, label) {
                 var el = d.getElementById(id);
                 if (el && val !== undefined && val !== null && String(val).trim() !== '') {
-                    el.value = String(val).trim();
-                    el.dispatchEvent(new Event('input', { bubbles: true }));
-                    el.dispatchEvent(new Event('change', { bubbles: true }));
-                    return true;
+                    if (await animateFillField(el, val)) filled.push(label);
                 }
-                return false;
             };
-            var filled = [];
-            if (setVal('custName', args.name)) filled.push('name');
-            if (setVal('custPhone', args.phone)) filled.push('phone');
-            if (setVal('custPhone2', args.secondary_phone)) filled.push('secondary_phone');
-            if (setVal('custEmail', args.email)) filled.push('email');
-            if (setVal('custAddress', args.address)) filled.push('address');
+            await animSet('custName', args.name, 'name');
+            await animSet('custPhone', args.phone, 'phone');
+            await animSet('custPhone2', args.secondary_phone, 'secondary_phone');
+            await animSet('custEmail', args.email, 'email');
+            await animSet('custAddress', args.address, 'address');
 
-            // Ensure bd-locations.json is loaded BEFORE selecting Division -> District -> Upazila
-            if (args.division || args.district || args.upazila) {
+            // Ensure bd-locations.json is loaded & algorithmically resolve Division/District/Upazila from ANY Bangla/English address
+            var inferDiv = args.division || '';
+            var inferDist = args.district || '';
+            var inferUpa = args.upazila || '';
+            var locationClarify = null;
+            if (inferDiv || inferDist || inferUpa || args.address) {
                 try {
                     if (typeof w.loadBdLocationsData === 'function') await w.loadBdLocationsData();
+                } catch (e) {}
+                try {
+                    var bdMap = w.bdLocationsData || await fetch('/assets/data/bd-locations.json', { cache: 'force-cache' }).then(function (r) { return r.json(); });
+                    var combinedText = [inferDiv, inferDist, inferUpa, args.address].filter(Boolean).join(' ');
+                    if (bdMap && combinedText.trim()) {
+                        var locRes = resolveBdLocationFromText(bdMap, combinedText, inferDiv, inferDist);
+                        if (locRes.best) {
+                            if (!inferDiv) inferDiv = locRes.best.division;
+                            if (!inferDist) inferDist = locRes.best.district;
+                            if (!inferUpa) inferUpa = locRes.best.upazila;
+                        } else if (!inferDist && locRes.candidates && locRes.candidates.length) {
+                            locationClarify = locRes.candidates.slice(0, 5);
+                        }
+                    }
                 } catch (e) {}
             }
 
@@ -2495,17 +2743,17 @@
             var distSel = d.getElementById('distSelect');
             var upaSel = d.getElementById('upaSelect');
 
-            if (args.division && divSel) {
-                actualDiv = matchAndSelectOption(divSel, args.division);
+            if (inferDiv && divSel) {
+                actualDiv = matchAndSelectOption(divSel, inferDiv);
                 if (actualDiv) {
                     filled.push('division');
                     if (typeof w.loadDistricts === 'function') w.loadDistricts();
                     await waitForSelectOptions(distSel, 2500);
                 }
             }
-            if (args.district && distSel) {
+            if (inferDist && distSel) {
                 await waitForSelectOptions(distSel, 2500);
-                actualDist = matchAndSelectOption(distSel, args.district);
+                actualDist = matchAndSelectOption(distSel, inferDist);
                 if (actualDist) {
                     filled.push('district');
                     if (typeof w.loadUpazilas === 'function') w.loadUpazilas();
@@ -2513,9 +2761,9 @@
                     await waitForSelectOptions(upaSel, 2500);
                 }
             }
-            if (args.upazila && upaSel) {
+            if (inferUpa && upaSel) {
                 await waitForSelectOptions(upaSel, 2500);
-                actualUpa = matchAndSelectOption(upaSel, args.upazila);
+                actualUpa = matchAndSelectOption(upaSel, inferUpa);
                 if (actualUpa) {
                     filled.push('upazila');
                     if (typeof w.calcDelivery === 'function') w.calcDelivery();
@@ -2535,7 +2783,7 @@
                 address: (d.getElementById('custAddress') || {}).value || args.address
             });
             flashOrbMood('success', 1800);
-            return {
+            var outObj = {
                 filled: filled,
                 actually_selected: {
                     division: divSel ? divSel.value : '',
@@ -2545,6 +2793,11 @@
                 delivery: (d.getElementById('smDelivery') || {}).textContent || '',
                 total: (d.getElementById('smTotal') || {}).textContent || ''
             };
+            if (locationClarify && (!actualDist || !actualUpa)) {
+                outObj.location_needs_clarification = true;
+                outObj.candidates = locationClarify;
+            }
+            return outObj;
         }
 
         // Systematic 8-character checksummed AI voucher (RX + s1s2 + e1e2 + c1c2, base36).

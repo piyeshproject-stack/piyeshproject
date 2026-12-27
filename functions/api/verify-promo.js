@@ -114,8 +114,12 @@ export async function onRequestPost(context) {
                 success: true,
                 promo: {
                     code: cleanCode,
+                    disc_type: "flat",
+                    disc_val: reqAmt,
+                    discount: reqAmt,
                     discount_type: "fixed",
                     discount_value: reqAmt,
+                    min_spend: MIN_AI_SUBTOTAL,
                     is_active: true,
                     is_ai_private: true,
                     applicable_products: [],

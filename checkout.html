@@ -150,6 +150,24 @@
         .add-once-sheet-overlay.open { display: flex; }
         .add-once-sheet { background: #fff; border-radius: 20px 20px 0 0; width: 100%; max-height: 80vh; overflow-y: auto; padding: 0 0 24px; animation: aoSlideUp 0.35s cubic-bezier(0.22,0.61,0.36,1); }
         @keyframes aoSlideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+        /* Subtle animated highlight while AI fills checkout fields */
+        @keyframes rxAiFillPulse {
+            0%   { box-shadow: 0 0 0 0 rgba(79, 70, 229, 0.35); border-color: #4f46e5; }
+            50%  { box-shadow: 0 0 0 5px rgba(79, 70, 229, 0.14); border-color: #6366f1; }
+            100% { box-shadow: 0 0 0 0 rgba(79, 70, 229, 0.0); border-color: #4f46e5; }
+        }
+        .rx-ai-field-filling {
+            border-color: #4f46e5 !important;
+            background: rgba(79, 70, 229, 0.035) !important;
+            animation: rxAiFillPulse 0.9s ease-in-out infinite;
+            transition: border-color 0.2s, background 0.2s, box-shadow 0.2s;
+        }
+        .rx-ai-field-filled {
+            border-color: #16a34a !important;
+            background: rgba(22, 163, 74, 0.04) !important;
+            box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.14) !important;
+            transition: border-color 0.25s, background 0.25s, box-shadow 0.25s;
+        }
     </style>
     <link rel="stylesheet" href="/assets/css/premium-icons.css">
 </head>
@@ -1008,7 +1026,7 @@ function updateSummaryTotals() {
     if (activeAiPromoObj) {
         var aiMinSpend = Number(activeAiPromoObj.min_spend || 800);
         if (subtotal >= aiMinSpend) {
-            var aiVal = Number(activeAiPromoObj.disc_val || activeAiPromoObj.discount || 0);
+            var aiVal = Number(activeAiPromoObj.disc_val || activeAiPromoObj.discount_value || activeAiPromoObj.discount || 0);
             aiDisc = Math.min(aiVal, Math.max(0, subtotal - prodDisc));
         } else {
             activeAiPromoObj = null;
@@ -4052,7 +4070,7 @@ function copyElementText(elId) {
         });
     </script>
     <script src="/assets/js/quick-variant-modal.js?v=20261227o"></script>
-    <script src="/assets/js/whatsapp-float.js?v=20261227r" defer></script>
+    <script src="/assets/js/whatsapp-float.js?v=20261227s" defer></script>
 </body>
 </html>
 
