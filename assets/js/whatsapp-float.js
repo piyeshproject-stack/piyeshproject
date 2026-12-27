@@ -15,8 +15,8 @@
     var path = (window.location.pathname || '').toLowerCase();
     if (path.indexOf('/admin') !== -1) return;
 
-    var AI_CSS_URL = '/assets/css/ai-live-copilot.css?v=20261227f';
-    var AI_JS_URL = '/assets/js/ai-live-copilot.js?v=20261227f';
+    var AI_CSS_URL = '/assets/css/ai-live-copilot.css?v=20261227g';
+    var AI_JS_URL = '/assets/js/ai-live-copilot.js?v=20261227g';
     var NUDGE_DISMISS_KEY = '__rx_dock_nudge_dismissed';
     var AI_CLOSED_KEY = '__rx_ai_closed';
     var aiLoading = false;
@@ -150,14 +150,8 @@
     function buildChannels(cfg) {
         var isBn = getUiLang() === 'bn';
         var list = [];
-        if (cfg.aiEnabled) {
-            list.push({
-                id: 'ai',
-                label: isBn ? 'লাইভ AI অ্যাসিস্ট্যান্ট' : 'Live AI Copilot',
-                icon: ICONS.ai,
-                kind: 'ai'
-            });
-        }
+        // AI Copilot lives permanently above the Support button (Eye-Orb + mobile Direct Call);
+        // keep the expandable Support Menu strictly for human/external support channels.
         if (cfg.whatsapp) {
             list.push({
                 id: 'whatsapp',
@@ -333,8 +327,9 @@
     function syncNudgeVisibility() {
         var nudge = document.getElementById('rxDockNudge');
         if (!nudge) return;
-        var hasMinimizedAi = Boolean(document.getElementById('rxAiBubbleWrap') && document.getElementById('rxAiBubbleWrap').classList.contains('visible'));
-        var hide = dockOpen || isNudgeDismissed() || hasMinimizedAi;
+        var directCallBtn = document.getElementById('rxAiDirectCallBtn');
+        var directCallActive = Boolean(directCallBtn && directCallBtn.classList.contains('active'));
+        var hide = dockOpen || isNudgeDismissed() || directCallActive;
         nudge.classList.toggle('hidden', hide);
     }
 
@@ -359,7 +354,7 @@
         if (!document.body || !isWaFloatEnabled()) return;
         var cfg = getSupportDockConfig();
         var channels = buildChannels(cfg);
-        if (!channels.length) return;
+        if (!channels.length && !cfg.aiEnabled) return;
 
         injectStyles();
 
@@ -459,10 +454,12 @@
 
         root.innerHTML = '';
         root.appendChild(aiSlot);
-        root.appendChild(menuWrap);
-        root.appendChild(nudge);
-        root.appendChild(fab);
-        setOpen(dockOpen);
+        if (channels.length > 0) {
+            root.appendChild(menuWrap);
+            root.appendChild(nudge);
+            root.appendChild(fab);
+            setOpen(dockOpen);
+        }
     }
 
     document.addEventListener('click', function (e) {
@@ -475,28 +472,30 @@
     });
 
     function maybeResumeAiSession() {
+        var cfg = getSupportDockConfig();
+        if (!cfg.aiEnabled) return;
+
+        // Always mount the permanent Eye-Orb (+ mobile 1-tap Direct Call pill) above the Support Dock
+        // in idle standby mode with ZERO Gemini API/WebSocket calls until the user clicks.
+        loadAiCopilot(false);
+
         try {
             var raw = sessionStorage.getItem('__rx_ai_session');
             if (raw) {
                 var sess = JSON.parse(raw);
-                if (sess && sess.active) {
-                    loadAiCopilot(false);
-                    return;
-                }
+                if (sess && sess.active) return;
             }
         } catch (e) {}
+
         // On desktop (>= 1024px), open the split-screen AI panel by default in idle mode
         // with zero Gemini API/WebSocket calls until the user sends a message or starts Live Call.
         try {
             if (window.innerWidth >= 1024 && sessionStorage.getItem(AI_CLOSED_KEY) !== '1') {
-                var cfg = getSupportDockConfig();
-                if (cfg.aiEnabled) {
-                    setTimeout(function () {
-                        if (window.innerWidth >= 1024 && sessionStorage.getItem(AI_CLOSED_KEY) !== '1') {
-                            loadAiCopilot(true, { autoConnect: false });
-                        }
-                    }, 450);
-                }
+                setTimeout(function () {
+                    if (window.innerWidth >= 1024 && sessionStorage.getItem(AI_CLOSED_KEY) !== '1') {
+                        loadAiCopilot(true, { autoConnect: false });
+                    }
+                }, 450);
             }
         } catch (e) {}
     }
@@ -507,6 +506,18 @@
     }
 
     window.addEventListener('rx:langchange', renderDock);
+    window.RX_DIRECT_AI_CALL = function () {
+        if (window.RXAiCopilot && typeof window.RXAiCopilot.toggleLiveCall === 'function') {
+            window.RXAiCopilot.toggleLiveCall();
+        } else {
+            loadAiCopilot(false);
+            setTimeout(function () {
+                if (window.RXAiCopilot && typeof window.RXAiCopilot.toggleLiveCall === 'function') {
+                    window.RXAiCopilot.toggleLiveCall();
+                }
+            }, 600);
+        }
+    };
     window.RX_REFRESH_SUPPORT_DOCK = renderDock;
     window.RX_SYNC_DOCK_NUDGE = syncNudgeVisibility;
     window.RX_MOUNT_WHATSAPP = renderDock;

@@ -587,7 +587,8 @@
         var stage = document.getElementById('rxAiOrbStage');
         var cap = document.getElementById('rxAiOrbCaption');
         var showPanelOrb = state.open && (state.callActive || state.dictating || state.aiSpeakingNow || state.restBusy || state.orbMood !== 'idle');
-        var showBubbleOrb = state.active && !state.open;
+        // Keep permanent Eye-Orb canvas animated whenever the chat panel is closed/minimized.
+        var showBubbleOrb = !state.open;
         if (stage) stage.classList.toggle('hidden', !showPanelOrb);
         if (cap) {
             cap.textContent = state.aiSpeakingNow ? t('callSpeaking')
@@ -969,6 +970,13 @@
         }
         if (csEndEl) csEndEl.textContent = t('endCall');
 
+        // Sync permanent mobile/small-screen Direct Call button (connects straight to gemini-3.8-live with no popup).
+        var dcBtn = document.getElementById('rxAiDirectCallBtn');
+        var dcLbl = document.getElementById('rxAiDirectCallLbl');
+        if (dcBtn) dcBtn.classList.toggle('active', Boolean(state.callActive));
+        if (dcLbl) dcLbl.textContent = state.callActive ? (state.lang === 'bn' ? 'কল বন্ধ' : 'End') : 'AI';
+        if (typeof window.RX_SYNC_DOCK_NUDGE === 'function') window.RX_SYNC_DOCK_NUDGE();
+
         syncOrbStageVisibility();
     }
 
@@ -1063,7 +1071,13 @@
         bubbleWrap.className = 'rx-ai-bubble-wrap';
         bubbleWrap.innerHTML =
             '<div class="rx-ai-bubble-status hidden" id="rxAiBubbleStatus"></div>' +
-            '<button type="button" class="rx-ai-bubble-btn" id="rxAiBubbleBtn" aria-label="Open AI Session"><canvas id="rxAiBubbleOrbCanvas"></canvas></button>';
+            '<div class="rx-ai-dock-controls">' +
+                '<button type="button" class="rx-ai-direct-call-btn" id="rxAiDirectCallBtn" aria-label="Direct AI Voice Call">' +
+                    '<span class="rx-ai-dc-ic">' + ICONS.phone + '</span>' +
+                    '<span class="rx-ai-dc-lbl" id="rxAiDirectCallLbl">AI</span>' +
+                '</button>' +
+                '<button type="button" class="rx-ai-bubble-btn" id="rxAiBubbleBtn" aria-label="Open AI Chat"><canvas id="rxAiBubbleOrbCanvas"></canvas></button>' +
+            '</div>';
         document.body.appendChild(bubbleWrap);
         mountBubbleIntoDock();
 
@@ -1078,6 +1092,15 @@
         document.getElementById('rxAiMinBtn').addEventListener('click', minimize);
         document.getElementById('rxAiCloseBtn').addEventListener('click', closeSession);
         document.getElementById('rxAiBubbleBtn').addEventListener('click', open);
+        var directCallBtn = document.getElementById('rxAiDirectCallBtn');
+        if (directCallBtn) {
+            directCallBtn.addEventListener('click', function (e) {
+                e.stopPropagation();
+                // 1-tap direct gemini-3.8-live voice call — zero popup, zero panel, zero redirect.
+                state.active = true;
+                toggleLiveCall();
+            });
+        }
         document.getElementById('rxAiCallBtn').addEventListener('click', toggleLiveCall);
         document.getElementById('rxAiVoiceBtn').addEventListener('click', toggleManualVoiceRecord);
         document.getElementById('rxAiEndCallBtn').addEventListener('click', stopLiveCall);
@@ -3041,7 +3064,8 @@
         mountBubbleIntoDock();
         panel.classList.toggle('open', state.open);
         backdrop.classList.toggle('open', state.open);
-        bubble.classList.toggle('visible', state.active && !state.open);
+        // Eye-Orb (+ mobile Direct Call pill) stays permanently visible above Support Dock whenever panel is closed.
+        bubble.classList.toggle('visible', !state.open);
         document.body.classList.toggle('rx-ai-panel-open', state.open);
         if (typeof window.RX_SYNC_DOCK_NUDGE === 'function') window.RX_SYNC_DOCK_NUDGE();
         syncOrbStageVisibility();
@@ -3101,8 +3125,7 @@
     };
 
     loadSession();
-    if (state.active) {
-        buildDom();
-        syncUiVisibility();
-    }
+    // Always mount the permanent Eye-Orb (+ mobile 1-tap Direct Call pill) in idle mode (0 API/WS calls).
+    buildDom();
+    syncUiVisibility();
 })(window);
