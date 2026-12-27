@@ -526,21 +526,21 @@
 }
 /* Permanent 1-tap Direct AI Voice Call button (mobile / small screens only, connects straight to gemini-3.8-live) */
 .rx-ai-direct-call-btn {
-    height: 40px;
-    padding: 0 13px;
+    height: 34px;
+    padding: 0 11px;
     border-radius: 999px;
     border: 1px solid rgba(255, 255, 255, 0.16);
     background: #0f172a;
     color: #ffffff;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     font-family: inherit;
-    font-size: 12.5px;
+    font-size: 11.5px;
     font-weight: 700;
     letter-spacing: -0.01em;
     cursor: pointer;
-    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.24), 0 2px 6px rgba(15, 23, 42, 0.1);
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22), 0 2px 5px rgba(15, 23, 42, 0.1);
     transition: transform 0.18s ease, background 0.2s ease, box-shadow 0.2s ease;
     white-space: nowrap;
 }
@@ -556,9 +556,27 @@
 @media (min-width: 1024px) {
     .rx-ai-direct-call-btn { display: none !important; }
 }
+.rx-ai-orb-shell {
+    position: relative;
+    display: grid;
+    place-items: center;
+    overflow: visible;
+}
+.rx-ai-wave-canvas {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 136px;
+    height: 136px;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 0;
+}
 .rx-ai-bubble-btn {
-    width: 58px;
-    height: 58px;
+    position: relative;
+    z-index: 1;
+    width: 44px;
+    height: 44px;
     padding: 0;
     border-radius: 50%;
     border: 1.5px solid #334155;
@@ -568,17 +586,26 @@
     place-items: center;
     cursor: pointer;
     overflow: hidden;
-    box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
-    transition: transform 0.18s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    will-change: transform;
+    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.18), 0 2px 5px rgba(15, 23, 42, 0.08);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
-.rx-ai-bubble-btn:hover { transform: scale(1.05); border-color: #94a3b8; }
-.rx-ai-bubble-btn:active { transform: scale(0.94); }
-.rx-ai-bubble-btn.speaking { border-color: #10b981; box-shadow: 0 0 0 5px rgba(16, 185, 129, 0.18), 0 14px 32px rgba(15, 23, 42, 0.18); }
+.rx-ai-bubble-btn:not(.voice-active):hover { transform: scale(1.06); border-color: #94a3b8; }
+.rx-ai-bubble-btn:active { transform: scale(0.94) !important; }
+.rx-ai-bubble-btn.speaking { border-color: #10b981; box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.2), 0 12px 26px rgba(15, 23, 42, 0.2); }
+.rx-ai-bubble-btn.voice-active { border-color: #22c55e; }
 #rxAiBubbleOrbCanvas {
-    width: 58px;
-    height: 58px;
+    width: 44px;
+    height: 44px;
     display: block;
     pointer-events: none;
+}
+@media (max-width: 768px) {
+    .rx-ai-bubble-btn,
+    #rxAiBubbleOrbCanvas {
+        width: 42px;
+        height: 42px;
+    }
 }
 
 /* Live Storefront Spotlight Highlight driven by AI highlight_products command */

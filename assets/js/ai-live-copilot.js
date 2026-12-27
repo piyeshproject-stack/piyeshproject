@@ -734,7 +734,58 @@
         ctx.restore();
     }
 
-    function drawReferenceOrb(canvas, logicalW, logicalH, R, bins, amp, mode, mood, phase) {
+    // Telegram BlobDrawable-style 2-layer organic green liquid wave.
+    // Invisible when quiet, subtle faint halo on soft speech, expanding dynamically as voice gets louder.
+    function drawOrganicBlobLayer(ctx, cx, cy, baseR, ampScale, pts, speed, phase, color) {
+        var coords = [];
+        for (var i = 0; i < pts; i++) {
+            var angle = (Math.PI * 2 * i) / pts;
+            var harmonic =
+                Math.sin(angle * 2 + phase * speed) * 0.55 +
+                Math.cos(angle * 3 - phase * (speed * 1.35)) * 0.45;
+            var r = baseR + harmonic * ampScale;
+            coords.push({ x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r });
+        }
+        ctx.beginPath();
+        var last = coords[coords.length - 1];
+        var first = coords[0];
+        ctx.moveTo((last.x + first.x) / 2, (last.y + first.y) / 2);
+        for (var j = 0; j < coords.length; j++) {
+            var cur = coords[j];
+            var nxt = coords[(j + 1) % coords.length];
+            ctx.quadraticCurveTo(cur.x, cur.y, (cur.x + nxt.x) / 2, (cur.y + nxt.y) / 2);
+        }
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+    }
+
+    function drawTelegramGreenWave(canvas, logicalSize, baseR, loudness, phase) {
+        if (!canvas) return;
+        var ctx = canvas.getContext('2d');
+        var dpr = Math.min(2, window.devicePixelRatio || 1);
+        if (canvas.width !== logicalSize * dpr || canvas.height !== logicalSize * dpr) {
+            canvas.width = logicalSize * dpr;
+            canvas.height = logicalSize * dpr;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, logicalSize, logicalSize);
+
+        // Stay completely invisible on silence/tiny ambient noise (< 0.06).
+        if (loudness < 0.06) return;
+        var v = Math.min(1, (loudness - 0.06) / 0.94);
+        var cx = logicalSize / 2;
+        var cy = logicalSize / 2;
+        var outerR = baseR + 10 + v * 28;
+        var innerR = baseR + 5 + v * 19;
+        var outerAlpha = Math.min(0.32, 0.08 + v * 0.24);
+        var innerAlpha = Math.min(0.46, 0.14 + v * 0.30);
+
+        drawOrganicBlobLayer(ctx, cx, cy, outerR, 3 + v * 9, 8, 1.15, phase, 'rgba(34, 197, 94, ' + outerAlpha.toFixed(3) + ')');
+        drawOrganicBlobLayer(ctx, cx, cy, innerR, 2 + v * 6.5, 8, -1.65, phase + 1.2, 'rgba(16, 185, 129, ' + innerAlpha.toFixed(3) + ')');
+    }
+
+    function drawReferenceOrb(canvas, logicalW, logicalH, R, bins, amp, mode, mood, phase, voiceLoudness) {
         if (!canvas) return;
         var ctx = canvas.getContext('2d');
         var dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -747,6 +798,13 @@
 
         var cx = logicalW / 2;
         var cy = logicalH / 2;
+        if (mode !== 'ai' && voiceLoudness >= 0.06) {
+            var v = Math.min(1, (voiceLoudness - 0.06) / 0.94);
+            var outerA = Math.min(0.28, 0.07 + v * 0.21);
+            var innerA = Math.min(0.40, 0.12 + v * 0.26);
+            drawOrganicBlobLayer(ctx, cx, cy, R + 8 + v * 14, 2 + v * 5.5, 8, 1.15, phase, 'rgba(34, 197, 94, ' + outerA.toFixed(3) + ')');
+            drawOrganicBlobLayer(ctx, cx, cy, R + 4 + v * 9, 1.5 + v * 4, 8, -1.6, phase + 1.1, 'rgba(16, 185, 129, ' + innerA.toFixed(3) + ')');
+        }
         if (mode === 'ai') {
             drawSiriSphere(ctx, cx, cy, R + 4, bins, amp, phase);
         } else {
@@ -756,10 +814,12 @@
 
     function startOrbLoop() {
         var phase = 0;
+        var smoothMic = 0;
+        var smoothAi = 0;
 
         function tick() {
             var showPanelOrb = state.open && (state.callActive || state.dictating || state.aiSpeakingNow || state.restBusy || state.orbMood !== 'idle');
-            var showBubbleOrb = state.active && !state.open;
+            var showBubbleOrb = !state.open;
             if (!showPanelOrb && !showBubbleOrb) { state.orbRafId = null; return; }
             phase += 0.055;
 
@@ -767,15 +827,41 @@
             var aiBins = state.aiSpeakingNow ? getFreqBins(state.outputAnalyser) : null;
             var micAmp = avgEnergy(micBins);
             var aiAmp = avgEnergy(aiBins);
+
+            // Boost mic response with fast attack / smooth release so loudness zoom feels alive like Telegram.
+            var rawMicTarget = (state.callActive && !state.muted)
+                ? Math.min(1, Math.pow(micAmp * 1.9, 0.78))
+                : (state.dictating ? 0.35 : 0);
+            smoothMic += (rawMicTarget - smoothMic) * (rawMicTarget > smoothMic ? 0.38 : 0.16);
+            if (smoothMic < 0.004) smoothMic = 0;
+
+            var rawAiTarget = state.aiSpeakingNow ? Math.max(0.22, aiAmp) : 0;
+            smoothAi += (rawAiTarget - smoothAi) * (rawAiTarget > smoothAi ? 0.32 : 0.15);
+            if (smoothAi < 0.004) smoothAi = 0;
+
             var mode = state.aiSpeakingNow ? 'ai' : 'robo';
             var mood = state.orbMood !== 'idle'
                 ? state.orbMood
-                : (state.restBusy ? 'thinking' : ((micAmp > 0.04 || state.dictating) ? 'user' : 'idle'));
+                : (state.restBusy ? 'thinking' : ((smoothMic > 0.07 || state.dictating) ? 'user' : 'idle'));
             var activeBins = mode === 'ai' ? aiBins : micBins;
-            var amp = mode === 'ai' ? Math.max(0.22, aiAmp) : (mood === 'user' ? Math.max(micAmp, state.dictating ? 0.3 : 0.05) : 0.04);
+            var amp = mode === 'ai' ? Math.max(0.22, smoothAi) : (mood === 'user' ? Math.max(smoothMic, state.dictating ? 0.3 : 0.06) : 0.04);
 
-            if (showPanelOrb) drawReferenceOrb(document.getElementById('rxAiOrbCanvas'), 240, 118, 38, activeBins, amp, mode, mood, phase);
-            if (showBubbleOrb) drawReferenceOrb(document.getElementById('rxAiBubbleOrbCanvas'), 58, 58, 20, activeBins, amp, mode, mood, phase);
+            // Scale permanent Eye-Orb dynamically with user's voice loudness (1.0 -> 1.42) or gentle AI speech pulse.
+            var bBtn = document.getElementById('rxAiBubbleBtn');
+            if (bBtn) {
+                var speakingScale = mode === 'ai'
+                    ? (1 + smoothAi * 0.16)
+                    : (1 + smoothMic * 0.42);
+                var voiceActive = (smoothMic >= 0.06) || (mode === 'ai' && smoothAi >= 0.06);
+                bBtn.classList.toggle('voice-active', voiceActive);
+                bBtn.style.transform = showBubbleOrb ? ('scale(' + speakingScale.toFixed(3) + ')') : '';
+            }
+
+            if (showPanelOrb) drawReferenceOrb(document.getElementById('rxAiOrbCanvas'), 240, 118, 38, activeBins, amp, mode, mood, phase, mode === 'ai' ? 0 : smoothMic);
+            if (showBubbleOrb) {
+                drawTelegramGreenWave(document.getElementById('rxAiWaveCanvas'), 136, 22, mode === 'ai' ? 0 : smoothMic, phase);
+                drawReferenceOrb(document.getElementById('rxAiBubbleOrbCanvas'), 44, 44, 16, activeBins, amp, mode, mood, phase, 0);
+            }
 
             state.orbRafId = requestAnimationFrame(tick);
         }
@@ -1076,7 +1162,10 @@
                     '<span class="rx-ai-dc-ic">' + ICONS.phone + '</span>' +
                     '<span class="rx-ai-dc-lbl" id="rxAiDirectCallLbl">AI</span>' +
                 '</button>' +
-                '<button type="button" class="rx-ai-bubble-btn" id="rxAiBubbleBtn" aria-label="Open AI Chat"><canvas id="rxAiBubbleOrbCanvas"></canvas></button>' +
+                '<div class="rx-ai-orb-shell">' +
+                    '<canvas id="rxAiWaveCanvas" class="rx-ai-wave-canvas" aria-hidden="true"></canvas>' +
+                    '<button type="button" class="rx-ai-bubble-btn" id="rxAiBubbleBtn" aria-label="Open AI Chat"><canvas id="rxAiBubbleOrbCanvas"></canvas></button>' +
+                '</div>' +
             '</div>';
         document.body.appendChild(bubbleWrap);
         mountBubbleIntoDock();
