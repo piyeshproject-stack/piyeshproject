@@ -1766,7 +1766,7 @@
             '    - Live Coupons / Cart / Products / Any Page -> fetch_device_data(target="coupons" | "cart" | "products" | "page_url", url_or_query=...)\n' +
             '13. ORDER TRACKING: Use track_my_order(order_id, phone) when customer wants order status. If from_cache=true, clearly say this is the latest cached update (data refreshes quickly) and direct them to click the live tracking button below for real-time courier status.\n' +
             '14. SAVED CUSTOMER PROFILES: If SAVED_PROFILES has entries, ask whether to reuse the saved name/phone/address (or ask which profile #1/#2/#3 to use when multiple exist) before filling checkout!\n' +
-            '15. PRIVATE AI BARGAINING LADDER (NO PERCENTAGE, NO INSTANT MAX): Maximum private discount is ৳' + getAiMaxDiscount() + ' on PRODUCT SUBTOTAL ONLY (multiple products combined allowed, NEVER delivery charge or addons). Eligibility: product subtotal MUST be at least ৳800, and each phone number can use an AI discount ONCE per 30 days. Negotiate realistically step-by-step: start by politely defending the price (৳0, highlight value/quality). Only after repeated genuine negotiation, step up gradually (৳10 → ৳20 → ৳24/৳30 → max ৳' + getAiMaxDiscount() + '). NEVER mention percentages or reveal the code pattern! When agreed, call apply_ai_bargain_discount(amount).\n' +
+            '15. PRIVATE AI BARGAINING LADDER (NO PERCENTAGE, NO INSTANT MAX): Maximum private discount is ৳' + getAiMaxDiscount() + ' on PRODUCT SUBTOTAL ONLY (multiple products combined allowed, NEVER delivery charge or addons). Eligibility: product subtotal MUST be at least ৳800, and each phone number can use an AI discount ONCE per 30 days. Negotiate realistically step-by-step: start by politely defending the price (৳0, highlight value/quality). Only after repeated genuine negotiation, step up gradually (৳10 → ৳20 → ৳24/৳30 → max ৳' + getAiMaxDiscount() + '). NEVER mention percentages or reveal the code pattern! When agreed, call apply_ai_bargain_discount(amount) — it applies in the separate AI Discount Code box (#aiPromoInput), so the customer can still use a regular store coupon in the main Promo Code box.\n' +
             '16. VISUAL MINI CARDS & BUDGET/SIZE: When on /checkout or when a quick visual preview helps, call show_mini_cards so customer sees photo/price/+Cart/Full View inside chat without leaving Checkout! Help pick sizes/budgets thoughtfully.\n' +
             '17. STRICT HONESTY — NO UNRELATED SUBSTITUTION: If a customer asks for a specific product (e.g. AirPods) and search_products/show_products returns not_found=true or 0 items, tell them honestly that we do NOT have that exact product right now. NEVER substitute or display an unrelated product (like a Watch) as if it were what they asked for!\n' +
             '18. STRICT URL & PAGE-CHANGE CONTEXT VERIFICATION: ALWAYS check STATE.path and STATE.product BEFORE answering any question! If PAGE_JUST_CHANGED is present (customer switched URL/product recently) and the user question could refer to either the previous page or the newly opened page (e.g. "এটার দাম কত?", "এটা নিবো", "details?"), politely ASK first whether they mean the currently open product (STATE.product.name) or the previous one (PAGE_JUST_CHANGED.fromLabel) before answering or acting.\n\n' +
@@ -2721,6 +2721,37 @@
             if (pPath.indexOf('/checkout') === -1) {
                 return { ok: false, reason: 'not_on_checkout_page' };
             }
+            var isAiCode = /^(RX[0-9A-Z]{6}|RXAI\d{1,4})$/.test(code);
+            if (isAiCode) {
+                setStatus(state.lang === 'bn' ? 'AI কুপন কোড যাচাই হচ্ছে...' : 'Checking AI coupon code...', 'busy');
+                var aiInp = d.getElementById('aiPromoInput');
+                if (aiInp) {
+                    aiInp.value = code;
+                    aiInp.dispatchEvent(new Event('input', { bubbles: true }));
+                    aiInp.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                if (typeof w.applyAiPromo === 'function') {
+                    try { await w.applyAiPromo(code); } catch (e) {}
+                } else {
+                    return { ok: false, reason: 'applyAiPromo_unavailable' };
+                }
+                await new Promise(function (r) { setTimeout(r, 220); });
+                var aiMsgEl = d.getElementById('aiPromoMsg');
+                var aiMsgTxt = aiMsgEl ? String(aiMsgEl.textContent || '').trim() : '';
+                var appliedAi = String(w.aiPromoCode || '').trim();
+                var aiDiscVal = Number(w.aiPromoDiscount || 0);
+                var smTotalAiTxt = (d.getElementById('smTotal') || {}).textContent || '';
+                var aiOk = Boolean(appliedAi && appliedAi.toUpperCase() === code);
+                trackAiAction('apply_ai_promo_code', { code: code, ok: aiOk, discount: aiDiscVal });
+                return {
+                    ok: aiOk,
+                    applied_code: appliedAi,
+                    discount: aiDiscVal,
+                    box: 'ai_coupon_box',
+                    message: aiMsgTxt,
+                    total: smTotalAiTxt
+                };
+            }
             setStatus(state.lang === 'bn' ? 'কুপন কোড যাচাই হচ্ছে...' : 'Checking promo code...', 'busy');
             var pInp = d.getElementById('promoInput');
             if (pInp) {
@@ -2745,6 +2776,7 @@
                 ok: ok,
                 applied_code: appliedCode,
                 discount: discountVal,
+                box: 'main_coupon_box',
                 message: promoMsgTxt,
                 total: smTotalTxt
             };

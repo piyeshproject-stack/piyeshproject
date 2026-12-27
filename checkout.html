@@ -397,6 +397,22 @@
                 </div>
                 <div id="promoMsg" style="font-size:13px;margin-top:6px;"></div>
 
+                <!-- Separate AI Coupon / Special Discount Box (stackable with main store coupon) -->
+                <div id="aiPromoBoxWrap" style="margin-top:12px;padding:11px 12px;border:1.5px dashed rgba(79,70,229,0.38);border-radius:12px;background:rgba(79,70,229,0.035);">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;flex-wrap:wrap;">
+                        <span style="font-size:12px;font-weight:800;color:#4f46e5;">AI ডিসকাউন্ট কোড (AI Coupon)</span>
+                        <span style="font-size:11px;font-weight:600;color:#64748b;">মেইন কুপনের সাথে আলাদাভাবে ব্যবহার করা যায়</span>
+                    </div>
+                    <div style="display:flex;gap:8px;align-items:center;">
+                        <div style="position:relative;flex:1;">
+                            <input class="form-input" id="aiPromoInput" placeholder="AI discount code (optional)" style="width:100%;padding-right:32px;border-color:rgba(79,70,229,0.28);background:#fff;" oninput="document.getElementById('removeAiPromoBtn').style.display=this.value.trim()?'block':'none'">
+                            <button id="removeAiPromoBtn" onclick="removeAiPromo()" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;color:#ef4444;font-size:16px;font-weight:bold;cursor:pointer;display:none;padding:4px;line-height:1;" title="Remove AI Coupon">✕</button>
+                        </div>
+                        <button class="btn btn-ghost" onclick="applyAiPromo()" style="padding:10px 14px;border:1px solid rgba(79,70,229,0.35);color:#4f46e5;font-weight:700;">Apply AI</button>
+                    </div>
+                    <div id="aiPromoMsg" style="font-size:12.5px;margin-top:6px;"></div>
+                </div>
+
                 <!-- Promise & Policies Checkboxes -->
                 <div id="checkoutCheckboxes" style="display: flex; flex-direction: column; gap: 15px; margin-top: 20px; margin-bottom: 15px;">
                     <!-- Required Policy Checkbox -->
@@ -453,6 +469,7 @@
                     <div class="summary-line" id="addonLine" style="display:none;"><span>Add-ons</span><span id="smAddon">৳0</span></div>
                     <div class="summary-line"><span>Delivery</span><span id="smDelivery">—</span></div>
                     <div class="summary-line" id="promoLine" style="display:none;color:var(--success);"><span>Promo Discount</span><span id="smPromo">-৳0</span></div>
+                    <div class="summary-line" id="aiPromoLine" style="display:none;color:#4f46e5;font-weight:700;"><span>AI Special Discount</span><span id="smAiPromo">-৳0</span></div>
                     <div class="summary-line summary-total"><span>Total</span><span id="smTotal" style="color:var(--primary);">৳0</span></div>
                     <div class="summary-line" id="advPayLine" style="display:none;color:var(--warning);"><span>To Pay Now (Advance)</span><span id="smAdvPay">৳0</span></div>
                     <div class="summary-line" id="codPayLine" style="display:none;color:#888;"><span>Cash on Delivery</span><span id="smCod">৳0</span></div>
@@ -469,6 +486,7 @@ var addOnceProducts = []; // Add-Once products list
 var currentStep  = 1;
 var deliveryCharge = 0, addonTotal = 0, promoDiscount = 0;
 var promoCode = '', selectedAddons = [];
+var activeAiPromoObj = null, aiPromoCode = '', aiPromoDiscount = 0;
 var advancePayable = 0;
 var selectedPayMethod = '';
 var allPromos = [];
@@ -984,10 +1002,35 @@ function updateSummaryTotals() {
     }
     
     promoDiscount = prodDisc; // keep legacy variable for product disc
+
+    // Independent AI Special Discount (product subtotal only, never delivery charge, stacks with regular promo)
+    var aiDisc = 0;
+    if (activeAiPromoObj) {
+        var aiMinSpend = Number(activeAiPromoObj.min_spend || 800);
+        if (subtotal >= aiMinSpend) {
+            var aiVal = Number(activeAiPromoObj.disc_val || activeAiPromoObj.discount || 0);
+            aiDisc = Math.min(aiVal, Math.max(0, subtotal - prodDisc));
+        } else {
+            activeAiPromoObj = null;
+            aiPromoCode = '';
+            var aiInpR = document.getElementById('aiPromoInput');
+            var aiRmR = document.getElementById('removeAiPromoBtn');
+            var aiMsgR = document.getElementById('aiPromoMsg');
+            if (aiInpR) aiInpR.value = '';
+            if (aiRmR) aiRmR.style.display = 'none';
+            if (aiMsgR) {
+                aiMsgR.innerHTML = 'ℹ️ AI ডিসকাউন্ট পেতে প্রোডাক্টের মোট মূল্য কমপক্ষে ৳' + aiMinSpend + ' হতে হবে।';
+                aiMsgR.style.color = '#64748b';
+            }
+        }
+    }
+    aiPromoDiscount = aiDisc;
+
     var effectiveDelivery = deliveryCharge - delDisc;
     if (effectiveDelivery < 0) effectiveDelivery = 0;
     
-    var total = subtotal + addonTotal + effectiveDelivery - prodDisc;
+    var total = subtotal + addonTotal + effectiveDelivery - prodDisc - aiDisc;
+    if (total < 0) total = 0;
     
     document.getElementById('smAddon').textContent   = '৳' + addonTotal;
     
@@ -999,6 +1042,10 @@ function updateSummaryTotals() {
     
     document.getElementById('smPromo').textContent    = '-৳' + prodDisc.toFixed(0);
     document.getElementById('smTotal').textContent    = '৳' + total.toFixed(0);
+    var smAiEl = document.getElementById('smAiPromo');
+    var aiLineEl = document.getElementById('aiPromoLine');
+    if (smAiEl) smAiEl.textContent = '-৳' + aiDisc.toFixed(0);
+    if (aiLineEl) aiLineEl.style.display = aiDisc > 0 ? 'flex' : 'none';
     
     document.getElementById('addonLine').style.display  = addonTotal > 0 ? 'flex' : 'none';
     document.getElementById('promoLine').style.display  = prodDisc > 0 ? 'flex' : 'none';
@@ -1587,7 +1634,7 @@ function buildPaymentOptions() {
     var effectiveDelivery = Math.max(0, deliveryCharge - delDisc);
     var isFreeDelivery = (effectiveDelivery === 0 && !isPickup);
 
-    var total = subtotal + addonTotal + effectiveDelivery - promoDiscount;
+    var total = Math.max(0, subtotal + addonTotal + effectiveDelivery - promoDiscount - aiPromoDiscount);
 
     // Advance: only for COD, and only if delivery is not free
     var _hfAdv = typeof window.hasFeature === 'function' ? window.hasFeature('adv') : true;
@@ -2175,18 +2222,12 @@ async function applyPromo(providedCode) {
     var cleanCheck = String(code || '').split('|v1|')[0].trim().toUpperCase();
     var isAiVoucher = /^(RX[0-9A-Z]{6}|RXAI\d{1,4})$/.test(cleanCheck);
 
-    // AI bargaining vouchers MUST verify against Cloudflare /api/verify-promo first so an
-    // older/un-restarted AlwaysData binary never rejects valid 8-char RX vouchers.
+    // Strict box separation: AI coupon codes must be entered in the dedicated AI Discount box
+    // so customers can still apply a regular store coupon in the main Promo Code box.
     if (isAiVoucher) {
-        try {
-            var rAi = await fetch('/api/verify-promo', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                cache: 'no-store',
-                body: payload
-            });
-            res = await rAi.json().catch(function(){ return null; });
-        } catch(e) {}
+        msg.innerHTML = 'ℹ️ এটি AI কুপন কোড — নিচের আলাদা AI ডিসকাউন্ট কোড বক্সে বসান। (মেইন কুপন কোড আলাদাভাবে ব্যবহার করতে পারবেন)';
+        msg.style.color = '#4f46e5';
+        return;
     }
 
     // 1. Primary: verify live against AlwaysData / Proxy Hosting (/verify-promo, zero cache)
@@ -2361,6 +2402,88 @@ function closeAllCouponsModal() {
     if (s) s.style.display = 'none';
 }
 
+function removeAiPromo() {
+    var inp = document.getElementById('aiPromoInput');
+    var rm = document.getElementById('removeAiPromoBtn');
+    if (inp) inp.value = '';
+    if (rm) rm.style.display = 'none';
+    applyAiPromo('');
+}
+
+async function applyAiPromo(providedCode) {
+    var inp = document.getElementById('aiPromoInput');
+    var rm = document.getElementById('removeAiPromoBtn');
+    var msg = document.getElementById('aiPromoMsg');
+    var raw = (providedCode !== undefined ? String(providedCode) : ((inp && inp.value) || '')).trim().toUpperCase();
+
+    if (!raw) {
+        if (activeAiPromoObj || aiPromoCode) {
+            activeAiPromoObj = null;
+            aiPromoCode = '';
+            aiPromoDiscount = 0;
+            updateSummaryTotals();
+            buildPaymentOptions();
+            if (msg) {
+                msg.innerHTML = 'ℹ️ AI ডিসকাউন্ট সরানো হয়েছে।';
+                msg.style.color = '#64748b';
+            }
+        }
+        return;
+    }
+
+    var cleanCheck = raw.split('|v1|')[0].trim().toUpperCase();
+    var isAiVoucher = /^(RX[0-9A-Z]{6}|RXAI\d{1,4})$/.test(cleanCheck);
+    if (!isAiVoucher) {
+        if (msg) {
+            msg.innerHTML = '⛔ এটি বৈধ AI কুপন কোড নয়। সাধারণ কুপন কোড উপরের মেইন প্রোমো বক্সে দিন।';
+            msg.style.color = 'var(--danger)';
+        }
+        return;
+    }
+
+    if (msg) {
+        msg.innerHTML = '⏳ AI কুপন কোড যাচাই হচ্ছে...';
+        msg.style.color = '#4f46e5';
+    }
+
+    var distVal = (document.getElementById('distSelect') && document.getElementById('distSelect').value) || '';
+    var phoneVal = (document.getElementById('custPhone') && document.getElementById('custPhone').value) || '';
+    var payload = JSON.stringify({ code: cleanCheck, items: cart, district: distVal, phone: phoneVal.trim() });
+    var res = null;
+
+    // Verify AI bargaining vouchers exclusively against Cloudflare /api/verify-promo
+    try {
+        var rAi = await fetch('/api/verify-promo', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            cache: 'no-store',
+            body: payload
+        });
+        res = await rAi.json().catch(function(){ return null; });
+    } catch(e) {}
+
+    if (!res || !res.success || !res.promo || !res.promo.is_ai_private) {
+        if (msg) {
+            msg.innerHTML = (res && res.error) ? res.error : '⛔ অবৈধ বা মেয়াদোত্তীর্ণ AI কুপন কোড';
+            msg.style.color = 'var(--danger)';
+        }
+        return;
+    }
+
+    activeAiPromoObj = res.promo;
+    aiPromoCode = cleanCheck;
+    if (inp) inp.value = cleanCheck;
+    if (rm) rm.style.display = 'block';
+
+    updateSummaryTotals();
+    buildPaymentOptions();
+
+    if (msg) {
+        msg.innerHTML = '✅ AI ডিসকাউন্ট "' + aiPromoCode + '" যুক্ত হয়েছে! -৳' + aiPromoDiscount.toFixed(0) + ' ছাড় (মেইন কুপনের সাথে আলাদাভাবে প্রযোজ্য)।';
+        msg.style.color = '#4f46e5';
+    }
+}
+
 function applyPublicPromo(cleanCode) {
     applyPromo(cleanCode);
     closeAllCouponsModal();
@@ -2396,7 +2519,7 @@ function placeOrder() {
     else if (activePromoObj && activePromoObj.del_reward === "amount" && activePromoObj.del_disc_amount) delDiscPO = Math.min(parseFloat(activePromoObj.del_disc_amount), deliveryCharge);
     else if (activePromoObj && activePromoObj.del_reward === "percent" && activePromoObj.del_disc_amount) { delDiscPO = (parseFloat(activePromoObj.del_disc_amount)/100)*deliveryCharge; if (activePromoObj.del_disc_cap && delDiscPO > activePromoObj.del_disc_cap) delDiscPO = activePromoObj.del_disc_cap; }
     var effectiveDeliveryPO = Math.max(0, deliveryCharge - delDiscPO);
-    var total    = subtotal + addonTotal + effectiveDeliveryPO - promoDiscount;
+    var total    = Math.max(0, subtotal + addonTotal + effectiveDeliveryPO - promoDiscount - aiPromoDiscount);
 
     // ── Manual payment inputs: read from active sub-card ────────────
     var senderNum = '', trxId = '', customMethodName = '', paymentProofObj = null;
@@ -2495,8 +2618,10 @@ function placeOrder() {
         subtotal:       subtotal,
         addon_total:    addonTotal,
         delivery_charge:deliveryCharge,
-        promo_code:     promoCode || null,
-        promo_discount: promoDiscount,
+        promo_code:     [promoCode, aiPromoCode].filter(Boolean).join(' + ') || null,
+        promo_discount: (promoDiscount || 0) + (aiPromoDiscount || 0),
+        ai_promo_code:  aiPromoCode || null,
+        ai_promo_discount: aiPromoDiscount || 0,
         grand_total:    total,
         advance_payable:(selectedPayMethod === 'cod') ? advancePayable : 0,
         payment_method: payMethod,
@@ -2542,7 +2667,7 @@ function placeOrder() {
             return;
         }
         var proxyBase = ((CONFIG.PROXY_API_URL || CONFIG.HF_API_BASE || '') + '').replace(/\/+$/, '');
-        var isAiOrd1 = Boolean(activePromoObj && activePromoObj.is_ai_private);
+        var isAiOrd1 = Boolean(aiPromoCode || (activeAiPromoObj && activeAiPromoObj.is_ai_private));
         var saveOrderUrl = (!isAiOrd1 && proxyBase) ? (proxyBase + '/save-order') : '/api/save-order';
         var orderPayloadStr = JSON.stringify({ orderData: orderData, orders: splitOrders });
         insertPromise = saveOrderWithFallback(saveOrderUrl, '/api/save-order', orderPayloadStr)
@@ -2610,7 +2735,7 @@ function initiateGatewayPayment(orderId, total, orderData, splitOrders) {
             return Object.assign({}, o, { payment_status: 'Unpaid', status: 'Pending' });
         });
         var proxyBase2 = ((CONFIG.PROXY_API_URL || CONFIG.HF_API_BASE || '') + '').replace(/\/+$/, '');
-        var isAiOrd2 = Boolean(activePromoObj && activePromoObj.is_ai_private);
+        var isAiOrd2 = Boolean(aiPromoCode || (activeAiPromoObj && activeAiPromoObj.is_ai_private));
         var saveOrderUrl2 = (!isAiOrd2 && proxyBase2) ? (proxyBase2 + '/save-order') : '/api/save-order';
         var bodyStr2 = JSON.stringify({ orderData: ordersPayload[0], orders: ordersPayload });
         insertPromise = saveOrderWithFallback(saveOrderUrl2, '/api/save-order', bodyStr2)
@@ -3778,8 +3903,10 @@ function placeCryptoOrder(txid, usdt, isBackup, customOrderId) {
         subtotal:        subtotal,
         addon_total:     addonTotal,
         delivery_charge: deliveryCharge,
-        promo_code:      promoCode || null,
-        promo_discount:  promoDiscount,
+        promo_code:      [promoCode, aiPromoCode].filter(Boolean).join(' + ') || null,
+        promo_discount:  (promoDiscount || 0) + (aiPromoDiscount || 0),
+        ai_promo_code:   aiPromoCode || null,
+        ai_promo_discount: aiPromoDiscount || 0,
         grand_total:     total,
         advance_payable: 0,
         payment_method:  methodLabel,
@@ -3804,7 +3931,7 @@ function placeCryptoOrder(txid, usdt, isBackup, customOrderId) {
     } else if (CONFIG.DB_PROVIDER === 'cf_db') {
         var pBaseCr = ((CONFIG.PROXY_API_URL || CONFIG.HF_API_BASE || '') + '').replace(/\/+$/, '');
         var crBodyStr = JSON.stringify({ orderData: orderData, orders: [orderData] });
-        var isAiOrd3 = Boolean(activePromoObj && activePromoObj.is_ai_private);
+        var isAiOrd3 = Boolean(aiPromoCode || (activeAiPromoObj && activeAiPromoObj.is_ai_private));
         insertOrderPromise = saveOrderWithFallback((!isAiOrd3 && pBaseCr) ? (pBaseCr + '/save-order') : '/api/save-order', '/api/save-order', crBodyStr)
             .then(function(d) {
                 if (!d || !d.success) throw new Error((d && d.error) || 'Failed to save order');
@@ -3911,19 +4038,19 @@ function copyElementText(elId) {
             // Auto-apply any pending private AI bargaining discount negotiated before entering /checkout
             try {
                 var pendingAiPromo = sessionStorage.getItem('__rx_pending_ai_promo');
-                if (pendingAiPromo && typeof applyPromo === 'function') {
+                if (pendingAiPromo && typeof applyAiPromo === 'function') {
                     sessionStorage.removeItem('__rx_pending_ai_promo');
                     setTimeout(function() {
-                        var pInp = document.getElementById('promoInput');
-                        if (pInp) pInp.value = pendingAiPromo;
-                        try { applyPromo(pendingAiPromo); } catch(e) {}
+                        var aiInp = document.getElementById('aiPromoInput');
+                        if (aiInp) aiInp.value = pendingAiPromo;
+                        try { applyAiPromo(pendingAiPromo); } catch(e) {}
                     }, 900);
                 }
             } catch(e) {}
         });
     </script>
     <script src="/assets/js/quick-variant-modal.js?v=20261227o"></script>
-    <script src="/assets/js/whatsapp-float.js?v=20261227p" defer></script>
+    <script src="/assets/js/whatsapp-float.js?v=20261227q" defer></script>
 </body>
 </html>
 

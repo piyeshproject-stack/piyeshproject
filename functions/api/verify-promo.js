@@ -98,7 +98,9 @@ export async function onRequestPost(context) {
                     "SELECT promo_code, customer_phone FROM orders WHERE promo_code IS NOT NULL AND promo_code != '' AND LOWER(COALESCE(status,'')) != 'cancelled' AND created_at >= ? LIMIT 200"
                 ).bind(cutoffIso).all().catch(() => ({ results: [] }));
                 const usedRecently = (recentRows?.results || []).some((row) => {
-                    return normalizeBdPhone(row.customer_phone) === normPhone && decodeAiBargainCode(row.promo_code) !== null;
+                    if (normalizeBdPhone(row.customer_phone) !== normPhone) return false;
+                    // Check every "+"-separated token so stacked "MAIN + RX..." orders also enforce the 30-day cap
+                    return String(row.promo_code || '').split('+').some((tok) => decodeAiBargainCode(tok.trim()) !== null);
                 });
                 if (usedRecently) {
                     return new Response(JSON.stringify({

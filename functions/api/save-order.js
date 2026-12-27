@@ -30,9 +30,28 @@ function decodeAiBargainCode(code) {
     return legacy ? parseInt(legacy[1], 10) : null;
 }
 
-async function validateAiPromoOnOrder(env, promoCode, promoDiscount, items, subtotalFallback, phone) {
-    const decodedAmt = decodeAiBargainCode(promoCode);
-    if (decodedAmt === null) return null;
+function extractAiCodeFromPromoField(rawCode) {
+    if (!rawCode) return null;
+    const parts = String(rawCode).split('+');
+    for (const part of parts) {
+        const cleaned = String(part || '').trim().toUpperCase();
+        if (cleaned && decodeAiBargainCode(cleaned) !== null) return cleaned;
+    }
+    return null;
+}
+
+async function validateAiPromoOnOrder(env, promoCode, promoDiscount, items, subtotalFallback, phone, aiPromoCodeArg, aiPromoDiscountArg) {
+    // Support both standalone AI vouchers and combined "MAINCODE + RX......" stacked orders
+    const effectiveAiCode = aiPromoCodeArg
+        ? String(aiPromoCodeArg).trim().toUpperCase()
+        : extractAiCodeFromPromoField(promoCode);
+    if (!effectiveAiCode) return null;
+    const decodedAmt = decodeAiBargainCode(effectiveAiCode);
+    if (decodedAmt === null) return '⛔ Invalid AI coupon code';
+
+    const effectiveAiDisc = (aiPromoCodeArg && aiPromoDiscountArg !== undefined && aiPromoDiscountArg !== null)
+        ? Number(aiPromoDiscountArg)
+        : Number(promoDiscount || 0);
 
     let maxAiDiscount = 50;
     try {
@@ -46,7 +65,7 @@ async function validateAiPromoOnOrder(env, promoCode, promoDiscount, items, subt
 
     if (maxAiDiscount <= 0) return '⛔ AI discount is currently disabled';
     if (decodedAmt < 1 || decodedAmt > maxAiDiscount) return `⛔ Maximum allowed discount is ৳${maxAiDiscount}`;
-    if (Number(promoDiscount || 0) > decodedAmt || Number(promoDiscount || 0) > maxAiDiscount) {
+    if (effectiveAiDisc > decodedAmt || effectiveAiDisc > maxAiDiscount) {
         return `⛔ Invalid AI discount amount (max ৳${maxAiDiscount})`;
     }
 
@@ -71,7 +90,7 @@ async function validateAiPromoOnOrder(env, promoCode, promoDiscount, items, subt
             "SELECT promo_code, customer_phone FROM orders WHERE promo_code IS NOT NULL AND promo_code != '' AND LOWER(COALESCE(status,'')) != 'cancelled' AND created_at >= ? LIMIT 200"
         ).bind(cutoffIso).all().catch(() => ({ results: [] }));
         const usedRecently = (recentRows?.results || []).some((row) =>
-            normalizeBdPhone(row.customer_phone) === normPhone && decodeAiBargainCode(row.promo_code) !== null
+            normalizeBdPhone(row.customer_phone) === normPhone && extractAiCodeFromPromoField(row.promo_code) !== null
         );
         if (usedRecently) {
             return '⛔ এই মোবাইল নাম্বারে গত ৩০ দিনে AI ডিসকাউন্ট একবার ব্যবহার করা হয়েছে। প্রতি মাসে ১ বার প্রযোজ্য।';
@@ -119,8 +138,8 @@ export async function onRequestPost(context) {
                 status, order_type, brand_id, order_group_id
             } = body;
 
-            if (promo_code) {
-                const aiErr = await validateAiPromoOnOrder(env, promo_code, promo_discount, items, subtotal, customer_phone);
+            if (promo_code || body.ai_promo_code) {
+                const aiErr = await validateAiPromoOnOrder(env, promo_code, promo_discount, items, subtotal, customer_phone, body.ai_promo_code, body.ai_promo_discount);
                 if (aiErr) {
                     return new Response(JSON.stringify({ success: false, error: aiErr }), {
                         status: 400,
