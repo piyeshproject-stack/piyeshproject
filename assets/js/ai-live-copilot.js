@@ -3114,9 +3114,20 @@
                 return new Promise(function (resolve) {
                     var settled = false;
                     var gotSetup = false;
+                    var setupTimer = setTimeout(function () {
+                        if (!gotSetup) {
+                            console.warn('[RXAiCopilot] gemini-3.8-live setup timeout (10s)');
+                            try { if (state.ws && state.ws.readyState <= 1) state.ws.close(4000, 'setup timeout'); } catch (e) {}
+                            state.ws = null;
+                            state.wsReady = false;
+                            setStatus(state.lang === 'bn' ? 'সংযোগ টাইমআউট হয়েছে, আবার চেষ্টা করুন' : 'Connection timed out, please retry', 'err');
+                            done(false);
+                        }
+                    }, 10000);
                     var done = function (ok) {
                         if (settled) return;
                         settled = true;
+                        clearTimeout(setupTimer);
                         state.connecting = false;
                         state.connectPromise = null;
                         resolve(ok);
@@ -3139,11 +3150,8 @@
                                     }
                                 }
                             };
-                            // Only reuse resumption handle minted by gemini-3.8-live itself.
-                            var memForResume = loadMemory();
-                            var validHandle = (state.resumptionHandle && state.resumptionModel === rawModel)
-                                ? state.resumptionHandle
-                                : ((memForResume.resumptionHandle && memForResume.resumptionModel === rawModel) ? memForResume.resumptionHandle : null);
+                            // Always start a fresh session on connect (carrying compact rolling summary in
+                            // systemInstruction) so stale resumption handles after refresh never hang setup.
                             ws.send(JSON.stringify({
                                 setup: {
                                     model: modelName,
@@ -3155,19 +3163,19 @@
                                         triggerTokens: 24000,
                                         slidingWindow: { targetTokens: 12000 }
                                     },
-                                    // Use NO_INTERRUPTION + START_SENSITIVITY_LOW so background noise never cuts off AI mid-sentence;
-                                    // AI completes its full spoken answer before responding to real user speech.
+                                    // Responsive server-side VAD (HIGH sensitivity so normal laptop/phone mics are
+                                    // always heard) paired with NO_INTERRUPTION so AI finishes its spoken answer.
                                     realtimeInputConfig: {
                                         activityHandling: 'NO_INTERRUPTION',
                                         automaticActivityDetection: {
                                             disabled: false,
-                                            startOfSpeechSensitivity: 'START_SENSITIVITY_LOW',
+                                            startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
                                             endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
-                                            prefixPaddingMs: 160,
-                                            silenceDurationMs: 550
+                                            prefixPaddingMs: 120,
+                                            silenceDurationMs: 480
                                         }
                                     },
-                                    sessionResumption: validHandle ? { handle: validHandle } : {},
+                                    sessionResumption: {},
                                     systemInstruction: { parts: [{ text: (updateMemoryFromMessages(), buildSystemPrompt(catalog)) }] },
                                     tools: [{ functionDeclarations: TOOL_DECLARATIONS }]
                                 }
@@ -3253,7 +3261,13 @@
                             }
                         };
 
-                        ws.onerror = function () { state.wsReady = false; };
+                        ws.onerror = function () {
+                            state.wsReady = false;
+                            if (!gotSetup) {
+                                setStatus(state.lang === 'bn' ? 'সংযোগে সমস্যা হয়েছে, আবার চেষ্টা করুন' : 'Connection error, please retry', 'err');
+                                done(false);
+                            }
+                        };
                         ws.onclose = function (ev) {
                             clearCallWatchdog();
                             state.wsReady = false;

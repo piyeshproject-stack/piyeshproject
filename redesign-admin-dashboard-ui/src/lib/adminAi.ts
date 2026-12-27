@@ -240,16 +240,16 @@ function buildLiveSetupPayload(params: {
     inputAudioTranscription: {},
   };
   if (params.modalities.includes("AUDIO")) {
-    // Use NO_INTERRUPTION + START_SENSITIVITY_LOW so background noise never cuts off the AI mid-sentence;
-    // the AI finishes its full spoken answer before responding to real user speech.
+    // Responsive server-side VAD (HIGH sensitivity so normal laptop/phone mics are always heard)
+    // paired with NO_INTERRUPTION so background noise never cuts off the AI mid-sentence.
     setup.realtimeInputConfig = {
       activityHandling: "NO_INTERRUPTION",
       automaticActivityDetection: {
         disabled: false,
-        startOfSpeechSensitivity: "START_SENSITIVITY_LOW",
+        startOfSpeechSensitivity: "START_SENSITIVITY_HIGH",
         endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
-        prefixPaddingMs: 160,
-        silenceDurationMs: 550,
+        prefixPaddingMs: 120,
+        silenceDurationMs: 480,
       },
     };
   }
