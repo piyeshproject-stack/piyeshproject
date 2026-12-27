@@ -1,0 +1,540 @@
+{
+  "launchDate": "2026-07-21",
+  "lastUpdated": "2026-12-27",
+  "categories": [
+    "All",
+    "AI",
+    "Storefront",
+    "Checkout",
+    "Admin",
+    "Performance & SEO"
+  ],
+  "milestones": [
+    {
+      "date": "2026-07-21",
+      "category": "Storefront",
+      "badge": "Launch",
+      "title_en": "Platform Launch & Core E-Commerce Foundation",
+      "title_bn": "প্ল্যাটফর্ম লঞ্চ ও মূল ই-কমার্স ভিত্তি",
+      "summary_en": "Official Day 1 launch featuring the complete online storefront, product catalog, shopping cart, checkout flow, order tracking, and core store management dashboard.",
+      "summary_bn": "প্রথম দিনে পূর্ণাঙ্গ অনলাইন স্টোরফ্রন্ট, প্রোডাক্ট ক্যাটালগ, শপিং কার্ট, চেকআউট সিস্টেম, অর্ডার ট্র্যাকিং এবং মূল স্টোর ম্যানেজমেন্ট ড্যাশবোর্ড নিয়ে আনুষ্ঠানিক যাত্রা শুরু।",
+      "highlights_en": [
+        "Product browsing, category filtering, and shopping cart",
+        "Streamlined checkout and customer order tracking",
+        "Core Admin dashboard for products, orders, and settings"
+      ],
+      "highlights_bn": [
+        "প্রোডাক্ট ব্রাউজিং, ক্যাটাগরি ফিল্টারিং এবং শপিং কার্ট",
+        "সহজ চেকআউট ও কাস্টমার অর্ডার ট্র্যাকিং সিস্টেম",
+        "প্রোডাক্ট, অর্ডার ও সেটিংস পরিচালনার মূল অ্যাডমিন ড্যাশবোর্ড"
+      ]
+    },
+    {
+      "date": "2026-09-26",
+      "category": "Admin",
+      "badge": "Major Release",
+      "title_en": "Marketing Automation & Email Infrastructure",
+      "title_bn": "মার্কেটিং অটোমেশন ও ইমেইল সিস্টেম",
+      "summary_en": "Introduced automated email integration and campaign marketing tools directly inside the store management panel.",
+      "summary_bn": "স্টোর ম্যানেজমেন্ট প্যানেলের ভেতরেই অটোমেটেড ইমেইল ইন্টিগ্রেশন এবং ক্যাম্পেইন মার্কেটিং টুল যুক্ত করা হয়েছে।",
+      "highlights_en": [
+        "Automated transactional and promotional email setup",
+        "Centralized marketing action controls for store admins"
+      ],
+      "highlights_bn": [
+        "অটোমেটেড ট্রানজ্যাকশনাল ও প্রমোশনাল ইমেইল সেটআপ",
+        "অ্যাডমিনদের জন্য কেন্দ্রীয় মার্কেটিং অ্যাকশন কন্ট্রোল"
+      ]
+    },
+    {
+      "date": "2026-09-29",
+      "category": "Storefront",
+      "badge": "Major Release",
+      "title_en": "Storefront V2 Architecture & Custom Theme Engine",
+      "title_bn": "স্টোরফ্রন্ট V2 আর্কিটেকচার ও কাস্টম থিম ইঞ্জিন",
+      "summary_en": "Launched the full V2 storefront experience with live brand color customization, Flash Deals, mobile navigation, and Favorites.",
+      "summary_bn": "লাইভ ব্র্যান্ড কালার কাস্টমাইজেশন, ফ্ল্যাশ ডিলস, মোবাইল নেভিগেশন এবং ফেভারিটসসহ সম্পূর্ণ নতুন V2 স্টোরফ্রন্ট চালু করা হয়েছে।",
+      "highlights_en": [
+        "Full-page V2 storefront theme with live color customizer",
+        "Dedicated Flash Deals showcase and Favorites list",
+        "Refined mobile navigation bar and smooth cart alerts"
+      ],
+      "highlights_bn": [
+        "লাইভ কালার কাস্টমাইজারসহ পূর্ণাঙ্গ V2 স্টোরফ্রন্ট থিম",
+        "আলাদা ফ্ল্যাশ ডিলস সেকশন এবং ফেভারিটস লিস্ট",
+        "উন্নত মোবাইল নেভিগেশন বার ও স্মুথ কার্ট নোটিফিকেশন"
+      ]
+    },
+    {
+      "date": "2026-09-30",
+      "category": "Storefront",
+      "badge": "Major Release",
+      "title_en": "Guest Profiles & Local Order History",
+      "title_bn": "গেস্ট প্রোফাইল ও লোকাল অর্ডার হিস্ট্রি",
+      "summary_en": "Added instant guest profiles so shoppers can save delivery details and review past orders directly on their device without mandatory account creation.",
+      "summary_bn": "বাধ্যতামূলক অ্যাকাউন্ট খোলা ছাড়াই ক্রেতারা নিজের ডিভাইসে ডেলিভারি তথ্য সেভ ও পূর্ববর্তী অর্ডার দেখার জন্য গেস্ট প্রোফাইল সুবিধা পান।",
+      "highlights_en": [
+        "Saved guest profile for faster repeat checkouts",
+        "Device-stored order history and quick tracking links"
+      ],
+      "highlights_bn": [
+        "দ্রুত পরবর্তী অর্ডারের জন্য সেভড গেস্ট প্রোফাইল",
+        "ডিভাইসে সংরক্ষিত অর্ডার হিস্ট্রি ও দ্রুত ট্র্যাকিং লিংক"
+      ]
+    },
+    {
+      "date": "2026-10-05",
+      "category": "Storefront",
+      "badge": "Major Release",
+      "title_en": "Cloud Media Storage, Swipe Banner Slider & Printable Invoices",
+      "title_bn": "ক্লাউড মিডিয়া স্টোরেজ, সোয়াইপ ব্যানার ও প্রিন্টেবল ইনভয়েস",
+      "summary_en": "Upgraded storefront visuals with high-speed cloud media storage, touch-swipe hero banners, live chat widget support, and single-page printable customer invoices.",
+      "summary_bn": "উচ্চগতির ক্লাউড মিডিয়া স্টোরেজ, টাচ-সোয়াইপ হিরো ব্যানার, লাইভ চ্যাট সাপোর্ট এবং এক পেজে প্রিন্টযোগ্য কাস্টমার ইনভয়েস যুক্ত করা হয়েছে।",
+      "highlights_en": [
+        "Fast global cloud image hosting and upload controls",
+        "Touch-swipe and mouse-drag hero banner slider",
+        "Compact single-page printable invoice layout"
+      ],
+      "highlights_bn": [
+        "দ্রুতগতির গ্লোবাল ক্লাউড ইমেজ হোস্টিং ও আপলোড কন্ট্রোল",
+        "টাচ-সোয়াইপ ও মাউস-ড্র্যাগ সমর্থিত হিরো ব্যানার স্লাইডার",
+        "কমপ্যাক্ট এক-পেজ প্রিন্টেবল ইনভয়েস লেআউট"
+      ]
+    },
+    {
+      "date": "2026-10-06",
+      "category": "AI",
+      "badge": "AI Milestone",
+      "title_en": "AI Assistant Foundation Installed & Future AI Roadmap",
+      "title_bn": "AI অ্যাসিস্ট্যান্ট ভিত্তি স্থাপন ও ভবিষ্যৎ AI রোডম্যাপ",
+      "summary_en": "Initial AI capabilities were installed in the platform along with the architectural foundation and planned roadmap for upcoming customer-facing and intelligent automation features.",
+      "summary_bn": "প্ল্যাটফর্মে প্রথমবারের মতো AI সুবিধার ভিত্তি স্থাপন করা হয়েছে এবং ভবিষ্যতের কাস্টমার-ফেসিং স্মার্ট অটোমেশন ফিচারগুলোর রোডম্যাপ নির্ধারণ করা হয়েছে।",
+      "highlights_en": [
+        "Installed AI Product Description Generator and Admin Store Manager Assistant",
+        "Prepared foundational roadmap for future AI features: multi-step task execution, smart cart & checkout guidance, real-time voice shopping assistant, and store intelligence"
+      ],
+      "highlights_bn": [
+        "AI প্রোডাক্ট ডেসক্রিপশন জেনারেটর এবং অ্যাডমিন স্টোর ম্যানেজার অ্যাসিস্ট্যান্ট যুক্ত",
+        "ভবিষ্যতের AI ফিচারের রোডম্যাপ তৈরি: মাল্টি-স্টেপ টাস্ক এক্সিকিউশন, স্মার্ট কার্ট ও চেকআউট গাইড, রিয়েল-টাইম ভয়েস শপিং অ্যাসিস্ট্যান্ট ও স্টোর ইন্টেলিজেন্স"
+      ]
+    },
+    {
+      "date": "2026-10-08",
+      "category": "Admin",
+      "badge": "Security",
+      "title_en": "Courier Fraud Intelligence & Speed Optimization",
+      "title_bn": "কুরিয়ার ফ্রড ইন্টেলিজেন্স ও স্পিড অপ্টিমাইজেশন",
+      "summary_en": "Added courier delivery-history verification to protect orders from high-risk returns alongside lazy-loaded assets for faster browsing.",
+      "summary_bn": "ভুয়া বা ঝুঁকিপূর্ণ অর্ডার শনাক্তে কুরিয়ার ডেলিভারি হিস্ট্রি চেকার এবং দ্রুত পেজ লোডের জন্য লেজি-লোডিং অপ্টিমাইজেশন যুক্ত করা হয়েছে।",
+      "highlights_en": [
+        "Courier delivery success/return ratio verification",
+        "Lazy-loaded product images and leaner storefront CSS"
+      ],
+      "highlights_bn": [
+        "কুরিয়ার ডেলিভারি ও রিটার্ন হিস্ট্রি যাচাই সুবিধা",
+        "লেজি-লোডেড প্রোডাক্ট ইমেজ এবং হালকা স্টোরফ্রন্ট স্টাইল"
+      ]
+    },
+    {
+      "date": "2026-10-14",
+      "category": "Performance & SEO",
+      "badge": "Major Release",
+      "title_en": "Complete SEO Suite & Structured Data",
+      "title_bn": "পূর্ণাঙ্গ SEO স্যুট ও স্ট্রাকচার্ড ডাটা",
+      "summary_en": "Deployed an end-to-end search engine optimization suite with dynamic metadata, rich product schemas, image sitemaps, and branded social link previews.",
+      "summary_bn": "ডাইনামিক মেটা ট্যাগ, রিচ প্রোডাক্ট স্কিমা, ইমেজ সাইটম্যাপ এবং সোশ্যাল লিংক প্রিভিউসহ পূর্ণাঙ্গ SEO স্যুট চালু করা হয়েছে।",
+      "highlights_en": [
+        "Dynamic meta tags, canonical URLs, and JSON-LD structured data",
+        "Automatic XML product and image sitemaps",
+        "Client-side image metadata optimization and high-res favicons"
+      ],
+      "highlights_bn": [
+        "ডাইনামিক মেটা ট্যাগ, ক্যানোনিকাল ইউআরএল এবং JSON-LD স্কিমা",
+        "স্বয়ংক্রিয় XML প্রোডাক্ট ও ইমেজ সাইটম্যাপ",
+        "ইমেজ মেটাডাটা অপ্টিমাইজেশন ও হাই-রেজ্যুলেশন ফ্যাভিকন"
+      ]
+    },
+    {
+      "date": "2026-10-15",
+      "category": "Performance & SEO",
+      "badge": "Performance",
+      "title_en": "Edge Server-Side Rendering & Global CDN Caching",
+      "title_bn": "এজ সার্ভার-সাইড রেন্ডারিং ও গ্লোবাল CDN ক্যাশিং",
+      "summary_en": "Enabled edge-level server rendering for storefront pages paired with global CDN caching for instant load times and seamless search indexing.",
+      "summary_bn": "দ্রুত লোডিং ও সার্চ ইঞ্জিন ইনডেক্সিংয়ের জন্য স্টোরফ্রন্ট পেজে এজ সার্ভার-সাইড রেন্ডারিং এবং গ্লোবাল CDN ক্যাশিং চালু করা হয়েছে।",
+      "highlights_en": [
+        "Pre-hydrated HTML delivery for homepage, shop, and product pages",
+        "Global edge caching for high-traffic resilience"
+      ],
+      "highlights_bn": [
+        "হোমপেজ, শপ ও প্রোডাক্ট পেজে প্রি-হাইড্রেটেড HTML ডেলিভারি",
+        "উচ্চ ট্রাফিক সামলানোর জন্য গ্লোবাল এজ ক্যাশিং"
+      ]
+    },
+    {
+      "date": "2026-10-16",
+      "category": "Performance & SEO",
+      "badge": "Performance",
+      "title_en": "Progressive Product Chunk Streaming",
+      "title_bn": "প্রোগ্রেসিভ প্রোডাক্ট চাঙ্ক স্ট্রিমিং",
+      "summary_en": "Restructured catalog loading to display the first wave of products and banners immediately while streaming remaining items smoothly in the background.",
+      "summary_bn": "প্রথম ২০টি প্রোডাক্ট ও ব্যানার তাৎক্ষণিকভাবে প্রদর্শন করে বাকি পণ্যগুলো ব্যাকগ্রাউন্ডে স্মুথলি লোড করার ব্যবস্থা চালু করা হয়েছে।",
+      "highlights_en": [
+        "Instant initial storefront paint with hero banners and top products",
+        "Seamless background catalog streaming without blocking interaction"
+      ],
+      "highlights_bn": [
+        "ব্যানার ও প্রথম প্রোডাক্টগুলোর তাৎক্ষণিক ডিসপ্লে",
+        "ব্যবহারকারীর কাজে বাধা না দিয়ে ব্যাকগ্রাউন্ডে বাকি পণ্য লোড"
+      ]
+    },
+    {
+      "date": "2026-10-21",
+      "category": "AI",
+      "badge": "AI Milestone",
+      "title_en": "Live Customer AI Chat, Voice Call & Product Compare",
+      "title_bn": "লাইভ কাস্টমার AI চ্যাট, ভয়েস কল ও প্রোডাক্ট কম্পেয়ার",
+      "summary_en": "Rolled out real-time customer AI shopping chat, live microphone voice calling, hold-to-compare product analysis, and AI-powered SEO generation.",
+      "summary_bn": "ক্রেতাদের জন্য রিয়েল-টাইম AI শপিং চ্যাট, মাইক্রোফোন ভয়েস কল, হোল্ড-টু-কম্পেয়ার প্রোডাক্ট বিশ্লেষণ এবং AI SEO জেনারেটর চালু করা হয়েছে।",
+      "highlights_en": [
+        "Interactive customer AI chat with voice call mode and audio playback",
+        "Hold-to-compare product intelligence with live price & spec context",
+        "Integrated AI SEO keyword and description assistant"
+      ],
+      "highlights_bn": [
+        "ভয়েস কল ও অডিও প্লেব্যাকসহ ইন্টারেক্টিভ কাস্টমার AI চ্যাট",
+        "দাম ও বৈশিষ্ট্যসহ হোল্ড-টু-কম্পেয়ার প্রোডাক্ট বিশ্লেষণ",
+        "ইন্টিগ্রেটেড AI SEO কি-ওয়ার্ড ও ডেসক্রিপশন অ্যাসিস্ট্যান্ট"
+      ]
+    },
+    {
+      "date": "2026-10-28",
+      "category": "Storefront",
+      "badge": "Major Release",
+      "title_en": "Interactive Photo Zoom Lightbox & URL Product Auto-Import",
+      "title_bn": "ইন্টারেক্টিভ ফটো জুম লাইটবক্স ও URL প্রোডাক্ট অটো-ইমপোর্ট",
+      "summary_en": "Added full-screen gesture photo zooming for shoppers along with one-click URL product importing for faster catalog onboarding.",
+      "summary_bn": "ক্রেতাদের জন্য ফুল-স্ক্রিন জেসচার ফটো জুম এবং দ্রুত পণ্য যোগ করার জন্য এক-ক্লিক URL প্রোডাক্ট ইমপোর্ট সুবিধা যুক্ত করা হয়েছে।",
+      "highlights_en": [
+        "Swipe-to-dismiss and pinch/button zoom product gallery lightbox",
+        "Direct YouTube Shorts and video thumbnail preview support",
+        "One-click product detail import from external URLs"
+      ],
+      "highlights_bn": [
+        "সোয়াইপ-টু-ক্লোজ ও জুম সুবিধাসহ প্রোডাক্ট গ্যালারি লাইটবক্স",
+        "YouTube Shorts ও ভিডিও থাম্বনেইল প্রিভিউ সাপোর্ট",
+        "বাহ্যিক লিংক থেকে এক-ক্লিকে প্রোডাক্ট তথ্য ইমপোর্ট"
+      ]
+    },
+    {
+      "date": "2026-10-30",
+      "category": "Admin",
+      "badge": "Major Release",
+      "title_en": "Bulk Product Studio & Bilingual AI SEO",
+      "title_bn": "বাল্ক প্রোডাক্ট স্টুডিও ও দ্বিভাষিক AI SEO",
+      "summary_en": "Launched a high-efficiency bulk product editor featuring automatic SKU generation and Hybrid Bangla/English AI SEO tag generation.",
+      "summary_bn": "স্বয়ংক্রিয় SKU জেনারেটর এবং বাংলা-ইংরেজি হাইব্রিড AI SEO ট্যাগসহ বাল্ক প্রোডাক্ট এডিটিং স্টুডিও চালু করা হয়েছে।",
+      "highlights_en": [
+        "Batch edit categories, prices, and SKUs across large catalogs",
+        "One-click automatic SKU code generator",
+        "Bilingual (Bangla / English / Hybrid) AI SEO tag studio"
+      ],
+      "highlights_bn": [
+        "একসাথে অনেক পণ্যের ক্যাটাগরি, দাম ও SKU এডিট সুবিধা",
+        "স্বয়ংক্রিয় SKU কোড জেনারেটর",
+        "বাংলা, ইংরেজি ও হাইব্রিড AI SEO ট্যাগ স্টুডিও"
+      ]
+    },
+    {
+      "date": "2026-11-03",
+      "category": "Performance & SEO",
+      "badge": "Major Release",
+      "title_en": "Clean Site-Wide URLs & Instant Social Previews",
+      "title_bn": "ক্লিন সাইট-ওয়াইড URL ও তাৎক্ষণিক সোশ্যাল প্রিভিউ",
+      "summary_en": "Transitioned all storefront routes to clean human-readable URLs with product-specific OpenGraph social sharing previews.",
+      "summary_bn": "সব পেজের জন্য পরিষ্কার ও SEO-বান্ধব URL এবং প্রতিটি পণ্যের আলাদা OpenGraph সোশ্যাল শেয়ারিং প্রিভিউ চালু করা হয়েছে।",
+      "highlights_en": [
+        "Clean extensionless URLs with automatic redirects",
+        "Product-specific image and title previews when shared on social media"
+      ],
+      "highlights_bn": [
+        "পরিষ্কার ও সহজপাঠ্য URL এবং স্বয়ংক্রিয় রিডাইরেক্ট",
+        "সোশ্যাল মিডিয়ায় শেয়ার করলে পণ্যের সঠিক ছবি ও টাইটেল প্রিভিউ"
+      ]
+    },
+    {
+      "date": "2026-11-08",
+      "category": "Storefront",
+      "badge": "Major Release",
+      "title_en": "Multi-Brand Storefront Architecture",
+      "title_bn": "মাল্টি-ব্র্যান্ড স্টোরফ্রন্ট আর্কিটেকচার",
+      "summary_en": "Expanded the platform into a multi-brand commerce hub with independent brand storefronts, a shared cart, unified orders, and brand-specific invoices.",
+      "summary_bn": "প্ল্যাটফর্মকে মাল্টি-ব্র্যান্ড ই-কমার্স হাবে উন্নীত করা হয়েছে—যেখানে আলাদা ব্র্যান্ড স্টোরফ্রন্ট, শেয়ার্ড কার্ট ও ব্র্যান্ড-নির্দিষ্ট ইনভয়েস সুবিধা রয়েছে।",
+      "highlights_en": [
+        "Independent brand storefronts with Explore Our Brands shortcut bar",
+        "Unified shopping cart across multiple brands",
+        "Cross-brand product sharing and dedicated brand invoices"
+      ],
+      "highlights_bn": [
+        "স্বতন্ত্র ব্র্যান্ড স্টোরফ্রন্ট ও 'Explore Our Brands' শর্টকাট বার",
+        "একাধিক ব্র্যান্ড জুড়ে একক শপিং কার্ট সুবিধা",
+        "ব্র্যান্ড-নির্দিষ্ট ও কম্বাইন্ড ইনভয়েস প্রিন্টিং"
+      ]
+    },
+    {
+      "date": "2026-11-12",
+      "category": "Admin",
+      "badge": "Major Release",
+      "title_en": "Smart Payroll & Salary Slip Generator",
+      "title_bn": "স্মার্ট পেরোল ও স্যালারি স্লিপ জেনারেটর",
+      "summary_en": "Added a reactive payroll calculation studio inside the management panel capable of generating print-ready two-sided employee salary slips.",
+      "summary_bn": "ম্যানেজমেন্ট প্যানেলে স্মার্ট পেরোল ক্যালকুলেশন ও দুই পাশের প্রিন্ট-রেডি এমপ্লয়ি স্যালারি স্লিপ জেনারেটর যুক্ত করা হয়েছে।",
+      "highlights_en": [
+        "Reactive automatic payroll calculation engine",
+        "Print-ready front and back formatted salary slip layouts"
+      ],
+      "highlights_bn": [
+        "স্বয়ংক্রিয় পেরোল হিসাব ইঞ্জিন",
+        "প্রিন্ট-রেডি উভয় পাশের স্যালারি স্লিপ লেআউট"
+      ]
+    },
+    {
+      "date": "2026-11-19",
+      "category": "Admin",
+      "badge": "Security",
+      "title_en": "Enterprise Admin Security & Redesigned Dashboard",
+      "title_bn": "এন্টারপ্রাইজ অ্যাডমিন সিকিউরিটি ও নতুন ড্যাশবোর্ড",
+      "summary_en": "Overhauled the administration suite with mandatory Telegram OTP 2FA, granular staff permissions, active session management, and a modern light/dark interface.",
+      "summary_bn": "বাধ্যতামূলক Telegram OTP 2FA, স্টাফ পারমিশন কন্ট্রোল, সেশন ম্যানেজমেন্ট এবং লাইট/ডার্ক থিমসহ আধুনিক অ্যাডমিন ড্যাশবোর্ড চালু করা হয়েছে।",
+      "highlights_en": [
+        "Mandatory Telegram Bot OTP two-factor authentication",
+        "Granular action-level staff permissions and audit logs",
+        "Active session monitoring with remote revocation",
+        "Redesigned responsive dashboard with light/dark mode and live insights"
+      ],
+      "highlights_bn": [
+        "বাধ্যতামূলক Telegram Bot OTP টু-ফ্যাক্টর অথেনটিকেশন",
+        "স্টাফদের জন্য ধাপভিত্তিক পারমিশন ও অডিট লগ",
+        "অ্যাক্টিভ সেশন মনিটরিং ও রিমোট রিভোক সুবিধা",
+        "লাইট/ডার্ক মোড ও লাইভ ইনসাইটসসহ আধুনিক রেসপন্সিভ ড্যাশবোর্ড"
+      ]
+    },
+    {
+      "date": "2026-11-24",
+      "category": "Performance & SEO",
+      "badge": "Major Release",
+      "title_en": "Zero-Wait Instant Paint & Executive Insights Studio",
+      "title_bn": "জিরো-ওয়েট ইনস্ট্যান্ট পেইন্ট ও এক্সিকিউটিভ ইনসাইটস স্টুডিও",
+      "summary_en": "Removed blocking splash loaders for immediate storefront rendering and introduced a 5-tab Product Studio alongside interactive analytics charts.",
+      "summary_bn": "ব্লকিং লোডার সরিয়ে তাৎক্ষণিক স্টোরফ্রন্ট রেন্ডারিং, ৫-ট্যাব প্রোডাক্ট স্টুডিও এবং ইন্টার‍্যাক্টিভ অ্যানালিটিক্স চার্ট চালু করা হয়েছে।",
+      "highlights_en": [
+        "Non-blocking instant storefront rendering with progressive image shimmer",
+        "Structured 5-tab Product Studio with rich text and variant builder",
+        "Executive Insights command strip with smooth trend visualizations"
+      ],
+      "highlights_bn": [
+        "ব্লকিং লোডার ছাড়াই তাৎক্ষণিক পেজ লোড ও ইমেজ শিমার",
+        "রিচ টেক্সট ও ভ্যারিয়েন্ট বিল্ডারসহ ৫-ট্যাব প্রোডাক্ট স্টুডিও",
+        "স্মুথ ট্রেন্ড চার্টসহ এক্সিকিউটিভ ইনসাইটস ড্যাশবোর্ড"
+      ]
+    },
+    {
+      "date": "2026-11-26",
+      "category": "Checkout",
+      "badge": "Major Release",
+      "title_en": "Web3 Multi-Wallet Crypto Checkout",
+      "title_bn": "Web3 মাল্টি-ওয়ালেট ক্রিপ্টো চেকআউট",
+      "summary_en": "Enabled international BSC BEP-20 USDT checkout with seamless multi-wallet connection and automatic session reconnection.",
+      "summary_bn": "আন্তর্জাতিক ক্রেতাদের জন্য মাল্টি-ওয়ালেট কানেক্ট সমর্থিত BSC BEP-20 USDT চেকআউট সুবিধা চালু করা হয়েছে।",
+      "highlights_en": [
+        "Multi-wallet selector modal supporting modern Web3 wallets",
+        "Automatic wallet reconnect and real-time balance verification"
+      ],
+      "highlights_bn": [
+        "আধুনিক Web3 ওয়ালেট সমর্থিত মাল্টি-ওয়ালেট সিলেক্টর",
+        "স্বয়ংক্রিয় ওয়ালেট রিকানেক্ট ও ব্যালেন্স যাচাই সুবিধা"
+      ]
+    },
+    {
+      "date": "2026-12-05",
+      "category": "Checkout",
+      "badge": "Major Release",
+      "title_en": "64-District Smart Delivery, Live Coupon Vault & Custom Payments",
+      "title_bn": "৬৪ জেলার স্মার্ট ডেলিভারি, লাইভ কুপন ভল্ট ও কাস্টম পেমেন্ট",
+      "summary_en": "Delivered major checkout flexibility with searchable 64-district delivery zones, live verified coupons, repeat-customer rewards, custom payment methods, and modular feature flags.",
+      "summary_bn": "৬৪ জেলার ডেলিভারি জোন, লাইভ কুপন ভল্ট, রিপিট-কাস্টমার রিওয়ার্ড, কাস্টম পেমেন্ট বিল্ডার এবং মডুলার ফিচার কন্ট্রোল চালু করা হয়েছে।",
+      "highlights_en": [
+        "Searchable 64-district delivery rules across promos and checkout",
+        "Live verified promo engine with automated repeat-customer reward coupons",
+        "Customizable payment methods builder with receipt proof upload",
+        "Modular feature-flag system for tailored store editions"
+      ],
+      "highlights_bn": [
+        "কুপন ও চেকআউটে সার্চযোগ্য ৬৪ জেলার ডেলিভারি জোন",
+        "লাইভ প্রোমো ভেরিফিকেশন ও রিপিট কাস্টমার রিওয়ার্ড কুপন",
+        "পেমেন্ট প্রুফ আপলোডসহ কাস্টম পেমেন্ট মেথড বিল্ডার",
+        "কাস্টম স্টোর এডিশনের জন্য মডুলার ফিচার-ফ্ল্যাগ সিস্টেম"
+      ]
+    },
+    {
+      "date": "2026-12-08",
+      "category": "Storefront",
+      "badge": "Major Release",
+      "title_en": "Storefront V3 Redesign, Interactive 3D Viewer & AR Room Preview",
+      "title_bn": "স্টোরফ্রন্ট V3 রিডিজাইন, ৩D ভিউয়ার ও AR রুম প্রিভিউ",
+      "summary_en": "Launched the high-contrast V3 storefront, split-pane mobile shop category rail, interactive 3D product inspection, World-Lock AR preview, Return Policy page, and instant search engine indexing.",
+      "summary_bn": "হাই-কন্ট্রাস্ট V3 স্টোরফ্রন্ট, মোবাইল স্প্লিট-পেন শপ, ইন্টারেক্টিভ ৩D ও AR প্রোডাক্ট প্রিভিউ, রিটার্ন পলিসি পেজ এবং স্বয়ংক্রিয় সার্চ ইঞ্জিন ইনডেক্সিং চালু করা হয়েছে।",
+      "highlights_en": [
+        "High-contrast V3 storefront with Mega Sale spotlight and theme presets",
+        "Interactive 3D model viewer with Hybrid World-Lock AR room preview",
+        "Dedicated Return Policy page and mobile split-pane category rail",
+        "Automatic search engine update notifications for catalog changes"
+      ],
+      "highlights_bn": [
+        "মেগা সেল স্পটলাইটসহ হাই-কন্ট্রাস্ট V3 স্টোরফ্রন্ট",
+        "হাইব্রিড ওয়ার্ল্ড-লক AR প্রিভিউসহ ইন্টারেক্টিভ ৩D মডেল ভিউয়ার",
+        "আলাদা রিটার্ন পলিসি পেজ ও মোবাইল স্প্লিট-পেন ক্যাটাগরি রেল",
+        "পণ্য আপডেট হলে স্বয়ংক্রিয় সার্চ ইঞ্জিন নোটিফিকেশন"
+      ]
+    },
+    {
+      "date": "2026-12-13",
+      "category": "Performance & SEO",
+      "badge": "Performance",
+      "title_en": "High-Throughput Parallel Data Engine & Live Catalog Search",
+      "title_bn": "হাই-থ্রুপুট প্যারালাল ডাটা ইঞ্জিন ও লাইভ ক্যাটালগ সার্চ",
+      "summary_en": "Engineered a 7-lane parallel catalog loader, dedicated high-speed search backend, and complete colloquial Bangla storefront localization.",
+      "summary_bn": "৭-লেন প্যারালাল ক্যাটালগ লোডার, উচ্চগতির লাইভ সার্চ ব্যাকএন্ড এবং সাবলীল বাংলা লোকালাইজেশন যুক্ত করা হয়েছে।",
+      "highlights_en": [
+        "7-lane parallel data streaming for large catalogs",
+        "Fast live search with strict category isolation",
+        "Natural colloquial Bangla interface localization"
+      ],
+      "highlights_bn": [
+        "বড় ক্যাটালগের জন্য ৭-লেন প্যারালাল ডাটা স্ট্রিমিং",
+        "ক্যাটাগরি আইসোলেশনসহ দ্রুতগতির লাইভ সার্চ",
+        "সহজ ও সাবলীল বাংলা ইন্টারফেস লোকালাইজেশন"
+      ]
+    },
+    {
+      "date": "2026-12-16",
+      "category": "Storefront",
+      "badge": "Major Release",
+      "title_en": "Live Theme Code Studio & Flexible Multi-Step Checkout",
+      "title_bn": "লাইভ থিম কোড স্টুডিও ও ফ্লেক্সিবল মাল্টি-স্টেপ চেকআউট",
+      "summary_en": "Introduced a standalone visual brand color studio for instant theme customization alongside configurable 2-step and 3-step checkout flows.",
+      "summary_bn": "তাৎক্ষণিক ব্র্যান্ড কালার কাস্টমাইজেশনের জন্য আলাদা থিম স্টুডিও এবং কনফিগারযোগ্য ২-স্টেপ ও ৩-স্টেপ চেকআউট চালু করা হয়েছে।",
+      "highlights_en": [
+        "Standalone visual Theme Studio for effortless brand styling",
+        "Configurable 2-step or 3-step checkout experience"
+      ],
+      "highlights_bn": [
+        "সহজ ব্র্যান্ড স্টাইলিংয়ের জন্য আলাদা ভিজ্যুয়াল থিম স্টুডিও",
+        "কনফিগারযোগ্য ২-স্টেপ অথবা ৩-স্টেপ চেকআউট অভিজ্ঞতা"
+      ]
+    },
+    {
+      "date": "2026-12-22",
+      "category": "Performance & SEO",
+      "badge": "Performance",
+      "title_en": "10M-Request Edge Stress Benchmark & 60-Rule FraudShield",
+      "title_bn": "১ কোটি রিকোয়েস্ট এজ বেঞ্চমার্ক ও ৬০-রুল ফ্রডশিল্ড",
+      "summary_en": "Published a verified 10-million-request HTTP/2 edge stress benchmark achieving 0% server errors, alongside an upgraded 60-condition multi-provider courier FraudShield.",
+      "summary_bn": "০% সার্ভার এররসহ ১ কোটি (১০ মিলিয়ন) রিকোয়েস্টের HTTP/2 বেঞ্চমার্ক রিপোর্ট এবং ৬০-শর্তযুক্ত মাল্টি-প্রোভাইডার কুরিয়ার ফ্রডশিল্ড চালু করা হয়েছে।",
+      "highlights_en": [
+        "Verified 10M-request public benchmark report with 0% server-side errors",
+        "60-condition FraudShield engine with multi-provider automatic failover"
+      ],
+      "highlights_bn": [
+        "০% সার্ভার-সাইড এররসহ ১ কোটি রিকোয়েস্টের পাবলিক বেঞ্চমার্ক রিপোর্ট",
+        "মাল্টি-প্রোভাইডার অটো-ফেইলওভারসহ ৬০-শর্তযুক্ত ফ্রডশিল্ড ইঞ্জিন"
+      ]
+    },
+    {
+      "date": "2026-12-23",
+      "category": "Storefront",
+      "badge": "Major Release",
+      "title_en": "Image-First Categories, Dual-Scroll Shop & Instant BD Location Data",
+      "title_bn": "ইমেজ-ফার্স্ট ক্যাটাগরি, ডুয়াল-স্ক্রল শপ ও ইনস্ট্যান্ট লোকেশন ডাটা",
+      "summary_en": "Refreshed storefront navigation with visual image-first categories, independent category/product scrolling on mobile, edge-to-edge product frames, interactive banner hotspots, and instant Bangladesh division/district/upazila loading.",
+      "summary_bn": "ইমেজ-ফার্স্ট ক্যাটাগরি, মোবাইলে আলাদা ক্যাটাগরি ও প্রোডাক্ট স্ক্রল, ফুল-ফ্রেম প্রোডাক্ট কার্ড, ব্যানার হটস্পট এবং তাৎক্ষণিক বিভাগ/জেলা/উপজেলা লোডিং যুক্ত করা হয়েছে।",
+      "highlights_en": [
+        "Visual image-first category tiles across homepage and shop",
+        "Independent scrolling for categories and products on mobile screens",
+        "Instant zero-delay Bangladesh division, district, and upazila selector",
+        "Interactive responsive banner hotspots with outbound link support"
+      ],
+      "highlights_bn": [
+        "হোমপেজ ও শপে আকর্ষণীয় ইমেজ-ফার্স্ট ক্যাটাগরি টাইলস",
+        "মোবাইলে ক্যাটাগরি ও প্রোডাক্টের আলাদা স্বতন্ত্র স্ক্রলিং",
+        "তাৎক্ষণিক বাংলাদেশ বিভাগ, জেলা ও উপজেলা সিলেক্টর",
+        "আউটবাউন্ড লিংক সমর্থিত রেসপন্সিভ ব্যানার হটস্পট"
+      ]
+    },
+    {
+      "date": "2026-12-24",
+      "category": "Storefront",
+      "badge": "Major Release",
+      "title_en": "Auto-WebP Media Compression, SEO Video Reviews & Unified Support Dock",
+      "title_bn": "অটো-WebP মিডিয়া কম্প্রেশন, SEO ভিডিও রিভিউ ও ইউনিফাইড সাপোর্ট ডক",
+      "summary_en": "Launched automatic in-device WebP image compression for faster uploads and page speed, SEO-ready customer video reviews, a vertical live coupon ticker, and an animated multi-channel support dock.",
+      "summary_bn": "দ্রুত লোডিংয়ের জন্য অটোমেটিক WebP ইমেজ কম্প্রেশন, SEO-সমৃদ্ধ কাস্টমার ভিডিও রিভিউ, ভার্টিকাল কুপন টিকার এবং অ্যানিমেটেড সাপোর্ট ডক চালু করা হয়েছে।",
+      "highlights_en": [
+        "Automatic in-device WebP conversion reducing media load size",
+        "SEO-indexed customer video review showcase on the homepage",
+        "Animated multi-channel floating support dock"
+      ],
+      "highlights_bn": [
+        "মিডিয়ার সাইজ কমাতে ইন-ডিভাইস অটোমেটিক WebP কনভার্শন",
+        "হোমপেজে SEO-সমৃদ্ধ কাস্টমার ভিডিও রিভিউ শোকেস",
+        "অ্যানিমেটেড মাল্টি-চ্যানেল ফ্লোটিং সাপোর্ট ডক"
+      ]
+    },
+    {
+      "date": "2026-12-25",
+      "category": "AI",
+      "badge": "AI Milestone",
+      "title_en": "Agentic AI Task Execution, Order Tracker & Smart Bargaining",
+      "title_bn": "এজেন্টিক AI টাস্ক এক্সিকিউশন, অর্ডার ট্র্যাকার ও স্মার্ট বার্গেইনিং",
+      "summary_en": "Expanded the AI shopping assistant with structured multi-step task checklists, live order status tracking, saved profile memory, and intelligent negotiated discount vouchers.",
+      "summary_bn": "মাল্টি-স্টেপ টাস্ক চেকলিস্ট, লাইভ অর্ডার স্ট্যাটাস চেক, সেভড প্রোফাইল মেমোরি এবং স্মার্ট নেগোশিয়েটেড ডিসকাউন্ট ভাউচারের মাধ্যমে AI অ্যাসিস্ট্যান্টকে আরও শক্তিশালী করা হয়েছে।",
+      "highlights_en": [
+        "Step-by-step AI task checklist with real-time execution feedback",
+        "Direct in-chat order status lookup and saved address awareness",
+        "Smart multi-step bargaining with server-verified unique vouchers"
+      ],
+      "highlights_bn": [
+        "রিয়েল-টাইম ফিডব্যাকসহ ধাপভিত্তিক AI টাস্ক চেকলিস্ট",
+        "চ্যাটের ভেতরেই অর্ডার স্ট্যাটাস ও সেভড অ্যাড্রেস যাচাই",
+        "সার্ভার-ভেরিফায়েড ইউনিক ভাউচারসহ স্মার্ট বার্গেইনিং"
+      ]
+    },
+    {
+      "date": "2026-12-27",
+      "category": "AI",
+      "badge": "Upgrade",
+      "title_en": "AI Features Upgraded & Up-to-Date",
+      "title_bn": "AI ফিচারসমূহ আপগ্রেডেড ও সম্পূর্ণ আপ-টু-ডেট",
+      "summary_en": "All planned AI capabilities are now upgraded and live—delivering a Dual-Live AI experience with real-time voice calls, intelligent text chat, interactive task execution, smart cart awareness, and split-screen admin intelligence.",
+      "summary_bn": "পরিকল্পিত সকল AI ফিচার এখন সম্পূর্ণ আপগ্রেডেড ও লাইভ—যেখানে রিয়েল-টাইম ভয়েস কল, বুদ্ধিমান টেক্সট চ্যাট, ইন্টারেক্টিভ টাস্ক এক্সিকিউশন, স্মার্ট কার্ট সচেতনতা এবং স্প্লিট-স্ক্রিন অ্যাডমিন AI একত্রে কাজ করছে।",
+      "highlights_en": [
+        "Dual-Live AI engine: instant voice calling alongside smart text chat",
+        "Interactive persistent 'View Tasks' taskbar & strict live page awareness",
+        "1-tap mobile direct AI voice call with dynamic audio-reactive wave",
+        "Bangla-first experience with live BN/EN toggle & foreign-language adaptation",
+        "Smart cart flow with color-photo quick variant popup & 450ms long-press",
+        "On-demand live policy and detailed product reader for accurate answers",
+        "Split-screen Admin Dual-Live AI with strict safety guardrails"
+      ],
+      "highlights_bn": [
+        "ডুয়াল-লাইভ AI ইঞ্জিন: তাৎক্ষণিক ভয়েস কল ও স্মার্ট টেক্সট চ্যাট",
+        "ইন্টারেক্টিভ 'View Tasks' টাস্কবার ও লাইভ পেজ সচেতনতা",
+        "ভয়েস-রিয়্যাক্টিভ ওয়েভ অ্যানিমেশনসহ মোবাইলে ১-ট্যাপ ডাইরেক্ট AI কল",
+        "বাংলা-ফার্স্ট অভিজ্ঞতা, BN/EN টগল ও বিদেশি ভাষায় স্বয়ংক্রিয় সামঞ্জস্য",
+        "কালার-ফটো কুইক ভ্যারিয়েন্ট পপআপ ও ৪৫০ms লং-প্রেসসহ স্মার্ট কার্ট ফ্লো",
+        "নির্ভুল তথ্যের জন্য তাৎক্ষণিক পলিসি ও প্রোডাক্ট ডিটেইল রিডার",
+        "নিরাপত্তা গার্ডরেইলসহ স্প্লিট-স্ক্রিন অ্যাডমিন ডুয়াল-লাইভ AI"
+      ]
+    }
+  ]
+}

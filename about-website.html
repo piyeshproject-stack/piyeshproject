@@ -1,0 +1,1218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>About This Website — Platform Timeline</title>
+    <meta name="description" content="Explore the verified major feature and milestone history of this website from Day 1 to today using our interactive calendar and timeline search.">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico">
+    <link rel="icon" type="image/png" sizes="192x192" href="/assets/images/favicon-192x192.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/images/favicon-192x192.png">
+    <link rel="stylesheet" href="/assets/css/style.css">
+    <script>document.write('<link rel="stylesheet" href="/assets/css/theme.css?v=' + Date.now() + '">');</script>
+    <script src="/assets/js/config.js"></script>
+    <script src="/assets/js/brand-context.js"></script>
+    <style>
+        :root {
+            --aw-bg: #f4f6f9;
+            --aw-card: #ffffff;
+            --aw-ink: #0f172a;
+            --aw-muted: #5b667a;
+            --aw-border: #e2e8f0;
+            --aw-accent: var(--primary, #991b1b);
+            --aw-accent-soft: color-mix(in srgb, var(--primary, #991b1b) 10%, transparent);
+            --aw-ai: #4f46e5;
+            --aw-ai-soft: rgba(79, 70, 229, 0.10);
+            --aw-shadow: 0 10px 28px rgba(15, 23, 42, 0.06);
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: var(--aw-bg);
+            color: var(--aw-ink);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Hind Siliguri', sans-serif;
+            line-height: 1.6;
+            -webkit-font-smoothing: antialiased;
+        }
+        a { color: inherit; }
+
+        /* Sticky Header */
+        .aw-topbar {
+            position: sticky;
+            top: 0;
+            z-index: 60;
+            background: rgba(255, 255, 255, 0.94);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid var(--aw-border);
+        }
+        .aw-topbar-inner {
+            max-width: 1160px;
+            margin: 0 auto;
+            padding: 12px 18px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+        .aw-brand {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            text-decoration: none;
+            font-weight: 800;
+            font-size: 15.5px;
+            min-width: 0;
+        }
+        .aw-brand-logo {
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            background: var(--aw-accent-soft);
+            color: var(--aw-accent);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            flex-shrink: 0;
+        }
+        .aw-brand-logo img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
+        .aw-brand-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+        .aw-nav { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+        .aw-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 7px 14px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 700;
+            border: 1px solid var(--aw-border);
+            background: #fff;
+            color: var(--aw-ink);
+            text-decoration: none;
+            cursor: pointer;
+            transition: border-color 0.2s, color 0.2s, background 0.2s;
+            white-space: nowrap;
+        }
+        .aw-btn:hover { border-color: var(--aw-accent); color: var(--aw-accent); }
+        .aw-btn.primary { background: var(--aw-accent); border-color: var(--aw-accent); color: #fff; }
+        .aw-btn.primary:hover { filter: brightness(1.06); color: #fff; }
+        .aw-lang {
+            display: inline-flex;
+            background: #eef1f5;
+            padding: 3px;
+            border-radius: 999px;
+            border: 1px solid var(--aw-border);
+        }
+        .aw-lang button {
+            border: none;
+            background: transparent;
+            color: var(--aw-muted);
+            font-size: 12px;
+            font-weight: 700;
+            padding: 5px 11px;
+            border-radius: 999px;
+            cursor: pointer;
+        }
+        .aw-lang button.active { background: var(--aw-accent); color: #fff; }
+
+        /* Page Container */
+        .aw-wrap {
+            max-width: 1160px;
+            margin: 0 auto;
+            padding: 26px 18px 56px;
+        }
+
+        /* Hero Banner */
+        .aw-hero {
+            background: var(--aw-card);
+            border: 1px solid var(--aw-border);
+            border-radius: 22px;
+            padding: 30px 32px;
+            box-shadow: var(--aw-shadow);
+            position: relative;
+            overflow: hidden;
+            margin-bottom: 22px;
+        }
+        .aw-hero::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 4px;
+            background: linear-gradient(90deg, var(--aw-accent), var(--aw-ai));
+        }
+        .aw-eyebrow {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 11px;
+            border-radius: 999px;
+            background: var(--aw-accent-soft);
+            color: var(--aw-accent);
+            font-size: 11px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            margin-bottom: 10px;
+        }
+        .aw-hero h1 {
+            margin: 0 0 8px;
+            font-size: clamp(24px, 4vw, 34px);
+            font-weight: 900;
+            letter-spacing: -0.02em;
+            line-height: 1.18;
+        }
+        .aw-hero p {
+            margin: 0 0 20px;
+            color: var(--aw-muted);
+            font-size: 14.5px;
+            max-width: 720px;
+        }
+        .aw-stats {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 12px;
+        }
+        .aw-stat {
+            background: #f8fafc;
+            border: 1px solid var(--aw-border);
+            border-radius: 14px;
+            padding: 13px 16px;
+        }
+        .aw-stat-label {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--aw-muted);
+        }
+        .aw-stat-val {
+            font-size: 19px;
+            font-weight: 900;
+            color: var(--aw-ink);
+            margin-top: 2px;
+        }
+
+        /* Main 2-Column Layout: Embedded Calendar + Timeline */
+        .aw-layout {
+            display: grid;
+            grid-template-columns: 360px minmax(0, 1fr);
+            gap: 22px;
+            align-items: start;
+        }
+
+        /* Embedded Custom Calendar Card */
+        .aw-cal-card {
+            position: sticky;
+            top: 76px;
+            background: var(--aw-card);
+            border: 1px solid var(--aw-border);
+            border-radius: 20px;
+            padding: 20px;
+            box-shadow: var(--aw-shadow);
+        }
+        .aw-cal-title-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 14px;
+        }
+        .aw-cal-title {
+            font-size: 15px;
+            font-weight: 800;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+        }
+        .aw-cal-controls {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-bottom: 14px;
+        }
+        .aw-ctrl-pair {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: #f8fafc;
+            border: 1px solid var(--aw-border);
+            border-radius: 12px;
+            padding: 4px;
+        }
+        .aw-ctrl-btn {
+            width: 30px;
+            height: 30px;
+            border-radius: 8px;
+            border: none;
+            background: #fff;
+            color: var(--aw-ink);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+            transition: background 0.15s, color 0.15s;
+            flex-shrink: 0;
+        }
+        .aw-ctrl-btn:hover { background: var(--aw-accent); color: #fff; }
+        .aw-ctrl-label {
+            font-size: 13px;
+            font-weight: 800;
+            text-align: center;
+            padding: 0 4px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .aw-weekdays {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 4px;
+            margin-bottom: 6px;
+        }
+        .aw-wd {
+            text-align: center;
+            font-size: 11px;
+            font-weight: 800;
+            color: var(--aw-muted);
+            padding: 4px 0;
+        }
+        .aw-days {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 4px;
+        }
+        .aw-day {
+            height: 40px;
+            border-radius: 10px;
+            border: 1px solid transparent;
+            background: transparent;
+            color: var(--aw-ink);
+            font-size: 13px;
+            font-weight: 600;
+            cursor: default;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            transition: transform 0.12s, background 0.15s, border-color 0.15s;
+        }
+        .aw-day.empty { pointer-events: none; }
+        .aw-day.has-update {
+            cursor: pointer;
+            background: var(--aw-accent-soft);
+            border-color: color-mix(in srgb, var(--aw-accent) 28%, transparent);
+            color: var(--aw-accent);
+            font-weight: 800;
+        }
+        .aw-day.has-update.is-ai {
+            background: var(--aw-ai-soft);
+            border-color: rgba(79, 70, 229, 0.35);
+            color: var(--aw-ai);
+        }
+        .aw-day.has-update:hover {
+            transform: scale(1.06);
+            box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08);
+        }
+        .aw-day.selected {
+            background: var(--aw-accent) !important;
+            border-color: var(--aw-accent) !important;
+            color: #fff !important;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+        }
+        .aw-day.selected .aw-day-dot { background: #fff !important; }
+        .aw-day-dot {
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            background: currentColor;
+            position: absolute;
+            bottom: 4px;
+        }
+        .aw-day.today {
+            box-shadow: inset 0 0 0 1.5px #0f172a;
+        }
+        .aw-month-note {
+            margin-top: 12px;
+            padding: 9px 12px;
+            border-radius: 10px;
+            background: #f8fafc;
+            border: 1px solid var(--aw-border);
+            font-size: 12px;
+            color: var(--aw-muted);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .aw-jump-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 12px;
+        }
+        .aw-jump-chip {
+            border: 1px solid var(--aw-border);
+            background: #fff;
+            color: var(--aw-ink);
+            font-size: 11.5px;
+            font-weight: 700;
+            padding: 5px 10px;
+            border-radius: 999px;
+            cursor: pointer;
+            transition: border-color 0.15s, color 0.15s, background 0.15s;
+        }
+        .aw-jump-chip:hover { border-color: var(--aw-accent); color: var(--aw-accent); }
+        .aw-jump-chip.ai { border-color: rgba(79, 70, 229, 0.35); color: var(--aw-ai); background: var(--aw-ai-soft); }
+        .aw-kbd-hint {
+            margin-top: 12px;
+            font-size: 11.5px;
+            color: var(--aw-muted);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .aw-kbd {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 10.5px;
+            font-weight: 700;
+            padding: 2px 6px;
+            border-radius: 5px;
+            border: 1px solid var(--aw-border);
+            background: #f8fafc;
+            color: var(--aw-ink);
+        }
+
+        /* Timeline Column */
+        .aw-toolbar {
+            background: var(--aw-card);
+            border: 1px solid var(--aw-border);
+            border-radius: 18px;
+            padding: 16px;
+            box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+            margin-bottom: 16px;
+        }
+        .aw-search-row {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        .aw-search-box {
+            position: relative;
+            flex: 1;
+            min-width: 0;
+        }
+        .aw-search-box svg {
+            position: absolute;
+            left: 13px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--aw-muted);
+            pointer-events: none;
+        }
+        .aw-search-input {
+            width: 100%;
+            padding: 10px 38px 10px 40px;
+            border-radius: 12px;
+            border: 1px solid var(--aw-border);
+            background: #f8fafc;
+            color: var(--aw-ink);
+            font-size: 14px;
+            font-weight: 500;
+            outline: none;
+            transition: border-color 0.2s, background 0.2s;
+        }
+        .aw-search-input:focus {
+            border-color: var(--aw-accent);
+            background: #fff;
+        }
+        .aw-search-clear {
+            position: absolute;
+            right: 8px;
+            top: 50%;
+            transform: translateY(-50%);
+            border: none;
+            background: #e2e8f0;
+            color: #334155;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            cursor: pointer;
+            font-size: 13px;
+            display: none;
+            align-items: center;
+            justify-content: center;
+        }
+        .aw-sort-btn {
+            border: 1px solid var(--aw-border);
+            background: #fff;
+            color: var(--aw-ink);
+            border-radius: 12px;
+            padding: 10px 13px;
+            font-size: 12.5px;
+            font-weight: 700;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .aw-sort-btn:hover { border-color: var(--aw-accent); color: var(--aw-accent); }
+        .aw-cats {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 7px;
+            margin-top: 12px;
+        }
+        .aw-cat-pill {
+            border: 1px solid var(--aw-border);
+            background: #fff;
+            color: var(--aw-muted);
+            padding: 6px 12px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .aw-cat-pill:hover { border-color: var(--aw-accent); color: var(--aw-accent); }
+        .aw-cat-pill.active {
+            background: var(--aw-accent);
+            border-color: var(--aw-accent);
+            color: #fff;
+        }
+
+        /* Active filter banner */
+        .aw-active-filter {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 10px 14px;
+            margin-bottom: 14px;
+            border-radius: 12px;
+            background: var(--aw-accent-soft);
+            border: 1px solid color-mix(in srgb, var(--aw-accent) 25%, transparent);
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--aw-accent);
+        }
+        .aw-active-filter button {
+            border: none;
+            background: var(--aw-accent);
+            color: #fff;
+            border-radius: 999px;
+            padding: 4px 12px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        /* Vertical Line-by-Line Timeline */
+        .aw-timeline {
+            position: relative;
+            padding-left: 26px;
+        }
+        .aw-timeline::before {
+            content: '';
+            position: absolute;
+            top: 8px;
+            bottom: 8px;
+            left: 9px;
+            width: 2px;
+            background: #dbe2ea;
+        }
+        .aw-item {
+            position: relative;
+            background: var(--aw-card);
+            border: 1px solid var(--aw-border);
+            border-radius: 16px;
+            padding: 18px 20px;
+            margin-bottom: 14px;
+            box-shadow: 0 3px 14px rgba(15, 23, 42, 0.035);
+            transition: border-color 0.2s, transform 0.15s;
+        }
+        .aw-item:hover { border-color: #cbd5e1; }
+        .aw-item::before {
+            content: '';
+            position: absolute;
+            left: -23px;
+            top: 22px;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: var(--aw-accent);
+            border: 3px solid var(--aw-bg);
+            box-shadow: 0 0 0 1.5px var(--aw-accent);
+        }
+        .aw-item.is-ai {
+            border-color: rgba(79, 70, 229, 0.35);
+            background: linear-gradient(180deg, rgba(79, 70, 229, 0.035) 0%, #ffffff 65%);
+        }
+        .aw-item.is-ai::before {
+            background: var(--aw-ai);
+            box-shadow: 0 0 0 1.5px var(--aw-ai);
+        }
+        .aw-item-meta {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+        .aw-date-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 12px;
+            font-weight: 800;
+            color: var(--aw-ink);
+            background: #f1f5f9;
+            padding: 3px 9px;
+            border-radius: 8px;
+        }
+        .aw-badge {
+            font-size: 11px;
+            font-weight: 800;
+            padding: 3px 9px;
+            border-radius: 999px;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+            background: var(--aw-accent-soft);
+            color: var(--aw-accent);
+        }
+        .aw-item.is-ai .aw-badge {
+            background: var(--aw-ai-soft);
+            color: var(--aw-ai);
+        }
+        .aw-cat-tag {
+            font-size: 11.5px;
+            font-weight: 700;
+            color: var(--aw-muted);
+        }
+        .aw-item h3 {
+            margin: 0 0 6px;
+            font-size: 17px;
+            font-weight: 800;
+            line-height: 1.3;
+            color: var(--aw-ink);
+        }
+        .aw-item-summary {
+            margin: 0 0 10px;
+            font-size: 14px;
+            color: #475569;
+        }
+        .aw-highlights {
+            margin: 0;
+            padding: 0 0 0 18px;
+            color: #334155;
+            font-size: 13.5px;
+        }
+        .aw-highlights li { margin-bottom: 4px; }
+        .aw-highlights li::marker { color: var(--aw-accent); }
+        .aw-item.is-ai .aw-highlights li::marker { color: var(--aw-ai); }
+
+        .aw-empty {
+            background: var(--aw-card);
+            border: 1px dashed var(--aw-border);
+            border-radius: 16px;
+            padding: 34px 20px;
+            text-align: center;
+            color: var(--aw-muted);
+            font-size: 14px;
+        }
+
+        /* Footer */
+        .aw-footer {
+            background: #fff;
+            border-top: 1px solid var(--aw-border);
+        }
+        .aw-footer-inner {
+            max-width: 1160px;
+            margin: 0 auto;
+            padding: 26px 18px 22px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+        .aw-footer-links {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px 20px;
+        }
+        .aw-footer-links a {
+            text-decoration: none;
+            font-size: 13.5px;
+            font-weight: 600;
+            color: var(--aw-muted);
+        }
+        .aw-footer-links a:hover,
+        .aw-footer-links a.active { color: var(--aw-accent); }
+        .aw-footer-copy {
+            font-size: 12.5px;
+            color: #64748b;
+            border-top: 1px solid #f1f5f9;
+            padding-top: 12px;
+        }
+
+        @media (max-width: 920px) {
+            .aw-layout { grid-template-columns: 1fr; }
+            .aw-cal-card { position: static; }
+        }
+        @media (max-width: 600px) {
+            .aw-hero { padding: 22px 18px; }
+            .aw-stats { grid-template-columns: 1fr 1fr; }
+            .aw-stats .aw-stat:last-child { grid-column: 1 / -1; }
+            .aw-cal-controls { grid-template-columns: 1fr; }
+            .aw-search-row { flex-direction: column; align-items: stretch; }
+            .aw-hide-sm { display: none; }
+        }
+    </style>
+</head>
+<body>
+    <header class="aw-topbar">
+        <div class="aw-topbar-inner">
+            <a href="/" class="aw-brand">
+                <span class="aw-brand-logo" id="topLogo">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+                </span>
+                <span class="aw-brand-name" id="topName">Platform History</span>
+            </a>
+            <div class="aw-nav">
+                <a href="/about" class="aw-btn" data-i18n="aboutUs">About Us</a>
+                <a href="/" class="aw-btn aw-hide-sm" data-i18n="home">Home</a>
+                <div class="aw-lang" role="group" aria-label="Language">
+                    <button type="button" id="langBn" onclick="setPageLang('bn')">বাংলা</button>
+                    <button type="button" id="langEn" class="active" onclick="setPageLang('en')">EN</button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main class="aw-wrap">
+        <!-- Hero Summary -->
+        <section class="aw-hero">
+            <div class="aw-eyebrow" data-i18n="eyebrow">Verified Release & Feature History</div>
+            <h1 data-i18n="pageTitle">About This Website</h1>
+            <p data-i18n="pageDesc">A transparent chronological record of major features, upgrades, and innovations launched on this platform from Day 1 to today.</p>
+            <div class="aw-stats">
+                <div class="aw-stat">
+                    <div class="aw-stat-label" data-i18n="launchDateLabel">Launch Date</div>
+                    <div class="aw-stat-val" id="statLaunch">—</div>
+                </div>
+                <div class="aw-stat">
+                    <div class="aw-stat-label" data-i18n="lastUpdatedLabel">Last Major Update</div>
+                    <div class="aw-stat-val" id="statUpdated">—</div>
+                </div>
+                <div class="aw-stat">
+                    <div class="aw-stat-label" data-i18n="totalMilestonesLabel">Major Milestones</div>
+                    <div class="aw-stat-val" id="statTotal">—</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Embedded Calendar + Timeline -->
+        <div class="aw-layout">
+            <!-- Custom Built-In Interactive Calendar -->
+            <aside class="aw-cal-card" aria-label="Milestone Calendar">
+                <div class="aw-cal-title-row">
+                    <div class="aw-cal-title">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
+                        <span data-i18n="calendarTitle">Update Calendar</span>
+                    </div>
+                    <button type="button" class="aw-jump-chip" id="btnShowAllTop" onclick="clearDateFilter()" data-i18n="showAll">Show All</button>
+                </div>
+
+                <!-- Two Separate Arrow Pairs: Month & Year -->
+                <div class="aw-cal-controls">
+                    <div class="aw-ctrl-pair" aria-label="Month selector">
+                        <button type="button" class="aw-ctrl-btn" onclick="shiftMonth(-1)" title="Previous Month">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m15 18-6-6 6-6"/></svg>
+                        </button>
+                        <span class="aw-ctrl-label" id="calMonthLabel">Month</span>
+                        <button type="button" class="aw-ctrl-btn" onclick="shiftMonth(1)" title="Next Month">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m9 18 6-6-6-6"/></svg>
+                        </button>
+                    </div>
+                    <div class="aw-ctrl-pair" aria-label="Year selector">
+                        <button type="button" class="aw-ctrl-btn" onclick="shiftYear(-1)" title="Previous Year">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m15 18-6-6 6-6"/></svg>
+                        </button>
+                        <span class="aw-ctrl-label" id="calYearLabel">2026</span>
+                        <button type="button" class="aw-ctrl-btn" onclick="shiftYear(1)" title="Next Year">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m9 18 6-6-6-6"/></svg>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="aw-weekdays" id="calWeekdays"></div>
+                <div class="aw-days" id="calDays"></div>
+
+                <div class="aw-month-note">
+                    <span id="calMonthSummary">—</span>
+                    <span style="display:inline-flex;align-items:center;gap:6px;font-weight:700;">
+                        <span style="width:8px;height:8px;border-radius:50%;background:var(--aw-accent);display:inline-block;"></span>
+                        <span style="width:8px;height:8px;border-radius:50%;background:var(--aw-ai);display:inline-block;"></span>
+                    </span>
+                </div>
+
+                <div class="aw-jump-row">
+                    <button type="button" class="aw-jump-chip" onclick="jumpToDate('2026-07-21')" data-i18n="jumpLaunch">Launch Day</button>
+                    <button type="button" class="aw-jump-chip ai" onclick="jumpToDate('2026-10-06')" data-i18n="jumpAiStart">AI Installed</button>
+                    <button type="button" class="aw-jump-chip ai" onclick="jumpToLatest()" data-i18n="jumpLatest">Latest Update</button>
+                </div>
+
+                <div class="aw-kbd-hint">
+                    <span class="aw-kbd">←</span><span class="aw-kbd">→</span> <span data-i18n="kbdMonth">Month</span>
+                    <span>·</span>
+                    <span class="aw-kbd">↑</span><span class="aw-kbd">↓</span> <span data-i18n="kbdYear">Year</span>
+                </div>
+            </aside>
+
+            <!-- Search + Line-by-Line Timeline -->
+            <section id="timelineSection">
+                <div class="aw-toolbar">
+                    <div class="aw-search-row">
+                        <div class="aw-search-box">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                            <input type="text" class="aw-search-input" id="searchInput" placeholder="Search updates by feature, keyword, or date..." oninput="onSearchInput()" />
+                            <button type="button" class="aw-search-clear" id="searchClearBtn" onclick="clearSearch()" aria-label="Clear search">×</button>
+                        </div>
+                        <button type="button" class="aw-sort-btn" id="sortToggleBtn" onclick="toggleSort()">Newest First</button>
+                    </div>
+                    <div class="aw-cats" id="catPills"></div>
+                </div>
+
+                <div class="aw-active-filter" id="activeFilterBar">
+                    <span id="activeFilterText"></span>
+                    <button type="button" onclick="clearDateFilter()" data-i18n="showAll">Show All</button>
+                </div>
+
+                <div class="aw-timeline" id="timelineList">
+                    <div class="aw-empty" data-i18n="loading">Loading milestone timeline...</div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <footer class="aw-footer">
+        <div class="aw-footer-inner">
+            <div class="aw-footer-links">
+                <a href="/" data-i18n="home">Home</a>
+                <a href="/shop" data-i18n="shop">Shop</a>
+                <a href="/track" data-i18n="track">Track Order</a>
+                <a href="/policies" data-i18n="policies">Policies & Terms</a>
+                <a href="/return-policy" data-i18n="returnPolicy">Return Policy</a>
+                <a href="/about" data-i18n="aboutUs">About Us</a>
+                <a href="/about-website" class="active" data-i18n="aboutWebsite">About This Website</a>
+            </div>
+            <div class="aw-footer-copy" id="footerCopy">© Store. All rights reserved.</div>
+        </div>
+    </footer>
+
+    <script>
+        (function() {
+            var MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+            var MONTHS_BN = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
+            var WEEKDAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+            var WEEKDAYS_BN = ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহ', 'শুক্র', 'শনি'];
+
+            var I18N = {
+                en: {
+                    home: 'Home',
+                    shop: 'Shop',
+                    track: 'Track Order',
+                    policies: 'Policies & Terms',
+                    returnPolicy: 'Return Policy',
+                    aboutUs: 'About Us',
+                    aboutWebsite: 'About This Website',
+                    eyebrow: 'Verified Release & Feature History',
+                    pageTitle: 'About This Website',
+                    pageDesc: 'A transparent chronological record of major features, upgrades, and innovations launched on this platform from Day 1 to today.',
+                    launchDateLabel: 'Launch Date',
+                    lastUpdatedLabel: 'Last Major Update',
+                    totalMilestonesLabel: 'Major Milestones',
+                    calendarTitle: 'Update Calendar',
+                    showAll: 'Show All',
+                    jumpLaunch: 'Launch Day',
+                    jumpAiStart: 'AI Installed',
+                    jumpLatest: 'Latest Update',
+                    kbdMonth: 'Month',
+                    kbdYear: 'Year',
+                    searchPlaceholder: 'Search updates by feature, keyword, or date...',
+                    newestFirst: 'Newest First',
+                    oldestFirst: 'Oldest First',
+                    loading: 'Loading milestone timeline...',
+                    noMatches: 'No major updates match your current filter.',
+                    filteredDatePrefix: 'Showing updates for ',
+                    updatesThisMonth: ' major update(s) in this month',
+                    noUpdatesThisMonth: 'No major updates in this month'
+                },
+                bn: {
+                    home: 'হোম',
+                    shop: 'শপ',
+                    track: 'অর্ডার ট্র্যাক',
+                    policies: 'নীতিমালা ও শর্তাবলী',
+                    returnPolicy: 'রিটার্ন পলিসি',
+                    aboutUs: 'আমাদের সম্পর্কে',
+                    aboutWebsite: 'এই ওয়েবসাইট সম্পর্কে',
+                    eyebrow: 'যাচাইকৃত রিলিজ ও ফিচার ইতিহাস',
+                    pageTitle: 'এই ওয়েবসাইট সম্পর্কে',
+                    pageDesc: 'প্রথম দিন থেকে আজ পর্যন্ত এই প্ল্যাটফর্মে যুক্ত হওয়া সকল বড় ফিচার, আপগ্রেড ও উদ্ভাবনের তারিখভিত্তিক পূর্ণাঙ্গ ইতিহাস।',
+                    launchDateLabel: 'লঞ্চের তারিখ',
+                    lastUpdatedLabel: 'সর্বশেষ বড় আপডেট',
+                    totalMilestonesLabel: 'মোট বড় মাইলস্টোন',
+                    calendarTitle: 'আপডেট ক্যালেন্ডার',
+                    showAll: 'সব দেখুন',
+                    jumpLaunch: 'লঞ্চের দিন',
+                    jumpAiStart: 'AI ইনস্টল',
+                    jumpLatest: 'সর্বশেষ আপডেট',
+                    kbdMonth: 'মাস',
+                    kbdYear: 'বছর',
+                    searchPlaceholder: 'ফিচার, কি-ওয়ার্ড বা তারিখ দিয়ে খুঁজুন...',
+                    newestFirst: 'নতুন আগে',
+                    oldestFirst: 'পুরোনো আগে',
+                    loading: 'মাইলস্টোন টাইমলাইন লোড হচ্ছে...',
+                    noMatches: 'এই ফিল্টারে কোনো বড় আপডেট পাওয়া যায়নি।',
+                    filteredDatePrefix: 'নির্বাচিত তারিখের আপডেট: ',
+                    updatesThisMonth: 'টি বড় আপডেট রয়েছে এই মাসে',
+                    noUpdatesThisMonth: 'এই মাসে কোনো বড় আপডেট নেই'
+                }
+            };
+
+            var CAT_BN = {
+                'All': 'সব',
+                'AI': 'AI',
+                'Storefront': 'স্টোরফ্রন্ট',
+                'Checkout': 'চেকআউট',
+                'Admin': 'অ্যাডমিন',
+                'Performance & SEO': 'পারফরম্যান্স ও SEO'
+            };
+
+            var lang = 'en';
+            var changelog = { launchDate: '2026-07-21', lastUpdated: '2026-12-27', categories: ['All'], milestones: [] };
+            var dateMap = {}; // YYYY-MM-DD -> Milestone[]
+            var calYear = 2026;
+            var calMonth = 11; // 0-indexed (11 = December)
+            var selectedDate = '';
+            var activeCategory = 'All';
+            var sortOrder = 'desc';
+            var searchQuery = '';
+
+            function t(k) { return (I18N[lang] && I18N[lang][k]) || I18N.en[k] || k; }
+            function esc(str) {
+                return String(str == null ? '' : str)
+                    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+            }
+            function pad2(n) { return n < 10 ? '0' + n : String(n); }
+            function formatDateHuman(iso) {
+                if (!iso || iso.length < 10) return iso || '—';
+                var parts = iso.split('-');
+                var y = parts[0], m = parseInt(parts[1], 10) - 1, d = parseInt(parts[2], 10);
+                var mName = (lang === 'bn' ? MONTHS_BN : MONTHS_EN)[m] || parts[1];
+                return d + ' ' + mName + ' ' + y;
+            }
+
+            function hydrateStoreBrandFromCache() {
+                try {
+                    var fallback = (typeof CONFIG !== 'undefined' && CONFIG.STORE_NAME) ? CONFIG.STORE_NAME : window.location.hostname;
+                    var storeName = fallback || 'Our Store';
+                    var logoUrl = '';
+                    for (var i = 0; i < localStorage.length; i++) {
+                        var k = localStorage.key(i);
+                        if (k && k.indexOf('__fbr_master_json_5m_') === 0) {
+                            var p = JSON.parse(localStorage.getItem(k) || 'null');
+                            var payload = p && (p.data || p);
+                            if (payload && payload.settings) {
+                                if (payload.settings.store_name) storeName = payload.settings.store_name;
+                                if (payload.settings.logo_url) logoUrl = payload.settings.logo_url;
+                                break;
+                            }
+                        }
+                    }
+                    document.getElementById('topName').textContent = storeName;
+                    document.getElementById('footerCopy').textContent = '© ' + new Date().getFullYear() + ' ' + storeName + '. All rights reserved.';
+                    if (logoUrl) {
+                        document.getElementById('topLogo').innerHTML = '<img src="' + esc(logoUrl) + '" alt="' + esc(storeName) + '">';
+                    }
+                } catch (e) {}
+            }
+
+            function detectInitialLang() {
+                try {
+                    var saved = localStorage.getItem('rx_lang') || localStorage.getItem('site_lang');
+                    if (saved === 'bn' || saved === 'en') return saved;
+                    if (typeof CONFIG !== 'undefined' && CONFIG.DEFAULT_LANG === 'bn') return 'bn';
+                } catch (e) {}
+                return 'en';
+            }
+
+            function applyStaticI18n() {
+                document.documentElement.lang = lang;
+                document.getElementById('langBn').classList.toggle('active', lang === 'bn');
+                document.getElementById('langEn').classList.toggle('active', lang === 'en');
+                var nodes = document.querySelectorAll('[data-i18n]');
+                for (var i = 0; i < nodes.length; i++) {
+                    var k = nodes[i].getAttribute('data-i18n');
+                    if (k) nodes[i].textContent = t(k);
+                }
+                document.getElementById('searchInput').placeholder = t('searchPlaceholder');
+                document.getElementById('sortToggleBtn').textContent = sortOrder === 'desc' ? t('newestFirst') : t('oldestFirst');
+                document.title = t('pageTitle') + ' — ' + (document.getElementById('topName').textContent || 'History');
+            }
+
+            window.setPageLang = function(next) {
+                lang = next === 'bn' ? 'bn' : 'en';
+                try { localStorage.setItem('rx_lang', lang); } catch (e) {}
+                applyStaticI18n();
+                renderStats();
+                renderCategories();
+                renderCalendar();
+                renderTimeline();
+            };
+
+            function renderStats() {
+                document.getElementById('statLaunch').textContent = formatDateHuman(changelog.launchDate);
+                document.getElementById('statUpdated').textContent = formatDateHuman(changelog.lastUpdated);
+                document.getElementById('statTotal').textContent = String((changelog.milestones || []).length);
+            }
+
+            function renderCategories() {
+                var cats = changelog.categories && changelog.categories.length ? changelog.categories : ['All'];
+                document.getElementById('catPills').innerHTML = cats.map(function(cat) {
+                    var label = lang === 'bn' ? (CAT_BN[cat] || cat) : cat;
+                    return '<button type="button" class="aw-cat-pill' + (activeCategory === cat ? ' active' : '') + '" onclick="selectCategory(\'' + esc(cat) + '\')">' + esc(label) + '</button>';
+                }).join('');
+            }
+
+            window.selectCategory = function(cat) {
+                activeCategory = cat;
+                renderCategories();
+                renderTimeline();
+            };
+
+            window.toggleSort = function() {
+                sortOrder = sortOrder === 'desc' ? 'asc' : 'desc';
+                document.getElementById('sortToggleBtn').textContent = sortOrder === 'desc' ? t('newestFirst') : t('oldestFirst');
+                renderTimeline();
+            };
+
+            window.onSearchInput = function() {
+                var input = document.getElementById('searchInput');
+                searchQuery = (input.value || '').trim().toLowerCase();
+                document.getElementById('searchClearBtn').style.display = searchQuery ? 'inline-flex' : 'none';
+                renderTimeline();
+            };
+
+            window.clearSearch = function() {
+                document.getElementById('searchInput').value = '';
+                searchQuery = '';
+                document.getElementById('searchClearBtn').style.display = 'none';
+                renderTimeline();
+            };
+
+            window.clearDateFilter = function() {
+                selectedDate = '';
+                renderCalendar();
+                renderTimeline();
+            };
+
+            window.shiftMonth = function(delta) {
+                var d = new Date(calYear, calMonth + delta, 1);
+                calYear = d.getFullYear();
+                calMonth = d.getMonth();
+                renderCalendar();
+            };
+
+            window.shiftYear = function(delta) {
+                calYear = Math.max(2020, Math.min(2099, calYear + delta));
+                renderCalendar();
+            };
+
+            window.jumpToDate = function(iso) {
+                if (!iso) return;
+                var parts = iso.split('-');
+                calYear = parseInt(parts[0], 10);
+                calMonth = parseInt(parts[1], 10) - 1;
+                selectedDate = iso;
+                renderCalendar();
+                renderTimeline();
+                scrollToTimeline();
+            };
+
+            window.jumpToLatest = function() {
+                window.jumpToDate(changelog.lastUpdated || '2026-12-27');
+            };
+
+            function scrollToTimeline() {
+                var el = document.getElementById('timelineSection');
+                if (el && window.innerWidth <= 920) {
+                    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            }
+
+            window.onDayClick = function(iso) {
+                if (!dateMap[iso]) return;
+                selectedDate = selectedDate === iso ? '' : iso;
+                renderCalendar();
+                renderTimeline();
+                if (selectedDate) scrollToTimeline();
+            };
+
+            function renderCalendar() {
+                var months = lang === 'bn' ? MONTHS_BN : MONTHS_EN;
+                var wds = lang === 'bn' ? WEEKDAYS_BN : WEEKDAYS_EN;
+                document.getElementById('calMonthLabel').textContent = months[calMonth];
+                document.getElementById('calYearLabel').textContent = String(calYear);
+                document.getElementById('calWeekdays').innerHTML = wds.map(function(w) {
+                    return '<div class="aw-wd">' + esc(w) + '</div>';
+                }).join('');
+
+                var firstDay = new Date(calYear, calMonth, 1).getDay();
+                var daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+                var now = new Date();
+                var todayIso = now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
+                var monthPrefix = calYear + '-' + pad2(calMonth + 1) + '-';
+                var monthCount = 0;
+
+                var cells = [];
+                for (var e = 0; e < firstDay; e++) {
+                    cells.push('<div class="aw-day empty"></div>');
+                }
+                for (var day = 1; day <= daysInMonth; day++) {
+                    var iso = monthPrefix + pad2(day);
+                    var items = dateMap[iso] || [];
+                    if (items.length > 0) monthCount += items.length;
+                    var isAi = items.some(function(x) { return x.category === 'AI'; });
+                    var cls = ['aw-day'];
+                    if (items.length > 0) cls.push('has-update');
+                    if (isAi) cls.push('is-ai');
+                    if (selectedDate === iso) cls.push('selected');
+                    if (iso === todayIso) cls.push('today');
+                    var title = items.length ? (iso + ' — ' + (lang === 'bn' ? items[0].title_bn : items[0].title_en)) : iso;
+                    if (items.length > 0) {
+                        cells.push('<button type="button" class="' + cls.join(' ') + '" title="' + esc(title) + '" onclick="onDayClick(\'' + iso + '\')">' +
+                            '<span>' + day + '</span><span class="aw-day-dot"></span></button>');
+                    } else {
+                        cells.push('<div class="' + cls.join(' ') + '">' + day + '</div>');
+                    }
+                }
+                document.getElementById('calDays').innerHTML = cells.join('');
+                document.getElementById('calMonthSummary').textContent = monthCount > 0
+                    ? (monthCount + t('updatesThisMonth'))
+                    : t('noUpdatesThisMonth');
+            }
+
+            function renderTimeline() {
+                var filterBar = document.getElementById('activeFilterBar');
+                if (selectedDate) {
+                    filterBar.style.display = 'flex';
+                    document.getElementById('activeFilterText').textContent = t('filteredDatePrefix') + formatDateHuman(selectedDate);
+                } else {
+                    filterBar.style.display = 'none';
+                }
+
+                var list = (changelog.milestones || []).slice().filter(function(m) {
+                    if (selectedDate && m.date !== selectedDate) return false;
+                    if (activeCategory !== 'All' && m.category !== activeCategory) return false;
+                    if (searchQuery) {
+                        var hay = [
+                            m.date, m.category, m.badge,
+                            m.title_en, m.title_bn,
+                            m.summary_en, m.summary_bn,
+                            (m.highlights_en || []).join(' '),
+                            (m.highlights_bn || []).join(' ')
+                        ].join(' ').toLowerCase();
+                        if (hay.indexOf(searchQuery) === -1) return false;
+                    }
+                    return true;
+                });
+
+                list.sort(function(a, b) {
+                    return sortOrder === 'desc' ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date);
+                });
+
+                var container = document.getElementById('timelineList');
+                if (!list.length) {
+                    container.innerHTML = '<div class="aw-empty">' + esc(t('noMatches')) + '</div>';
+                    return;
+                }
+
+                container.innerHTML = list.map(function(m) {
+                    var title = lang === 'bn' ? (m.title_bn || m.title_en) : (m.title_en || m.title_bn);
+                    var summary = lang === 'bn' ? (m.summary_bn || m.summary_en) : (m.summary_en || m.summary_bn);
+                    var hl = lang === 'bn' ? (m.highlights_bn || m.highlights_en || []) : (m.highlights_en || m.highlights_bn || []);
+                    var catLabel = lang === 'bn' ? (CAT_BN[m.category] || m.category) : m.category;
+                    var isAi = m.category === 'AI';
+                    return '<article class="aw-item' + (isAi ? ' is-ai' : '') + '">' +
+                        '<div class="aw-item-meta">' +
+                            '<span class="aw-date-chip">' + esc(formatDateHuman(m.date)) + '</span>' +
+                            '<span class="aw-badge">' + esc(m.badge || 'Release') + '</span>' +
+                            '<span class="aw-cat-tag">' + esc(catLabel) + '</span>' +
+                        '</div>' +
+                        '<h3>' + esc(title) + '</h3>' +
+                        '<p class="aw-item-summary">' + esc(summary) + '</p>' +
+                        (hl.length ? '<ul class="aw-highlights">' + hl.map(function(item) { return '<li>' + esc(item) + '</li>'; }).join('') + '</ul>' : '') +
+                    '</article>';
+                }).join('');
+            }
+
+            // Keyboard Navigation: Left/Right -> Month, Up/Down or Shift+Left/Right -> Year
+            document.addEventListener('keydown', function(e) {
+                var tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+                if (tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable)) return;
+                if (e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    if (e.shiftKey) window.shiftYear(-1); else window.shiftMonth(-1);
+                } else if (e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    if (e.shiftKey) window.shiftYear(1); else window.shiftMonth(1);
+                } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    window.shiftYear(1);
+                } else if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    window.shiftYear(-1);
+                }
+            });
+
+            function loadChangelog() {
+                fetch('/assets/data/website-changelog.json', { cache: 'no-cache' })
+                    .then(function(r) {
+                        if (!r.ok) throw new Error('HTTP ' + r.status);
+                        return r.json();
+                    })
+                    .then(function(data) {
+                        changelog = data || changelog;
+                        dateMap = {};
+                        (changelog.milestones || []).forEach(function(m) {
+                            if (!m || !m.date) return;
+                            if (!dateMap[m.date]) dateMap[m.date] = [];
+                            dateMap[m.date].push(m);
+                        });
+                        // Open calendar directly on the latest major update month/year
+                        var anchor = changelog.lastUpdated || '2026-12-27';
+                        var parts = anchor.split('-');
+                        if (parts.length >= 2) {
+                            calYear = parseInt(parts[0], 10);
+                            calMonth = parseInt(parts[1], 10) - 1;
+                        }
+                        renderStats();
+                        renderCategories();
+                        renderCalendar();
+                        renderTimeline();
+                    })
+                    .catch(function() {
+                        document.getElementById('timelineList').innerHTML = '<div class="aw-empty">Unable to load milestone timeline right now.</div>';
+                    });
+            }
+
+            lang = detectInitialLang();
+            hydrateStoreBrandFromCache();
+            applyStaticI18n();
+            loadChangelog();
+        })();
+    </script>
+</body>
+</html>
