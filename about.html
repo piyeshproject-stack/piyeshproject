@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="/assets/css/style.css">
     <script>document.write('<link rel="stylesheet" href="/assets/css/theme.css?v=' + Date.now() + '">');</script>
     <script src="/assets/js/config.js"></script>
-    <script src="/assets/js/brand-context.js"></script>
+    <script src="/assets/js/brand-context.js?v=20261227p"></script>
     <style>
         :root {
             --ab-bg: #f5f6f8;
@@ -1000,9 +1000,10 @@
                 // Brands section (if multi-brand data is available)
                 var brandsSec = document.getElementById('brandsSection');
                 var brandsEl = document.getElementById('brandsContainer');
-                if (Array.isArray(brands) && brands.length > 0) {
+                var activeBrands = Array.isArray(brands) ? brands.filter(function(b) { return b && b.slug && b.name; }) : [];
+                if (activeBrands.length > 0) {
                     brandsSec.style.display = 'block';
-                    brandsEl.innerHTML = brands.filter(function(b) { return b && b.slug && b.name; }).map(function(b) {
+                    brandsEl.innerHTML = activeBrands.map(function(b) {
                         var img = b.logo_url ? '<img src="' + esc(b.logo_url) + '" alt="' + esc(b.name) + '">' : '';
                         return '<a class="ab-brand-card" href="/' + esc(b.slug) + '/">' +
                             img +
@@ -1015,6 +1016,22 @@
                 } else {
                     brandsSec.style.display = 'none';
                 }
+
+                // Expose structured About Us profile for on-demand AI Copilot reading
+                window.__RX_ABOUT_DATA__ = {
+                    store_name: storeName,
+                    description: storeDesc,
+                    website_url: siteOrigin,
+                    about_url: '/about',
+                    about_website_url: '/about-website',
+                    store_address: address || '',
+                    store_map_link: mapLink || '',
+                    phone: phoneVal || '',
+                    email: emailVal || '',
+                    whatsapp: waVal || '',
+                    social_links: socials.map(function(item) { return { name: item.name, url: item.href }; }),
+                    brands: activeBrands.map(function(b) { return { name: b.name, slug: b.slug, url: '/' + b.slug + '/', tagline: b.tagline || '' }; })
+                };
             }
 
             function readCachedStoreData() {
@@ -1076,6 +1093,6 @@
             fetchFreshSettings();
         })();
     </script>
-    <script src="/assets/js/whatsapp-float.js?v=20261227o"></script>
+    <script src="/assets/js/whatsapp-float.js?v=20261227p"></script>
 </body>
 </html>

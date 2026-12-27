@@ -1759,6 +1759,9 @@
             '    - Policy Pages Directory (NEVER guess policy rules; silently fetch first!):\n' +
             '      * Return & Exchange Policy -> fetch_device_data(target="policy", url_or_query="return")\n' +
             '      * Privacy / Terms / Shipping / Refund Policy -> fetch_device_data(target="policy", url_or_query="privacy")\n' +
+            '      * About Us / Store Location / Social Links / Contact -> fetch_device_data(target="about") (returns store info, social media URLs, address/map, and links /about & /about-website)\n' +
+            '      * About This Website / Feature History / Updates -> fetch_device_data(target="website_history", url_or_query="<optional keyword or YYYY-MM-DD>") (returns platform launch date, AI evolution, matching features, and link /about-website)\n' +
+            '    - When answering About/History questions, share the relevant clean path (/about or /about-website) or offer to open it with navigate_page.\n' +
             '    - Single Product Full Details -> fetch_device_data(target="product_details", url_or_query="<product_id or /product?id=...>")\n' +
             '    - Live Coupons / Cart / Products / Any Page -> fetch_device_data(target="coupons" | "cart" | "products" | "page_url", url_or_query=...)\n' +
             '13. ORDER TRACKING: Use track_my_order(order_id, phone) when customer wants order status. If from_cache=true, clearly say this is the latest cached update (data refreshes quickly) and direct them to click the live tracking button below for real-time courier status.\n' +
@@ -1785,7 +1788,7 @@
         { name: 'show_products', description: 'Show matching products immediately on /shop (unlimited by default) or open single /product?id=.... Pass confirm_leave_checkout=true ONLY if user agreed to leave checkout.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } }, query: { type: 'STRING' }, sort: { type: 'STRING', description: 'popular | price_low | price_high | sale' }, limit: { type: 'NUMBER', description: '0 = show all matching items' }, title: { type: 'STRING' }, total_available: { type: 'NUMBER' }, confirm_leave_checkout: { type: 'BOOLEAN' } } } },
         { name: 'highlight_products', description: 'Highlight 1-3 product cards on current page with #1, #2, #3 badges.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['product_ids'] } },
         { name: 'open_product', description: 'Open product page inside persistent stage. On /checkout, MUST pass confirm_leave_checkout=true only after asking user.', parameters: { type: 'OBJECT', properties: { product_id: { type: 'STRING' }, confirm_leave_checkout: { type: 'BOOLEAN' } }, required: ['product_id'] } },
-        { name: 'fetch_device_data', description: 'Silently fetch on-demand store data ONLY when asked: policy pages (return/privacy/terms/shipping/refund), full single-product details, live coupons, cart items, product search, or any same-origin URL without leaving the current page.', parameters: { type: 'OBJECT', properties: { target: { type: 'STRING', description: 'policy | product_details | coupons | cart | products | page_url' }, url_or_query: { type: 'STRING', description: 'Policy name/path (return | privacy | /return-policy | /policies), product ID or URL, search query, or same-origin URL' } }, required: ['target'] } },
+        { name: 'fetch_device_data', description: 'Silently fetch on-demand store data ONLY when asked: policy pages (return/privacy/terms/shipping/refund), official About Us info & social links (about), About This Website feature history & timeline (website_history), full single-product details, live coupons, cart items, product search, or any same-origin URL without leaving the current page.', parameters: { type: 'OBJECT', properties: { target: { type: 'STRING', description: 'policy | about | website_history | product_details | coupons | cart | products | page_url' }, url_or_query: { type: 'STRING', description: 'Policy name/path, history keyword or YYYY-MM-DD date, product ID or URL, search query, or same-origin URL' } }, required: ['target'] } },
         { name: 'select_cart_items_for_checkout', description: 'Select a subset of cart items to check out (e.g. 2 out of 5) WITHOUT deleting any cart item.', parameters: { type: 'OBJECT', properties: { item_ids_or_queries: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['item_ids_or_queries'] } },
         { name: 'compare_products', description: 'Show side-by-side comparison card for 2 products.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['product_ids'] } },
         { name: 'select_variant', description: 'Select color/size/qty on product page (updates both currentQty and qtyInput).', parameters: { type: 'OBJECT', properties: { color: { type: 'STRING' }, size: { type: 'STRING' }, quantity: { type: 'NUMBER' } } } },
@@ -1800,7 +1803,7 @@
         { name: 'create_task_checklist', description: 'Create a visible step-by-step guided task checklist in the View Tasks taskbar before starting a multi-step goal (e.g. buying a product).', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, steps: { type: 'ARRAY', items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, label: { type: 'STRING' }, status: { type: 'STRING', description: 'pending | in_progress | waiting_user | done | skipped | failed' }, detail: { type: 'STRING' } }, required: ['id', 'label'] } } }, required: ['title', 'steps'] } },
         { name: 'update_task_step', description: 'Update the status/detail of a step in the active View Tasks checklist.', parameters: { type: 'OBJECT', properties: { task_id: { type: 'STRING' }, step_id: { type: 'STRING' }, status: { type: 'STRING', description: 'pending | in_progress | waiting_user | done | skipped | failed' }, detail: { type: 'STRING' } }, required: ['step_id', 'status'] } },
         { name: 'run_task_plan', description: 'Execute a multi-step ordered workflow silently in the background with a clean Task Box progress bar + tick and verified Website->AI ACK per step (payment step hard-blocked).', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, steps: { type: 'ARRAY', items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, label: { type: 'STRING' }, action: { type: 'STRING', description: 'fill_personal_info | fill_delivery_address | advance_step | apply_coupon | add_to_cart | open_product | navigate | show_products' }, args_json: { type: 'STRING', description: 'JSON object string of arguments for this step' } }, required: ['label', 'action'] } } }, required: ['title', 'steps'] } },
-        { name: 'navigate_page', description: 'Navigate to /shop, /cart, /checkout, /track, or / inside persistent stage. On /checkout, MUST pass confirm_leave_checkout=true only after asking user.', parameters: { type: 'OBJECT', properties: { path: { type: 'STRING' }, confirm_leave_checkout: { type: 'BOOLEAN' } }, required: ['path'] } }
+        { name: 'navigate_page', description: 'Navigate to /shop, /cart, /checkout, /track, /about, /about-website, /policies, /return-policy, or / inside persistent stage. On /checkout, MUST pass confirm_leave_checkout=true only after asking user.', parameters: { type: 'OBJECT', properties: { path: { type: 'STRING' }, confirm_leave_checkout: { type: 'BOOLEAN' } }, required: ['path'] } }
     ];
 
     function normLoc(s) {
@@ -2021,6 +2024,117 @@
                     items: matches.slice(0, 20).map(function (p) {
                         var desc = String(p.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220);
                         return { id: String(p.id), name: String(p.name || ''), price: getProductFinalPrice(p), discount: Number(p.flash_sale_price || 0), has_variants: hasRealVariants(p.variants), variants: normalizeVariants(p.variants), description: desc };
+                    })
+                };
+            }
+            if (tgt === 'about') {
+                if (!state.fetchedPageCache) state.fetchedPageCache = {};
+                if (state.fetchedPageCache['__about__']) {
+                    return Object.assign({ ok: true, from_cache: true }, state.fetchedPageCache['__about__']);
+                }
+                if (w.__RX_ABOUT_DATA__) {
+                    state.fetchedPageCache['__about__'] = w.__RX_ABOUT_DATA__;
+                    return Object.assign({ ok: true, from_cache: false }, w.__RX_ABOUT_DATA__);
+                }
+                try {
+                    var aboutSettings = null;
+                    var aboutBrands = [];
+                    var aboutDock = {};
+                    // Prefer cached master JSON to avoid unnecessary requests
+                    for (var ai = 0; ai < localStorage.length; ai++) {
+                        var ak = localStorage.key(ai);
+                        if (ak && ak.indexOf('__fbr_master_json_5m_') === 0) {
+                            var ap = JSON.parse(localStorage.getItem(ak) || 'null');
+                            var apd = ap && (ap.data || ap);
+                            if (apd && apd.settings) {
+                                aboutSettings = apd.settings;
+                                if (Array.isArray(apd.brands)) aboutBrands = apd.brands;
+                                if (apd.site_config && apd.site_config.support_dock) aboutDock = apd.site_config.support_dock;
+                                break;
+                            }
+                        }
+                    }
+                    if (!aboutSettings) {
+                        var freshResp = await fetch('/api/public-data?chunk=1', { headers: { Accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; });
+                        if (freshResp) {
+                            aboutSettings = freshResp.settings || (freshResp.data && freshResp.data.settings) || {};
+                            aboutBrands = freshResp.brands || (freshResp.data && freshResp.data.brands) || [];
+                            aboutDock = (freshResp.site_config && freshResp.site_config.support_dock) || {};
+                        }
+                    }
+                    aboutSettings = aboutSettings || {};
+                    var aiCfgObj = {};
+                    if (aboutSettings.ai_config) {
+                        try { aiCfgObj = typeof aboutSettings.ai_config === 'string' ? JSON.parse(aboutSettings.ai_config) : aboutSettings.ai_config; } catch (e) {}
+                    }
+                    if (aiCfgObj && aiCfgObj.supportDock) aboutDock = Object.assign({}, aiCfgObj.supportDock, aboutDock);
+                    var socLinks = [];
+                    if (aboutSettings.facebook_url) socLinks.push({ name: 'Facebook', url: aboutSettings.facebook_url });
+                    if (aboutSettings.instagram_url) socLinks.push({ name: 'Instagram', url: aboutSettings.instagram_url });
+                    if (aboutSettings.youtube_url) socLinks.push({ name: 'YouTube', url: aboutSettings.youtube_url });
+                    var aboutWa = aboutSettings.whatsapp_number || (aboutDock.whatsapp && aboutDock.whatsapp.value) || '';
+                    if (aboutWa) socLinks.push({ name: 'WhatsApp', url: 'https://wa.me/' + String(aboutWa).replace(/[^\d]/g, '') });
+                    var aboutTg = (aboutDock.telegram && aboutDock.telegram.value) || aboutSettings.telegram_url || '';
+                    if (aboutTg) socLinks.push({ name: 'Telegram', url: /^https?:\/\//i.test(aboutTg) ? aboutTg : ('https://t.me/' + String(aboutTg).replace(/^@+/, '')) });
+                    var aboutMap = aboutSettings.store_map_link || (aboutSettings.store_address ? ('https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(aboutSettings.store_address)) : '');
+                    var aboutObj = {
+                        about_url: '/about',
+                        about_website_url: '/about-website',
+                        website_url: window.location.origin,
+                        store_name: aboutSettings.store_name || (typeof CONFIG !== 'undefined' && CONFIG.STORE_NAME) || window.location.hostname,
+                        description: aboutSettings.footer_text || aboutSettings.seo_description || '',
+                        store_address: aboutSettings.store_address || '',
+                        store_map_link: aboutMap,
+                        phone: aboutSettings.support_phone || aboutSettings.store_phone || (aboutDock.phone && aboutDock.phone.value) || (aboutDock.call && aboutDock.call.value) || '',
+                        email: aboutSettings.support_email || aboutSettings.store_email || '',
+                        whatsapp: aboutWa,
+                        social_links: socLinks,
+                        brands: Array.isArray(aboutBrands) ? aboutBrands.filter(function (b) { return b && b.slug && b.name; }).map(function (b) { return { name: b.name, slug: b.slug, url: '/' + b.slug + '/' }; }) : []
+                    };
+                    state.fetchedPageCache['__about__'] = aboutObj;
+                    return Object.assign({ ok: true, from_cache: false }, aboutObj);
+                } catch (e) {
+                    return { ok: false, about_url: '/about', about_website_url: '/about-website', reason: 'about_fetch_failed' };
+                }
+            }
+            if (tgt === 'website_history') {
+                if (!state.fetchedPageCache) state.fetchedPageCache = {};
+                var histData = state.fetchedPageCache['__website_history__'] || w.__RX_WEBSITE_HISTORY__ || null;
+                if (!histData) {
+                    try {
+                        histData = await fetch('/assets/data/website-changelog.json').then(function (r) { return r.ok ? r.json() : null; });
+                        if (histData) state.fetchedPageCache['__website_history__'] = histData;
+                    } catch (e) {
+                        histData = null;
+                    }
+                }
+                if (!histData || !Array.isArray(histData.milestones)) {
+                    return { ok: false, about_url: '/about', about_website_url: '/about-website', reason: 'history_fetch_failed' };
+                }
+                var hq = uq.toLowerCase();
+                var allMs = histData.milestones.slice();
+                var matchedMs = hq ? allMs.filter(function (m) {
+                    var hay = [m.date, m.category, m.badge, m.title_en, m.title_bn, m.summary_en, m.summary_bn, (m.highlights_en || []).join(' '), (m.highlights_bn || []).join(' ')].join(' ').toLowerCase();
+                    return hay.indexOf(hq) !== -1;
+                }) : allMs.filter(function (m) { return m.category === 'AI' || m.date === histData.lastUpdated || m.date === histData.launchDate; });
+                if (!matchedMs.length && hq) matchedMs = allMs.slice(-12);
+                var pickLang = state.lang === 'en' ? 'en' : 'bn';
+                return {
+                    ok: true,
+                    about_url: '/about',
+                    about_website_url: '/about-website',
+                    launch_date: histData.launchDate || '2026-07-21',
+                    last_updated: histData.lastUpdated || '2026-12-27',
+                    total_features: allMs.length,
+                    ai_summary: (histData.aiSummary && (histData.aiSummary[pickLang] || histData.aiSummary.en)) || '',
+                    matched_count: matchedMs.length,
+                    items: matchedMs.slice(-18).map(function (m) {
+                        return {
+                            date: m.date,
+                            category: m.category,
+                            title: pickLang === 'en' ? (m.title_en || m.title_bn) : (m.title_bn || m.title_en),
+                            summary: pickLang === 'en' ? (m.summary_en || m.summary_bn) : (m.summary_bn || m.summary_en)
+                        };
                     })
                 };
             }

@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="/assets/css/style.css">
     <script>document.write('<link rel="stylesheet" href="/assets/css/theme.css?v=' + Date.now() + '">');</script>
     <script src="/assets/js/config.js"></script>
-    <script src="/assets/js/brand-context.js"></script>
+    <script src="/assets/js/brand-context.js?v=20261227p"></script>
     <style>
         :root {
             --aw-bg: #f4f6f9;
@@ -329,6 +329,33 @@
             background: currentColor;
             position: absolute;
             bottom: 4px;
+        }
+        .aw-day-cnt {
+            position: absolute;
+            top: 2px;
+            right: 3px;
+            font-size: 9px;
+            font-weight: 900;
+            line-height: 1;
+            min-width: 13px;
+            height: 13px;
+            padding: 0 3px;
+            border-radius: 999px;
+            background: currentColor;
+            color: #fff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .aw-day.selected .aw-day-cnt {
+            background: rgba(255, 255, 255, 0.25);
+            color: #fff;
+        }
+        .aw-results-count {
+            font-size: 12.5px;
+            font-weight: 700;
+            color: var(--aw-muted);
+            margin: 0 0 12px 2px;
         }
         .aw-day.today {
             box-shadow: inset 0 0 0 1.5px #0f172a;
@@ -788,6 +815,8 @@
                     <button type="button" onclick="clearDateFilter()" data-i18n="showAll">Show All</button>
                 </div>
 
+                <div class="aw-results-count" id="resultsCountBar"></div>
+
                 <div class="aw-timeline" id="timelineList">
                     <div class="aw-empty" data-i18n="loading">Loading milestone timeline...</div>
                 </div>
@@ -1090,10 +1119,13 @@
                     if (isAi) cls.push('is-ai');
                     if (selectedDate === iso) cls.push('selected');
                     if (iso === todayIso) cls.push('today');
-                    var title = items.length ? (iso + ' — ' + (lang === 'bn' ? items[0].title_bn : items[0].title_en)) : iso;
+                    var title = items.length
+                        ? (iso + ' (' + items.length + '): ' + (lang === 'bn' ? items[0].title_bn : items[0].title_en))
+                        : iso;
                     if (items.length > 0) {
+                        var cntHtml = items.length > 1 ? '<span class="aw-day-cnt">' + items.length + '</span>' : '';
                         cells.push('<button type="button" class="' + cls.join(' ') + '" title="' + esc(title) + '" onclick="onDayClick(\'' + iso + '\')">' +
-                            '<span>' + day + '</span><span class="aw-day-dot"></span></button>');
+                            cntHtml + '<span>' + day + '</span><span class="aw-day-dot"></span></button>');
                     } else {
                         cells.push('<div class="' + cls.join(' ') + '">' + day + '</div>');
                     }
@@ -1132,6 +1164,19 @@
                 list.sort(function(a, b) {
                     return sortOrder === 'desc' ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date);
                 });
+
+                var countBar = document.getElementById('resultsCountBar');
+                if (countBar) {
+                    if (selectedDate) {
+                        countBar.textContent = lang === 'bn'
+                            ? (formatDateHuman(selectedDate) + ' তারিখে ' + list.length + 'টি ফিচার দেখানো হচ্ছে')
+                            : ('Showing ' + list.length + ' feature(s) on ' + formatDateHuman(selectedDate));
+                    } else {
+                        countBar.textContent = lang === 'bn'
+                            ? ('মোট ' + list.length + 'টি ফিচার বক্স দেখানো হচ্ছে')
+                            : ('Showing ' + list.length + ' feature box(es)');
+                    }
+                }
 
                 var container = document.getElementById('timelineList');
                 if (!list.length) {
@@ -1185,6 +1230,8 @@
                     })
                     .then(function(data) {
                         changelog = data || changelog;
+                        // Expose structured history for on-demand Storefront AI Copilot access
+                        window.__RX_WEBSITE_HISTORY__ = changelog;
                         dateMap = {};
                         (changelog.milestones || []).forEach(function(m) {
                             if (!m || !m.date) return;
@@ -1214,5 +1261,6 @@
             loadChangelog();
         })();
     </script>
+    <script src="/assets/js/whatsapp-float.js?v=20261227p"></script>
 </body>
 </html>

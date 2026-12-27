@@ -18,6 +18,8 @@
         'register': 1, 'forgot-password': 1, 'success': 1, 'invoice': 1, 'offline': 1,
         '404': 1, 'fraud-chack': 1, 'full-page-demo': 1, 'hero-v2-demo': 1,
         'pricing-section': 1, 'premium_e_commerce_pricing': 1, 'appwrite-schema-builder': 1,
+        // Public static/system routes must never be treated as multi-brand slugs (otherwise href="/" gets rewritten to /about/ or /about-website/)
+        'about': 1, 'about-website': 1, 'return-policy': 1, 'benchmark-report': 1, 'audio': 1, 'theme-studio': 1, 'rx-flag-studio': 1,
         'sitemap.xml': 1, 'robots.txt': 1, 'favicon.ico': 1, 'sw.js': 1, 'index.html': 1
     };
 
