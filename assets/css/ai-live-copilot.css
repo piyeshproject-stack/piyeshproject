@@ -394,6 +394,59 @@
     cursor: not-allowed;
     pointer-events: none;
 }
+
+/* Dedicated full Call Screen mode — hides chat messages & composer completely while call is active */
+.rx-ai-callscreen-controls {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin-top: 10px;
+}
+#rxAiPanel.call-screen-mode #rxAiBody,
+#rxAiPanel.call-screen-mode .rx-ai-foot,
+#rxAiPanel.call-screen-mode #rxAiStatusBar,
+#rxAiPanel.call-screen-mode #rxAiCallBar {
+    display: none !important;
+}
+#rxAiPanel.call-screen-mode #rxAiOrbStage {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 28px 20px;
+    border-bottom: 0;
+}
+#rxAiPanel.call-screen-mode .rx-ai-callscreen-controls {
+    display: flex;
+}
+.rx-ai-cs-btn {
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #0f172a;
+    border-radius: 999px;
+    padding: 10px 22px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+    transition: transform 0.14s ease, background 0.14s ease;
+}
+.rx-ai-cs-btn:hover { transform: translateY(-1px); background: #f8fafc; }
+.rx-ai-cs-btn.muted {
+    background: #f59e0b;
+    border-color: #f59e0b;
+    color: #ffffff;
+}
+.rx-ai-cs-btn.end {
+    background: #dc2626;
+    border-color: #dc2626;
+    color: #ffffff;
+}
+.rx-ai-cs-btn.end:hover { background: #b91c1c; }
 .rx-ai-input {
     flex: 1;
     min-width: 0;

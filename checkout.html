@@ -2172,9 +2172,25 @@ async function applyPromo(providedCode) {
     var payload = JSON.stringify({ code: code, items: cart, district: distVal, phone: phoneVal.trim() });
     var apiBase = (CONFIG.PROXY_API_URL || CONFIG.HF_API_BASE || '').replace(/\/+$/, '');
     var res = null;
+    var cleanCheck = String(code || '').split('|v1|')[0].trim().toUpperCase();
+    var isAiVoucher = /^(RX[0-9A-Z]{6}|RXAI\d{1,4})$/.test(cleanCheck);
+
+    // AI bargaining vouchers MUST verify against Cloudflare /api/verify-promo first so an
+    // older/un-restarted AlwaysData binary never rejects valid 8-char RX vouchers.
+    if (isAiVoucher) {
+        try {
+            var rAi = await fetch('/api/verify-promo', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                cache: 'no-store',
+                body: payload
+            });
+            res = await rAi.json().catch(function(){ return null; });
+        } catch(e) {}
+    }
 
     // 1. Primary: verify live against AlwaysData / Proxy Hosting (/verify-promo, zero cache)
-    if (apiBase) {
+    if (!res && apiBase) {
         try {
             var r1 = await fetch(apiBase + '/verify-promo', {
                 method: 'POST',
@@ -2526,7 +2542,8 @@ function placeOrder() {
             return;
         }
         var proxyBase = ((CONFIG.PROXY_API_URL || CONFIG.HF_API_BASE || '') + '').replace(/\/+$/, '');
-        var saveOrderUrl = proxyBase ? (proxyBase + '/save-order') : '/api/save-order';
+        var isAiOrd1 = Boolean(activePromoObj && activePromoObj.is_ai_private);
+        var saveOrderUrl = (!isAiOrd1 && proxyBase) ? (proxyBase + '/save-order') : '/api/save-order';
         var orderPayloadStr = JSON.stringify({ orderData: orderData, orders: splitOrders });
         insertPromise = saveOrderWithFallback(saveOrderUrl, '/api/save-order', orderPayloadStr)
             .then(function(data) {
@@ -2593,7 +2610,8 @@ function initiateGatewayPayment(orderId, total, orderData, splitOrders) {
             return Object.assign({}, o, { payment_status: 'Unpaid', status: 'Pending' });
         });
         var proxyBase2 = ((CONFIG.PROXY_API_URL || CONFIG.HF_API_BASE || '') + '').replace(/\/+$/, '');
-        var saveOrderUrl2 = proxyBase2 ? (proxyBase2 + '/save-order') : '/api/save-order';
+        var isAiOrd2 = Boolean(activePromoObj && activePromoObj.is_ai_private);
+        var saveOrderUrl2 = (!isAiOrd2 && proxyBase2) ? (proxyBase2 + '/save-order') : '/api/save-order';
         var bodyStr2 = JSON.stringify({ orderData: ordersPayload[0], orders: ordersPayload });
         insertPromise = saveOrderWithFallback(saveOrderUrl2, '/api/save-order', bodyStr2)
             .then(function(data) {
@@ -3786,7 +3804,8 @@ function placeCryptoOrder(txid, usdt, isBackup, customOrderId) {
     } else if (CONFIG.DB_PROVIDER === 'cf_db') {
         var pBaseCr = ((CONFIG.PROXY_API_URL || CONFIG.HF_API_BASE || '') + '').replace(/\/+$/, '');
         var crBodyStr = JSON.stringify({ orderData: orderData, orders: [orderData] });
-        insertOrderPromise = saveOrderWithFallback(pBaseCr ? (pBaseCr + '/save-order') : '/api/save-order', '/api/save-order', crBodyStr)
+        var isAiOrd3 = Boolean(activePromoObj && activePromoObj.is_ai_private);
+        insertOrderPromise = saveOrderWithFallback((!isAiOrd3 && pBaseCr) ? (pBaseCr + '/save-order') : '/api/save-order', '/api/save-order', crBodyStr)
             .then(function(d) {
                 if (!d || !d.success) throw new Error((d && d.error) || 'Failed to save order');
                 return { data: [{ id: orderId }], error: null };
@@ -3904,7 +3923,7 @@ function copyElementText(elId) {
         });
     </script>
     <script src="/assets/js/quick-variant-modal.js"></script>
-    <script src="/assets/js/whatsapp-float.js?v=20261227e" defer></script>
+    <script src="/assets/js/whatsapp-float.js?v=20261227f" defer></script>
 </body>
 </html>
 

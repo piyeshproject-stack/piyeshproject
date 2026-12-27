@@ -47,7 +47,7 @@ export async function onRequestPost(context) {
                 const mask = ((s1 * 37 + s2 * 13 + 73) % 899) + 100;
                 const amount = ((e1 * 36 + e2) - mask + 1296) % 1296;
                 const expectedChk = (s1 * 17 + s2 * 29 + amount * 43 + 197) % 1296;
-                if (amount < 1 || amount > 500 || expectedChk !== (c1 * 36 + c2)) return null;
+                if (amount < 1 || amount > 1200 || expectedChk !== (c1 * 36 + c2)) return null;
                 return amount;
             }
             const legacy = /^RXAI(\d{1,4})$/i.exec(c);

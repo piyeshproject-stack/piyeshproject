@@ -958,6 +958,17 @@
         if (voiceBtn) voiceBtn.disabled = Boolean(state.callActive);
         if (compEl) compEl.classList.toggle('call-locked', Boolean(state.callActive));
 
+        // Switch panel into dedicated full Call Screen mode (hides chat messages & composer completely).
+        var panelEl = document.getElementById('rxAiPanel');
+        if (panelEl) panelEl.classList.toggle('call-screen-mode', Boolean(state.callActive));
+        var csMuteEl = document.getElementById('rxAiCsMuteBtn');
+        var csEndEl = document.getElementById('rxAiCsEndBtn');
+        if (csMuteEl) {
+            csMuteEl.textContent = state.muted ? t('unmute') : t('mute');
+            csMuteEl.classList.toggle('muted', state.muted);
+        }
+        if (csEndEl) csEndEl.textContent = t('endCall');
+
         syncOrbStageVisibility();
     }
 
@@ -1031,6 +1042,10 @@
             '<div class="rx-ai-orb-stage hidden" id="rxAiOrbStage">' +
                 '<canvas id="rxAiOrbCanvas"></canvas>' +
                 '<div class="rx-ai-orb-caption" id="rxAiOrbCaption"></div>' +
+                '<div class="rx-ai-callscreen-controls" id="rxAiCallScreenControls">' +
+                    '<button type="button" class="rx-ai-cs-btn" id="rxAiCsMuteBtn">' + esc(t('mute')) + '</button>' +
+                    '<button type="button" class="rx-ai-cs-btn end" id="rxAiCsEndBtn">' + esc(t('endCall')) + '</button>' +
+                '</div>' +
             '</div>' +
             '<div class="rx-ai-status-bar hidden" id="rxAiStatusBar"><span class="rx-ai-spinner"></span><span id="rxAiStatusText"></span></div>' +
             '<div class="rx-ai-body" id="rxAiBody"></div>' +
@@ -1067,6 +1082,10 @@
         document.getElementById('rxAiVoiceBtn').addEventListener('click', toggleManualVoiceRecord);
         document.getElementById('rxAiEndCallBtn').addEventListener('click', stopLiveCall);
         document.getElementById('rxAiMuteBtn').addEventListener('click', function () { state.muted = !state.muted; syncCallUi(); });
+        var csMute = document.getElementById('rxAiCsMuteBtn');
+        var csEnd = document.getElementById('rxAiCsEndBtn');
+        if (csMute) csMute.addEventListener('click', function () { state.muted = !state.muted; syncCallUi(); });
+        if (csEnd) csEnd.addEventListener('click', stopLiveCall);
         document.getElementById('rxAiSendBtn').addEventListener('click', function () {
             var inp = document.getElementById('rxAiInput');
             if (inp && inp.value.trim()) {
@@ -1959,7 +1978,7 @@
         // Server independently decodes, verifies checksum, caps <= maxAiDiscount, enforces subtotal >= 800 & 1x/phone/30d.
         function encodeAiBargainCode(amount) {
             var B36 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-            var amt = Math.max(1, Math.min(500, Math.round(Number(amount) || 0)));
+            var amt = Math.max(1, Math.min(1200, Math.round(Number(amount) || 0)));
             var s1 = Math.floor(Math.random() * 36);
             var s2 = Math.floor(Math.random() * 36);
             var mask = ((s1 * 37 + s2 * 13 + 73) % 899) + 100;
