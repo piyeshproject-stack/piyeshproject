@@ -1,14 +1,13 @@
 /**
- * RANONEX Hybrid Live AI Copilot — Fast REST (Text/Tools) + Watchdog Live WebSocket (Voice Call)
+ * RANONEX Strict Dual-Live AI Copilot — gemini-3.8-live (Live Call) + gemini-4-live (Text Messages)
  *
- * Key upgrades:
- * - Eliminates 2.5-minute stalls permanently: typed text & recorded voice messages use fast
- *   gemini-3.5-flash-lite REST generateContent (~1.0-1.5s every turn with automatic tool loop).
- * - Continuous Live Call uses Gemini Live WebSocket with thinkingBudget: 0, contextWindowCompression,
- *   sessionResumption, input/outputAudioTranscription, and a 12s Turn Watchdog auto-recovery.
+ * Strict 2-Model Policy (ZERO fallback to any other Gemini model):
+ * - Continuous Live Call uses `gemini-3.8-live` WebSocket ONLY (NO_INTERRUPTION + low-sensitivity VAD,
+ *   contextWindowCompression, sessionResumption, input/outputAudioTranscription, 12s Turn Watchdog).
+ * - Typed text & dictated voice messages use a fresh short-lived `gemini-4-live` WebSocket per turn
+ *   for Turn-1 speed with automatic tool loop and cached TEXT/AUDIO modality.
+ * - Read-aloud TTS uses browser SpeechSynthesis (zero 3rd Gemini model calls).
  * - Always persists BOTH user speech and AI replies into chat history (even when minimized as bubble).
- * - Proactive execution (no double confirmation) + get_all_products device tool (0 Worker calls).
- * - Real FFT multi-angle "Ocean-Planet Speaker" canvas orb with subtle micro-mist spray & central gravity.
  */
 (function (window) {
     'use strict';
@@ -19,9 +18,10 @@
     var MEMORY_KEY = '__rx_ai_memory_v1';
     var PICKS_KEY = '__rx_ai_picks';
     var AI_CLOSED_KEY = '__rx_ai_closed';
-    var REST_TIMEOUT_MS = 12000;
-    var DEFAULT_LIVE_MODELS = ['gemini-3.8-live', 'gemini-2.5-flash-native-audio-preview-12-2025', 'gemini-4-live'];
-    var FAST_TEXT_MODEL = 'gemini-3.5-flash-lite';
+    var MESSAGE_TIMEOUT_MS = 25000;
+    var LIVE_CALL_MODEL = 'gemini-3.8-live';
+    var MESSAGE_MODEL = 'gemini-4-live';
+    var cachedMessageModality = null; // 'TEXT' | 'AUDIO'
     var DEFAULT_WS_KEY = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
     var DEFAULT_WS_EPH = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained';
 
@@ -743,7 +743,7 @@
         syncOrbStageVisibility();
     }
 
-    // ─── Read-Aloud TTS Playback (Gemini TTS primary + speechSynthesis fallback) ──
+    // ─── Read-Aloud TTS Playback (Browser SpeechSynthesis — zero extra Gemini models) ──
     function stopTtsPlayback() {
         try { if (state.ttsSource) { state.ttsSource.stop(); state.ttsSource = null; } } catch (e) {}
         try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
@@ -782,49 +782,8 @@
             } catch (e) { stopTtsPlayback(); }
         }
 
-        function playBuffer(audioBuf) {
-            if (!state.outputCtx || state.ttsPlayingIdx !== idx) return;
-            var src = state.outputCtx.createBufferSource();
-            src.buffer = audioBuf;
-            src.connect(state.outputAnalyser || state.outputCtx.destination);
-            src.onended = function () { if (state.ttsPlayingIdx === idx) stopTtsPlayback(); };
-            state.ttsSource = src;
-            state.aiSpeakingNow = true;
-            syncOrbStageVisibility();
-            src.start(0);
-        }
-
-        try {
-            if (state.ttsCache[text]) { playBuffer(state.ttsCache[text]); return; }
-            var key = (typeof CONFIG !== 'undefined' && CONFIG.GEMINI_LIVE_API_KEY) ? String(CONFIG.GEMINI_LIVE_API_KEY).trim() : '';
-            if (!key) { fallbackBrowserSpeech(); return; }
-            var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-            var tmr = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 5000) : null;
-            var res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite-tts:generateContent?key=' + encodeURIComponent(key), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    contents: [{ parts: [{ text: text }] }],
-                    generationConfig: {
-                        responseModalities: ['AUDIO'],
-                        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } } }
-                    }
-                }),
-                signal: ctrl ? ctrl.signal : undefined
-            });
-            if (tmr) clearTimeout(tmr);
-            var json = await res.json();
-            var inline = json && json.candidates && json.candidates[0] && json.candidates[0].content && json.candidates[0].content.parts && json.candidates[0].content.parts[0] && json.candidates[0].content.parts[0].inlineData;
-            if (!res.ok || !inline || !inline.data || !state.outputCtx) { fallbackBrowserSpeech(); return; }
-            var bin = atob(inline.data);
-            var bytes = new Uint8Array(bin.length);
-            for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-            var decoded = await state.outputCtx.decodeAudioData(bytes.buffer.slice(0));
-            state.ttsCache[text] = decoded;
-            playBuffer(decoded);
-        } catch (err) {
-            fallbackBrowserSpeech();
-        }
+        // Strict 2-model policy: use browser SpeechSynthesis directly instead of a 3rd Gemini TTS model.
+        fallbackBrowserSpeech();
     }
 
     function renderMessages() {
@@ -2345,22 +2304,169 @@
         };
     }
 
-    // ─── FAST Hybrid Text Engine (gemini-3.5-flash-lite REST, ~1s constant) ──
-    async function fetchLiveToken() {
+    // ─── Strict 2-Model Token Resolver + Message Engine (gemini-4-live WS) ──
+    async function fetchLiveToken(targetModel) {
+        var enforcedModel = (targetModel === MESSAGE_MODEL) ? MESSAGE_MODEL : LIVE_CALL_MODEL;
         var buildKey = (typeof CONFIG !== 'undefined' && CONFIG.GEMINI_LIVE_API_KEY) ? String(CONFIG.GEMINI_LIVE_API_KEY).trim() : '';
-        var buildModel = (typeof CONFIG !== 'undefined' && CONFIG.GEMINI_LIVE_MODEL) ? String(CONFIG.GEMINI_LIVE_MODEL).trim() : DEFAULT_LIVE_MODELS[0];
-        if (buildKey) return { success: true, auth_type: 'key', token: buildKey, model: buildModel, ws_url: DEFAULT_WS_KEY };
+        // Ignore CONFIG.GEMINI_LIVE_MODEL so ENV never accidentally swaps Live Call and Message models.
+        if (buildKey) return { success: true, auth_type: 'key', token: buildKey, model: enforcedModel, ws_url: DEFAULT_WS_KEY };
         var apiBase = (typeof CONFIG !== 'undefined' ? (CONFIG.PROXY_API_URL || '') : '').replace(/\/+$/, '');
-        var urls = ['/api/ai-live-token'];
-        if (apiBase) urls.push(apiBase + '/ai-live-token');
+        var qs = '?model=' + encodeURIComponent(enforcedModel);
+        var urls = ['/api/ai-live-token' + qs];
+        if (apiBase) urls.push(apiBase + '/ai-live-token' + qs);
         for (var i = 0; i < urls.length; i++) {
             try {
                 var r = await fetch(urls[i], { cache: 'no-store' });
                 var j = await r.json();
-                if (j && j.success && j.token) return j;
+                if (j && j.success && j.token) {
+                    j.model = enforcedModel;
+                    return j;
+                }
             } catch (e) {}
         }
-        return { success: false, error: 'GEMINI_LIVE_API_KEY not configured' };
+        return { success: false, error: 'GEMINI_LIVE_API_KEY not configured', model: enforcedModel };
+    }
+
+    async function runGemini4MessageTask(tok, sysPrompt, turns) {
+        var isEph = tok.auth_type === 'ephemeral';
+        var wsBase = tok.ws_url || (isEph ? DEFAULT_WS_EPH : DEFAULT_WS_KEY);
+        if (isEph && wsBase.indexOf('BidiGenerateContentConstrained') === -1) wsBase = DEFAULT_WS_EPH;
+        var wsUrl = wsBase + '?' + (isEph ? 'access_token' : 'key') + '=' + encodeURIComponent(tok.token);
+
+        function attempt(modalities) {
+            return new Promise(function (resolve, reject) {
+                var settled = false;
+                var gotSetup = false;
+                var draftText = '';
+                var toolRounds = 0;
+                var msgWs = null;
+                var timer = setTimeout(function () {
+                    finish(new Error('gemini-4-live timeout'));
+                }, MESSAGE_TIMEOUT_MS);
+
+                function clearStreamEl() {
+                    var el = document.getElementById('rxAiLiveStream');
+                    if (el) el.remove();
+                }
+
+                function finish(err, finalText) {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    try { if (msgWs && msgWs.readyState <= 1) msgWs.close(1000, 'done'); } catch (e) {}
+                    if (err) {
+                        clearStreamEl();
+                        reject(err);
+                    } else {
+                        clearStreamEl();
+                        resolve(cleanDisplayText(finalText || draftText));
+                    }
+                }
+
+                try {
+                    msgWs = new WebSocket(wsUrl);
+                } catch (openErr) {
+                    finish(openErr);
+                    return;
+                }
+
+                msgWs.onopen = function () {
+                    // Never send thinkingConfig.thinkingBudget on gemini-4-live (triggers WS close 1007).
+                    var setup = {
+                        model: 'models/' + MESSAGE_MODEL,
+                        generationConfig: { responseModalities: modalities },
+                        systemInstruction: { parts: [{ text: sysPrompt }] },
+                        tools: [{ functionDeclarations: TOOL_DECLARATIONS }]
+                    };
+                    if (modalities.indexOf('AUDIO') !== -1) setup.outputAudioTranscription = {};
+                    msgWs.send(JSON.stringify({ setup: setup }));
+                };
+
+                msgWs.onmessage = async function (evt) {
+                    var raw = evt.data;
+                    if (raw instanceof Blob) raw = await raw.text();
+                    var data = null;
+                    try { data = JSON.parse(raw); } catch (e) { return; }
+
+                    if (data.setupComplete) {
+                        gotSetup = true;
+                        msgWs.send(JSON.stringify({
+                            clientContent: { turns: turns, turnComplete: true }
+                        }));
+                        return;
+                    }
+
+                    if (data.toolCall && Array.isArray(data.toolCall.functionCalls)) {
+                        if (toolRounds >= 8) {
+                            finish(null, draftText);
+                            return;
+                        }
+                        toolRounds++;
+                        setStatus(t('stThinking'), 'busy');
+                        var responses = [];
+                        for (var i = 0; i < data.toolCall.functionCalls.length; i++) {
+                            var fc = data.toolCall.functionCalls[i];
+                            var out = await executeTool(fc.name, fc.args || {});
+                            responses.push({ id: fc.id, name: fc.name, response: { result: out } });
+                        }
+                        if (msgWs && msgWs.readyState === 1) {
+                            msgWs.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+                        }
+                        return;
+                    }
+
+                    var sc = data.serverContent;
+                    if (!sc) return;
+                    if (sc.modelTurn && Array.isArray(sc.modelTurn.parts)) {
+                        sc.modelTurn.parts.forEach(function (part) {
+                            if (part && typeof part.text === 'string' && part.text && !part.thought) {
+                                draftText += part.text;
+                                updateLiveBubble('rxAiLiveStream', 'assistant', draftText);
+                            }
+                        });
+                    }
+                    if (sc.outputTranscription && sc.outputTranscription.text) {
+                        draftText += sc.outputTranscription.text;
+                        updateLiveBubble('rxAiLiveStream', 'assistant', draftText);
+                    }
+                    if (sc.turnComplete) {
+                        finish(null, draftText);
+                    }
+                };
+
+                msgWs.onerror = function () {
+                    if (!settled) {
+                        var err = new Error('gemini-4-live connection error');
+                        finish(err);
+                    }
+                };
+
+                msgWs.onclose = function (ev) {
+                    if (settled) return;
+                    var code = ev && ev.code;
+                    if (!gotSetup) {
+                        var e = new Error('gemini-4-live closed (code=' + code + (ev && ev.reason ? ': ' + ev.reason : '') + ')');
+                        e.wsCode = code;
+                        finish(e);
+                        return;
+                    }
+                    finish(null, draftText);
+                };
+            });
+        }
+
+        if (cachedMessageModality === 'AUDIO') return await attempt(['AUDIO']);
+        try {
+            var outText = await attempt(['TEXT']);
+            cachedMessageModality = 'TEXT';
+            return outText;
+        } catch (err) {
+            if (err && (err.wsCode === 1007 || err.wsCode === 1008)) {
+                cachedMessageModality = 'AUDIO';
+                return await attempt(['AUDIO']);
+            }
+            throw err;
+        }
     }
 
     async function sendUserText(text) {
@@ -2369,8 +2475,7 @@
         ensureOutputAudioUnlocked();
         pushMessage('user', clean);
 
-        // If a Live Call WebSocket is active, send typed text directly over the live socket
-        // so the AI replies with live voice + transcript instead of silent REST!
+        // During an active Live Call, send typed text directly over the gemini-3.8-live call socket.
         if (state.callActive && state.ws && state.wsReady) {
             setStatus(t('stThinking'), 'live');
             armCallWatchdog();
@@ -2380,18 +2485,14 @@
                 }));
                 return;
             } catch (wsErr) {
-                console.warn('[RXAiCopilot] WS text send failed, falling back to REST:', wsErr);
+                console.warn('[RXAiCopilot] Active call WS text send failed, using gemini-4-live:', wsErr);
             }
         }
 
         setStatus(t('stThinking'), 'busy');
 
-        var key = (typeof CONFIG !== 'undefined' && CONFIG.GEMINI_LIVE_API_KEY) ? String(CONFIG.GEMINI_LIVE_API_KEY).trim() : '';
-        if (!key) {
-            var tok = await fetchLiveToken();
-            if (tok && tok.success && tok.auth_type === 'key') key = tok.token;
-        }
-        if (!key) {
+        var tok = await fetchLiveToken(MESSAGE_MODEL);
+        if (!tok || !tok.success || !tok.token) {
             setStatus(t('missingKey'), 'err');
             pushMessage('system', t('missingKey'));
             return;
@@ -2401,109 +2502,20 @@
         try {
             var catalog = await loadFullCatalog();
             var sysPrompt = buildSystemPrompt(catalog);
-            var contents = state.messages
+            var turns = state.messages
                 .filter(function (m) { return (m.role === 'user' || m.role === 'assistant') && m.text; })
                 .slice(-14)
                 .map(function (m) {
                     return { role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.text }] };
                 });
 
-            var restUrl = 'https://generativelanguage.googleapis.com/v1beta/models/' + FAST_TEXT_MODEL + ':generateContent?key=' + encodeURIComponent(key);
-            var gotFinalReply = false;
-
-            // Up to 8 fast tool-call rounds per message with 12s AbortController timeout + 1 retry
-            for (var round = 0; round < 8; round++) {
-                var reqBody = JSON.stringify({
-                    systemInstruction: { parts: [{ text: sysPrompt }] },
-                    contents: contents,
-                    tools: [{ functionDeclarations: TOOL_DECLARATIONS }]
-                });
-                var json = null;
-                var httpErrMsg = '';
-                for (var attempt = 0; attempt < 2; attempt++) {
-                    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-                    var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, REST_TIMEOUT_MS) : null;
-                    try {
-                        var res = await fetch(restUrl, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: reqBody,
-                            signal: ctrl ? ctrl.signal : undefined
-                        });
-                        if (timer) clearTimeout(timer);
-                        json = await res.json().catch(function () { return null; });
-                        if (!res.ok || (json && json.error)) {
-                            httpErrMsg = (json && json.error && json.error.message)
-                                ? ('HTTP ' + res.status + ': ' + json.error.message)
-                                : ('HTTP ' + res.status);
-                            console.warn('[RXAiCopilot] REST error:', httpErrMsg);
-                            if (attempt === 0 && res.status >= 500) continue;
-                            throw new Error(httpErrMsg);
-                        }
-                        break;
-                    } catch (fetchErr) {
-                        if (timer) clearTimeout(timer);
-                        if (attempt === 1) throw fetchErr;
-                    }
-                }
-                var cand = json && json.candidates && json.candidates[0];
-                var parts = (cand && cand.content && Array.isArray(cand.content.parts)) ? cand.content.parts : [];
-                var fCalls = parts.filter(function (p) { return p && p.functionCall; });
-                var textParts = parts.filter(function (p) { return p && typeof p.text === 'string'; }).map(function (p) { return p.text; }).join(' ');
-
-                if (!fCalls.length) {
-                    var finalReply = cleanDisplayText(textParts);
-                    if (finalReply) {
-                        pushMessage('assistant', finalReply);
-                        gotFinalReply = true;
-                    }
-                    break;
-                }
-
-                contents.push({ role: 'model', parts: parts });
-                var fnRespParts = [];
-                for (var i = 0; i < fCalls.length; i++) {
-                    var fc = fCalls[i].functionCall;
-                    var out = await executeTool(fc.name, fc.args || {});
-                    var fRespObj = { name: fc.name, response: { result: out } };
-                    if (fc.id) fRespObj.id = fc.id;
-                    fnRespParts.push({ functionResponse: fRespObj });
-                }
-                contents.push({ role: 'user', parts: fnRespParts });
-                setStatus(t('stThinking'), 'busy');
-            }
-
-            // Guarantee the user NEVER gets silent nothingness if all tool rounds were consumed
-            if (!gotFinalReply) {
-                try {
-                    var ctrlSum = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-                    var timerSum = ctrlSum ? setTimeout(function () { try { ctrlSum.abort(); } catch (e) {} }, REST_TIMEOUT_MS) : null;
-                    var sumRes = await fetch(restUrl, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            systemInstruction: { parts: [{ text: sysPrompt }] },
-                            contents: contents.concat([{ role: 'user', parts: [{ text: state.lang === 'bn' ? 'সংক্ষেপে এখন কী সম্পন্ন হলো তা বলুন।' : 'Briefly summarize what was completed.' }] }])
-                        }),
-                        signal: ctrlSum ? ctrlSum.signal : undefined
-                    });
-                    if (timerSum) clearTimeout(timerSum);
-                    var sumJson = await sumRes.json().catch(function () { return null; });
-                    var sumParts = (sumJson && sumJson.candidates && sumJson.candidates[0] && sumJson.candidates[0].content && Array.isArray(sumJson.candidates[0].content.parts))
-                        ? sumJson.candidates[0].content.parts : [];
-                    var sumTxt = cleanDisplayText(sumParts.filter(function (p) { return p && typeof p.text === 'string'; }).map(function (p) { return p.text; }).join(' '));
-                    pushMessage('assistant', sumTxt || (state.lang === 'bn' ? 'কাজটি সম্পন্ন হয়েছে।' : 'Done.'));
-                } catch (sumErr) {
-                    pushMessage('assistant', state.lang === 'bn' ? 'কাজটি সম্পন্ন হয়েছে।' : 'Done.');
-                }
-            }
+            var finalReply = await runGemini4MessageTask(tok, sysPrompt, turns);
+            pushMessage('assistant', finalReply || (state.lang === 'bn' ? 'কাজটি সম্পন্ন হয়েছে।' : 'Done.'));
             setStatus('', 'live');
         } catch (err) {
-            console.warn('[RXAiCopilot] sendUserText failed:', err);
+            console.warn('[RXAiCopilot] sendUserText (gemini-4-live) failed:', err);
             setStatus(t('error'), 'err');
-            var errDetail = (err && err.name === 'AbortError')
-                ? (state.lang === 'bn' ? 'সার্ভার থেকে উত্তর আসতে দেরি হয়েছে। আবার চেষ্টা করুন।' : 'Request timed out. Please try again.')
-                : (t('error') + (err && err.message ? ' (' + String(err.message).slice(0, 90) + ')' : ''));
+            var errDetail = t('error') + (err && err.message ? ' (' + String(err.message).slice(0, 90) + ')' : '');
             pushMessage('system', errDetail);
         } finally {
             state.restBusy = false;
@@ -2555,7 +2567,7 @@
         setStatus(t('connecting'), 'busy');
 
         state.connectPromise = (async function () {
-            var [tok, catalog] = await Promise.all([fetchLiveToken(), loadFullCatalog()]);
+            var [tok, catalog] = await Promise.all([fetchLiveToken(LIVE_CALL_MODEL), loadFullCatalog()]);
             if (!tok || !tok.success || !tok.token) {
                 state.connecting = false;
                 state.connectPromise = null;
@@ -2567,14 +2579,11 @@
             var wsBase = tok.ws_url || (isEph ? DEFAULT_WS_EPH : DEFAULT_WS_KEY);
             if (isEph && wsBase.indexOf('BidiGenerateContentConstrained') === -1) wsBase = DEFAULT_WS_EPH;
             var wsUrl = wsBase + '?' + (isEph ? 'access_token' : 'key') + '=' + encodeURIComponent(tok.token);
-            var primaryModel = String(tok.model || DEFAULT_LIVE_MODELS[0]).replace(/^models\//, '');
-            var modelQueue = [primaryModel].concat(DEFAULT_LIVE_MODELS.filter(function (m) { return m !== primaryModel; }));
+            // Strict policy: Live Call ALWAYS uses gemini-3.8-live with zero fallback to other models.
+            var rawModel = LIVE_CALL_MODEL;
+            var modelName = 'models/' + rawModel;
 
-            async function connectWithModel(idx) {
-                var rawModel = modelQueue[idx];
-                var modelName = rawModel.indexOf('models/') === 0 ? rawModel : ('models/' + rawModel);
-                var supportsThinkingBudget = modelName.indexOf('2.5') !== -1;
-
+            function connectLiveSocket() {
                 return new Promise(function (resolve) {
                     var settled = false;
                     var gotSetup = false;
@@ -2591,11 +2600,9 @@
                         state.ws = ws;
 
                         ws.onopen = function () {
-                            // CRITICAL: gemini-4-live and gemini-3.8-live REJECT thinkingBudget with code=1007.
-                            // Only send thinkingConfig.thinkingBudget on legacy 2.5 native-audio models.
+                            // CRITICAL: gemini-3.8-live REJECTS thinkingConfig.thinkingBudget with code=1007.
                             var genConfig = { responseModalities: ['AUDIO'] };
-                            if (supportsThinkingBudget) genConfig.thinkingConfig = { thinkingBudget: 0 };
-                            // Model-scoped resumption handle prevents stale handles from 2.5/4-live breaking 3.8-live setup
+                            // Only reuse resumption handle minted by gemini-3.8-live itself.
                             var memForResume = loadMemory();
                             var validHandle = (state.resumptionHandle && state.resumptionModel === rawModel)
                                 ? state.resumptionHandle
@@ -2716,28 +2723,20 @@
                             clearCallWatchdog();
                             state.wsReady = false;
                             state.ws = null;
-                            // Auto-fallback to next Live model if rejected at setup (code 1007/1008)
-                            var code = ev && ev.code;
-                            if (!gotSetup && (code === 1007 || code === 1008) && idx + 1 < modelQueue.length) {
-                                console.warn('[RXAiCopilot] Live model fallback from', rawModel, 'code=', code, 'reason=', ev && ev.reason);
-                                connectWithModel(idx + 1).then(done);
-                                return;
+                            if (!gotSetup) {
+                                console.warn('[RXAiCopilot] gemini-3.8-live setup closed code=', ev && ev.code, 'reason=', ev && ev.reason);
                             }
                             done(false);
                             if (!state.closingManual && state.active && state.callActive) scheduleAutoReconnect();
                         };
                     } catch (e) {
-                        if (idx + 1 < modelQueue.length) {
-                            connectWithModel(idx + 1).then(done);
-                        } else {
-                            done(false);
-                            if (state.callActive) scheduleAutoReconnect();
-                        }
+                        done(false);
+                        if (state.callActive) scheduleAutoReconnect();
                     }
                 });
             }
 
-            return connectWithModel(0);
+            return connectLiveSocket();
         })();
 
         return state.connectPromise;
