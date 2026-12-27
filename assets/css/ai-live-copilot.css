@@ -410,39 +410,90 @@
 #rxAiPanel.call-screen-mode #rxAiCallBar {
     display: none !important;
 }
-/* Call Screen "View Tasks & Chat" drawer — keeps compact live call header active at top
-   while showing running/remaining tasks and full chat history underneath without ending the call */
-#rxAiPanel.call-screen-mode.call-inspect-open #rxAiOrbStage {
-    flex: 0 0 auto;
-    flex-direction: row;
-    flex-wrap: wrap;
+/* Call Screen <-> Chat View 2-way toggle during live calls (keeps call uninterrupted) */
+.rx-ai-back-call-bar {
+    display: none;
+    align-items: center;
     justify-content: space-between;
-    padding: 10px 14px;
     gap: 8px;
-    border-bottom: 1px solid #e2e8f0;
+    padding: 8px 14px;
+    background: #eef2ff;
+    border-bottom: 1px solid #c7d2fe;
+    flex-shrink: 0;
 }
-#rxAiPanel.call-screen-mode.call-inspect-open #rxAiOrbCanvas {
-    width: 84px !important;
-    height: 44px !important;
+.rx-ai-back-call-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #3730a3;
 }
-#rxAiPanel.call-screen-mode.call-inspect-open #rxAiOrbCaption {
-    font-size: 11px;
-}
-#rxAiPanel.call-screen-mode.call-inspect-open .rx-ai-callscreen-controls {
-    margin-top: 0;
+.rx-ai-back-call-actions {
+    display: inline-flex;
+    align-items: center;
     gap: 6px;
 }
-#rxAiPanel.call-screen-mode.call-inspect-open .rx-ai-cs-btn {
-    padding: 6px 11px;
-    font-size: 11px;
+.rx-ai-back-call-btn {
+    border: none;
+    border-radius: 999px;
+    padding: 5px 11px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    background: #4f46e5;
+    color: #fff;
+    transition: opacity 0.15s;
 }
+.rx-ai-back-call-btn:hover { opacity: 0.92; }
+.rx-ai-back-call-btn.ghost {
+    background: #fff;
+    color: #334155;
+    border: 1px solid #cbd5e1;
+}
+.rx-ai-back-call-btn.ghost.muted {
+    background: #fee2e2;
+    color: #b91c1c;
+    border-color: #fca5a5;
+}
+.rx-ai-back-call-btn.end {
+    background: #dc2626;
+    color: #fff;
+}
+#rxAiPanel.call-screen-mode.call-inspect-open #rxAiOrbStage,
 #rxAiPanel.call-screen-mode.call-inspect-open #rxAiTaskBar {
-    display: block !important;
+    display: none !important;
+}
+#rxAiPanel.call-screen-mode.call-inspect-open #rxAiBackToCallBar {
+    display: flex !important;
 }
 #rxAiPanel.call-screen-mode.call-inspect-open #rxAiBody {
     display: flex !important;
     flex: 1;
     min-height: 0;
+}
+/* Inline Task Checklist Card rendered directly inside the chat stream */
+.rx-ai-inline-task {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 10px 12px;
+    min-width: 210px;
+}
+.rx-ai-inline-task-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+.rx-ai-inline-task-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 800;
+    color: #0f172a;
 }
 .rx-ai-cs-btn.tasks.active {
     background: #0f172a;

@@ -398,7 +398,7 @@
                 <div id="promoMsg" style="font-size:13px;margin-top:6px;"></div>
 
                 <!-- Separate AI Coupon / Special Discount Box (stackable with main store coupon) -->
-                <div id="aiPromoBoxWrap" style="margin-top:12px;padding:11px 12px;border:1.5px dashed rgba(79,70,229,0.38);border-radius:12px;background:rgba(79,70,229,0.035);">
+                <div id="aiPromoBoxWrap" style="display:none;margin-top:12px;padding:11px 12px;border:1.5px dashed rgba(79,70,229,0.38);border-radius:12px;background:rgba(79,70,229,0.035);">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;flex-wrap:wrap;">
                         <span style="font-size:12px;font-weight:800;color:#4f46e5;">AI ডিসকাউন্ট কোড (AI Coupon)</span>
                         <span style="font-size:11px;font-weight:600;color:#64748b;">মেইন কুপনের সাথে আলাদাভাবে ব্যবহার করা যায়</span>
@@ -1013,9 +1013,11 @@ function updateSummaryTotals() {
         } else {
             activeAiPromoObj = null;
             aiPromoCode = '';
+            var aiWrapR = document.getElementById('aiPromoBoxWrap');
             var aiInpR = document.getElementById('aiPromoInput');
             var aiRmR = document.getElementById('removeAiPromoBtn');
             var aiMsgR = document.getElementById('aiPromoMsg');
+            if (aiWrapR) aiWrapR.style.display = 'none';
             if (aiInpR) aiInpR.value = '';
             if (aiRmR) aiRmR.style.display = 'none';
             if (aiMsgR) {
@@ -2411,6 +2413,7 @@ function removeAiPromo() {
 }
 
 async function applyAiPromo(providedCode) {
+    var wrap = document.getElementById('aiPromoBoxWrap');
     var inp = document.getElementById('aiPromoInput');
     var rm = document.getElementById('removeAiPromoBtn');
     var msg = document.getElementById('aiPromoMsg');
@@ -2423,11 +2426,9 @@ async function applyAiPromo(providedCode) {
             aiPromoDiscount = 0;
             updateSummaryTotals();
             buildPaymentOptions();
-            if (msg) {
-                msg.innerHTML = 'ℹ️ AI ডিসকাউন্ট সরানো হয়েছে।';
-                msg.style.color = '#64748b';
-            }
         }
+        if (wrap) wrap.style.display = 'none';
+        if (msg) msg.innerHTML = '';
         return;
     }
 
@@ -2472,6 +2473,7 @@ async function applyAiPromo(providedCode) {
 
     activeAiPromoObj = res.promo;
     aiPromoCode = cleanCheck;
+    if (wrap) wrap.style.display = 'block';
     if (inp) inp.value = cleanCheck;
     if (rm) rm.style.display = 'block';
 
@@ -4050,7 +4052,7 @@ function copyElementText(elId) {
         });
     </script>
     <script src="/assets/js/quick-variant-modal.js?v=20261227o"></script>
-    <script src="/assets/js/whatsapp-float.js?v=20261227q" defer></script>
+    <script src="/assets/js/whatsapp-float.js?v=20261227r" defer></script>
 </body>
 </html>
 

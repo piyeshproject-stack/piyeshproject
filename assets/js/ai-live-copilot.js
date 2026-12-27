@@ -479,71 +479,34 @@
         return '○';
     }
 
+    function buildInlineTaskCardHtml(task) {
+        var isBn = state.lang === 'bn';
+        var steps = Array.isArray(task.steps) ? task.steps : [];
+        var doneCount = steps.filter(function (s) { return s.status === 'done' || s.status === 'skipped'; }).length;
+        var stepsHtml = steps.map(function (st) {
+            return '<div class="rx-ai-tstep ' + esc(st.status || 'pending') + '">' +
+                '<span class="rx-ai-tstep-ic">' + taskStepIcon(st.status) + '</span>' +
+                '<div class="rx-ai-tstep-tx">' +
+                    '<div class="rx-ai-tstep-lbl">' + esc(st.label || st.id) + '</div>' +
+                    (st.detail ? '<div class="rx-ai-tstep-det">' + esc(st.detail) + '</div>' : '') +
+                '</div>' +
+            '</div>';
+        }).join('');
+        return '<div class="rx-ai-inline-task">' +
+            '<div class="rx-ai-inline-task-head">' +
+                '<span class="rx-ai-inline-task-title"><span class="rx-ai-taskbar-dot ' + esc(task.status || 'in_progress') + '"></span>' + esc(task.title || (isBn ? 'অর্ডার টাস্ক' : 'Order Task')) + '</span>' +
+                '<span class="rx-ai-taskbar-pill">' + doneCount + '/' + steps.length + '</span>' +
+            '</div>' +
+            '<div class="rx-ai-tstep-list">' + stepsHtml + '</div>' +
+        '</div>';
+    }
+
     function renderTaskBar() {
+        // Tasks now render inline directly inside the chat stream — keep the separate top taskbar hidden.
         var bar = document.getElementById('rxAiTaskBar');
-        if (!bar) return;
-        var tasks = Array.isArray(state.tasks) ? state.tasks : [];
-        if (!tasks.length) {
+        if (bar) {
             bar.classList.add('hidden');
             bar.innerHTML = '';
-            return;
-        }
-        bar.classList.remove('hidden');
-        var isBn = state.lang === 'bn';
-        var active = tasks.find(function (tk) { return tk.status !== 'done' && tk.status !== 'failed'; }) || tasks[0];
-        var steps = Array.isArray(active.steps) ? active.steps : [];
-        var doneCount = steps.filter(function (s) { return s.status === 'done' || s.status === 'skipped'; }).length;
-        var toggleLbl = state.tasksExpanded
-            ? (isBn ? 'বন্ধ করুন' : 'Hide Tasks')
-            : (isBn ? 'টাস্ক দেখুন' : 'View Tasks');
-
-        var html =
-            '<div class="rx-ai-taskbar-row">' +
-                '<div class="rx-ai-taskbar-main">' +
-                    '<span class="rx-ai-taskbar-dot ' + esc(active.status || 'in_progress') + '"></span>' +
-                    '<span class="rx-ai-taskbar-title">' + esc(active.title || (isBn ? 'চলমান টাস্ক' : 'Active Task')) + '</span>' +
-                    '<span class="rx-ai-taskbar-pill">' + doneCount + '/' + steps.length + '</span>' +
-                '</div>' +
-                '<button type="button" class="rx-ai-taskbar-toggle" id="rxAiTaskToggleBtn">' + esc(toggleLbl) + '</button>' +
-            '</div>';
-
-        if (state.tasksExpanded) {
-            var activeStepsHtml = steps.map(function (st) {
-                return '<div class="rx-ai-tstep ' + esc(st.status || 'pending') + '">' +
-                    '<span class="rx-ai-tstep-ic">' + taskStepIcon(st.status) + '</span>' +
-                    '<div class="rx-ai-tstep-tx">' +
-                        '<div class="rx-ai-tstep-lbl">' + esc(st.label || st.id) + '</div>' +
-                        (st.detail ? '<div class="rx-ai-tstep-det">' + esc(st.detail) + '</div>' : '') +
-                    '</div>' +
-                '</div>';
-            }).join('');
-
-            var prevTasks = tasks.slice(1, 6);
-            var historyHtml = prevTasks.length
-                ? '<div class="rx-ai-thist-head">' + (isBn ? 'আগের টাস্কসমূহ' : 'Previous Tasks') + '</div>' +
-                  prevTasks.map(function (tk) {
-                      var ps = Array.isArray(tk.steps) ? tk.steps : [];
-                      var pd = ps.filter(function (s) { return s.status === 'done' || s.status === 'skipped'; }).length;
-                      return '<div class="rx-ai-thist-row">' +
-                          '<span class="rx-ai-taskbar-dot ' + esc(tk.status || 'done') + '"></span>' +
-                          '<span class="rx-ai-thist-name">' + esc(tk.title) + '</span>' +
-                          '<span class="rx-ai-taskbar-pill">' + pd + '/' + ps.length + '</span>' +
-                      '</div>';
-                  }).join('')
-                : '';
-
-            html += '<div class="rx-ai-taskbar-drawer" id="rxAiTaskDrawer">' +
-                '<div class="rx-ai-tstep-list">' + activeStepsHtml + '</div>' +
-                historyHtml +
-            '</div>';
-        }
-        bar.innerHTML = html;
-        var tg = document.getElementById('rxAiTaskToggleBtn');
-        if (tg) {
-            tg.addEventListener('click', function () {
-                state.tasksExpanded = !state.tasksExpanded;
-                renderTaskBar();
-            });
         }
     }
 
@@ -1237,10 +1200,25 @@
             csMuteEl.classList.toggle('muted', state.muted);
         }
         if (csTasksEl) {
-            csTasksEl.textContent = state.callInspectOpen ? 'কল স্ক্রিন' : 'টাস্ক ও চ্যাট';
+            csTasksEl.textContent = state.callInspectOpen
+                ? (state.lang === 'bn' ? 'কলে ফিরুন' : 'Back to Call')
+                : (state.lang === 'bn' ? 'চ্যাটে ফিরুন' : 'Back to Chat');
             csTasksEl.classList.toggle('active', Boolean(state.callInspectOpen));
         }
         if (csEndEl) csEndEl.textContent = t('endCall');
+
+        // Sync compact 2-way "Back to Call" banner displayed above chat during live calls
+        var btcLbl = document.getElementById('rxAiBackToCallLbl');
+        var btcBtn = document.getElementById('rxAiBackToCallBtn');
+        var btcMute = document.getElementById('rxAiBackToCallMuteBtn');
+        var btcEnd = document.getElementById('rxAiBackToCallEndBtn');
+        if (btcLbl) btcLbl.textContent = state.lang === 'bn' ? 'লাইভ কল চলছে' : 'Live Call Active';
+        if (btcBtn) btcBtn.textContent = state.lang === 'bn' ? 'কলে ফিরুন' : 'Back to Call';
+        if (btcMute) {
+            btcMute.textContent = state.muted ? t('unmute') : t('mute');
+            btcMute.classList.toggle('muted', state.muted);
+        }
+        if (btcEnd) btcEnd.textContent = t('endCall');
 
         // Sync permanent mobile/small-screen Direct Call button (connects straight to gemini-3.8-live with no popup).
         var dcBtn = document.getElementById('rxAiDirectCallBtn');
@@ -1326,9 +1304,17 @@
                 '<div class="rx-ai-orb-caption" id="rxAiOrbCaption"></div>' +
                 '<div class="rx-ai-callscreen-controls" id="rxAiCallScreenControls">' +
                     '<button type="button" class="rx-ai-cs-btn" id="rxAiCsMuteBtn">' + esc(t('mute')) + '</button>' +
-                    '<button type="button" class="rx-ai-cs-btn tasks" id="rxAiCsTasksBtn">টাস্ক ও চ্যাট</button>' +
+                    '<button type="button" class="rx-ai-cs-btn tasks" id="rxAiCsTasksBtn">' + (state.lang === 'bn' ? 'চ্যাটে ফিরুন' : 'Back to Chat') + '</button>' +
                     '<button type="button" class="rx-ai-cs-btn end" id="rxAiCsEndBtn">' + esc(t('endCall')) + '</button>' +
                 '</div>' +
+            '</div>' +
+            '<div class="rx-ai-back-call-bar" id="rxAiBackToCallBar">' +
+                '<span class="rx-ai-back-call-meta"><span class="rx-ai-call-dot"></span><span id="rxAiBackToCallLbl">' + (state.lang === 'bn' ? 'লাইভ কল চলছে' : 'Live Call Active') + '</span></span>' +
+                '<span class="rx-ai-back-call-actions">' +
+                    '<button type="button" class="rx-ai-back-call-btn ghost" id="rxAiBackToCallMuteBtn">' + esc(t('mute')) + '</button>' +
+                    '<button type="button" class="rx-ai-back-call-btn" id="rxAiBackToCallBtn">' + (state.lang === 'bn' ? 'কলে ফিরুন' : 'Back to Call') + '</button>' +
+                    '<button type="button" class="rx-ai-back-call-btn end" id="rxAiBackToCallEndBtn">' + esc(t('endCall')) + '</button>' +
+                '</span>' +
             '</div>' +
             '<div class="rx-ai-status-bar hidden" id="rxAiStatusBar"><span class="rx-ai-spinner"></span><span id="rxAiStatusText"></span></div>' +
             '<div class="rx-ai-body" id="rxAiBody"></div>' +
@@ -1392,14 +1378,23 @@
         if (csTasks) csTasks.addEventListener('click', function () {
             state.callInspectOpen = !state.callInspectOpen;
             if (state.callInspectOpen) {
-                state.tasksExpanded = true;
-                loadTasks();
-                renderTaskBar();
                 renderMessages();
             }
             syncCallUi();
         });
         if (csEnd) csEnd.addEventListener('click', stopLiveCall);
+        var btcBtnEl = document.getElementById('rxAiBackToCallBtn');
+        var btcMuteEl = document.getElementById('rxAiBackToCallMuteBtn');
+        var btcEndEl = document.getElementById('rxAiBackToCallEndBtn');
+        if (btcBtnEl) btcBtnEl.addEventListener('click', function () {
+            state.callInspectOpen = false;
+            syncCallUi();
+        });
+        if (btcMuteEl) btcMuteEl.addEventListener('click', function () {
+            state.muted = !state.muted;
+            syncCallUi();
+        });
+        if (btcEndEl) btcEndEl.addEventListener('click', stopLiveCall);
         document.getElementById('rxAiSendBtn').addEventListener('click', function () {
             var inp = document.getElementById('rxAiInput');
             if (inp && inp.value.trim()) {
@@ -1705,6 +1700,15 @@
             meta.active_step = activeStep;
             meta.is_payment_step = isPay;
             meta.checkout = { name: g('custName'), phone: g('custPhone'), division: g('divSelect'), district: g('distSelect'), upazila: g('upaSelect'), address: g('custAddress') };
+            // Expose ONLY sanitized payment method labels (never account/phone numbers or exact transfer amounts)
+            var availMethods = [];
+            try {
+                d.querySelectorAll('.pay-card .pay-card-title, .pay-card-title, .pay-method-title, [data-pay-label]').forEach(function (el) {
+                    var txt = String(el.textContent || '').replace(/\s+/g, ' ').replace(/[\d+৳$€£]+/g, '').trim();
+                    if (txt && txt.length <= 42 && availMethods.indexOf(txt) === -1) availMethods.push(txt);
+                });
+            } catch (e) {}
+            if (availMethods.length) meta.available_payment_methods = availMethods.slice(0, 10);
         }
         return meta;
     }
@@ -1740,10 +1744,13 @@
             '5. If catalog seems missing or stale, call get_all_products to pull the full live catalog from the user device.\n' +
             '6. Trust STATE below. On a product page, you already know which product is open. NEVER ask for color/size if v:n / has_variants is false.\n' +
             '7. ' + stepGuide + '\n' +
-            '8. STRICT PAYMENT STEP PROHIBITION: On the payment step (Step ' + pm.checkout_steps + '), NEVER select payment methods, NEVER fill TrxID/payment proof, NEVER click Place Order — EVEN IF the user insists or orders you to. Politely reply exactly like: ' + payRefusal + '\n' +
+            '8. SURGICAL PAYMENT STEP RULES (DO NOT OVER-REFUSE!):\n' +
+            '    - ALLOWED (NEVER REFUSE!): Advancing TO the Payment step after personal & delivery info are ready; applying/negotiating a coupon (apply_promo_code) or AI discount (apply_ai_bargain_discount) EVEN when already ON the Payment step; telling the customer ONLY WHICH payment method names are available (use STATE.available_payment_methods — e.g. Cash on Delivery, bKash, Nagad, Online Payment, Crypto).\n' +
+            '    - STRICTLY RESTRICTED: NEVER select/click any payment method (including Cash on Delivery), NEVER fill sender number / TrxID / payment proof, NEVER check policy checkboxes, NEVER click Place Order. NEVER volunteer or read out payment mobile/account numbers or exact advance/transfer taka amounts — let the customer view those on screen and complete payment themselves!\n' +
+            '    - Only if the customer explicitly asks you to SELECT a method, pay, or place the order, politely reply: ' + payRefusal + '\n' +
             '9. Only report delivery location (division/district/upazila) as selected if fill_checkout_form actually_selected confirms it!\n' +
-            '10. GUIDED STEP-BY-STEP TASK CHECKLIST & MULTI-STEP EXECUTION:\n' +
-            '    - For ANY multi-step goal (especially ordering a product!), FIRST call create_task_checklist to show the plan in the "View Tasks" taskbar above chat:\n' +
+            '10. GUIDED STEP-BY-STEP TASK CHECKLIST (SHOWN INLINE INSIDE CHAT):\n' +
+            '    - For ANY multi-step goal (especially ordering a product!), FIRST call create_task_checklist so the checklist card appears directly inside the chat stream:\n' +
             '      Step 1: Product variant (color/size), quantity, and Buy Now vs Add to Cart (list available options and ask the customer!).\n' +
             '      Step 2: Customer contact info (name/phone — if SAVED_PROFILES exists, ask whether to reuse saved profile or enter new!).\n' +
             '      Step 3: Delivery address (ask whether to reuse saved address or enter new; verify division/district/upazila).\n' +
@@ -2802,6 +2809,10 @@
             state.tasks = [newTask].concat((state.tasks || []).slice(0, 19));
             saveTasks();
             renderTaskBar();
+            // Render checklist card directly inside the chat stream
+            state.messages.push({ role: 'assistant', text: '', taskId: newTask.id, html: buildInlineTaskCardHtml(newTask) });
+            saveSession();
+            renderMessages();
             trackAiAction('create_task_checklist', { task_id: newTask.id, total_steps: newTask.steps.length });
             return { ok: true, task_id: newTask.id, total_steps: newTask.steps.length };
         }
@@ -2827,6 +2838,19 @@
             else targetTask.status = 'in_progress';
             saveTasks();
             renderTaskBar();
+            // Update the matching inline task card inside chat (or append if missing)
+            var foundIdx = -1;
+            for (var mi = state.messages.length - 1; mi >= 0; mi--) {
+                if (state.messages[mi] && state.messages[mi].taskId === targetTask.id) {
+                    foundIdx = mi;
+                    break;
+                }
+            }
+            var updatedCardHtml = buildInlineTaskCardHtml(targetTask);
+            if (foundIdx !== -1) state.messages[foundIdx].html = updatedCardHtml;
+            else state.messages.push({ role: 'assistant', text: '', taskId: targetTask.id, html: updatedCardHtml });
+            saveSession();
+            renderMessages();
             var nextStepObj = (targetTask.steps || []).find(function (s) { return s.status !== 'done' && s.status !== 'skipped'; }) || null;
             return {
                 ok: true,
