@@ -845,12 +845,12 @@
             var activeBins = mode === 'ai' ? aiBins : micBins;
             var amp = mode === 'ai' ? Math.max(0.22, smoothAi) : (mood === 'user' ? Math.max(smoothMic, state.dictating ? 0.3 : 0.06) : 0.04);
 
-            // Scale permanent Eye-Orb dynamically with user's voice loudness (1.0 -> 1.42) or gentle AI speech pulse.
+            // Scale permanent Eye-Orb dynamically with user's voice loudness (1.0 -> 1.32) or gentle AI speech pulse.
             var bBtn = document.getElementById('rxAiBubbleBtn');
             if (bBtn) {
                 var speakingScale = mode === 'ai'
-                    ? (1 + smoothAi * 0.16)
-                    : (1 + smoothMic * 0.42);
+                    ? (1 + smoothAi * 0.14)
+                    : (1 + smoothMic * 0.32);
                 var voiceActive = (smoothMic >= 0.06) || (mode === 'ai' && smoothAi >= 0.06);
                 bBtn.classList.toggle('voice-active', voiceActive);
                 bBtn.style.transform = showBubbleOrb ? ('scale(' + speakingScale.toFixed(3) + ')') : '';
@@ -858,8 +858,8 @@
 
             if (showPanelOrb) drawReferenceOrb(document.getElementById('rxAiOrbCanvas'), 240, 118, 38, activeBins, amp, mode, mood, phase, mode === 'ai' ? 0 : smoothMic);
             if (showBubbleOrb) {
-                drawTelegramGreenWave(document.getElementById('rxAiWaveCanvas'), 136, 22, mode === 'ai' ? 0 : smoothMic, phase);
-                drawReferenceOrb(document.getElementById('rxAiBubbleOrbCanvas'), 44, 44, 16, activeBins, amp, mode, mood, phase, 0);
+                drawTelegramGreenWave(document.getElementById('rxAiWaveCanvas'), 164, 29, mode === 'ai' ? 0 : smoothMic, phase);
+                drawReferenceOrb(document.getElementById('rxAiBubbleOrbCanvas'), 58, 58, 20, activeBins, amp, mode, mood, phase, 0);
             }
 
             state.orbRafId = requestAnimationFrame(tick);
@@ -2868,14 +2868,12 @@
                             if (!sc) return;
 
                             if (sc.interrupted) {
-                                // Guard against noise-triggered mid-sentence cutoffs: let AI finish speaking queued audio.
-                                if (!state.activeAudioNodes.length) {
-                                    clearCallWatchdog();
-                                    stopAllPlayingAudio();
-                                    finalizeInputTranscript();
-                                    finalizeStreamingAssistant();
-                                    setStatus(state.callActive ? t('callListening') : '', 'live');
-                                }
+                                // 100% server-side VAD: handle server interruption signal directly.
+                                clearCallWatchdog();
+                                stopAllPlayingAudio();
+                                finalizeInputTranscript();
+                                finalizeStreamingAssistant();
+                                setStatus(state.callActive ? t('callListening') : '', 'live');
                                 return;
                             }
                             if (sc.inputTranscription && sc.inputTranscription.text) {
@@ -3084,18 +3082,9 @@
             state.processor = state.inputCtx.createScriptProcessor(2048, 1, 1);
             state.processor.onaudioprocess = function (e) {
                 if (!state.callActive || state.muted || !state.ws || !state.wsReady) return;
+                // 100% server-side VAD: stream raw downsampled 16kHz PCM straight to Gemini Live with zero client-side gating.
                 var input = e.inputBuffer.getChannelData(0);
-                // Stream continuous 16kHz PCM frames to gemini-3.8-live native server-side VAD.
-                // Never drop frames — zero-fill instead during AI playback or below noise floor so
-                // Server-Side VAD still receives silence frames and detects end-of-speech cleanly.
                 var pcm16 = downsampleTo16k(input, state.inputCtx.sampleRate || 48000);
-                var sumSq = 0;
-                for (var gi = 0; gi < input.length; gi++) sumSq += input[gi] * input[gi];
-                var rms = Math.sqrt(sumSq / (input.length || 1));
-                if (state.aiSpeakingNow || (state.activeAudioNodes && state.activeAudioNodes.length > 0) || rms < 0.008) {
-                    pcm16.fill(0);
-                }
-                // gemini-3.8-live / 4-live ignore deprecated realtimeInput.mediaChunks; MUST use realtimeInput.audio
                 state.ws.send(JSON.stringify({ realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: toBase64(pcm16.buffer) } } }));
             };
             src.connect(state.inputAnalyser);

@@ -15,8 +15,8 @@
     var path = (window.location.pathname || '').toLowerCase();
     if (path.indexOf('/admin') !== -1) return;
 
-    var AI_CSS_URL = '/assets/css/ai-live-copilot.css?v=20261227i';
-    var AI_JS_URL = '/assets/js/ai-live-copilot.js?v=20261227i';
+    var AI_CSS_URL = '/assets/css/ai-live-copilot.css?v=20261227j';
+    var AI_JS_URL = '/assets/js/ai-live-copilot.js?v=20261227j';
     var NUDGE_DISMISS_KEY = '__rx_dock_nudge_dismissed';
     var AI_CLOSED_KEY = '__rx_ai_closed';
     var aiLoading = false;
@@ -230,9 +230,9 @@
         st.id = 'rxSupportDockStyles';
         st.textContent = [
             '.rx-dock-root {',
-            '  position: fixed; right: 16px; bottom: 18px; z-index: 9980;',
+            '  position: fixed; right: 18px; bottom: 20px; z-index: 9980;',
             '  display: flex; flex-direction: column; align-items: flex-end;',
-            '  gap: 7px; pointer-events: none;',
+            '  gap: 8px; pointer-events: none;',
             '  font-family: "DM Sans", "Hind Siliguri", system-ui, -apple-system, sans-serif;',
             '  transition: opacity 0.2s ease, transform 0.2s ease;',
             '}',
@@ -303,7 +303,7 @@
             '}',
             '.rx-dock-nudge-x:hover { background: #e2e8f0; color: #0f172a; }',
             '.rx-dock-fab {',
-            '  pointer-events: auto; width: 46px; height: 46px; border-radius: 50%;',
+            '  pointer-events: auto; width: 52px; height: 52px; border-radius: 50%;',
             '  background: #0f172a; color: #ffffff;',
             '  border: 1px solid rgba(255, 255, 255, 0.14);',
             '  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.24), 0 2px 6px rgba(15, 23, 42, 0.12);',
@@ -317,8 +317,8 @@
             'body.rx-ai-panel-open .rx-dock-root { opacity: 0; pointer-events: none; transform: translateY(10px) scale(0.94); }',
             '@keyframes rxDockNudgeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }',
             '@media (max-width: 768px) {',
-            '  .rx-dock-root { right: 12px; bottom: 82px; }',
-            '  .rx-dock-fab { width: 44px; height: 44px; border-radius: 50%; }',
+            '  .rx-dock-root { right: 12px; bottom: 84px; }',
+            '  .rx-dock-fab { width: 48px; height: 48px; border-radius: 50%; }',
             '}'
         ].join('\n');
         document.head.appendChild(st);

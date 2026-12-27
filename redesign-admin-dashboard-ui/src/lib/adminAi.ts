@@ -593,11 +593,9 @@ export class GeminiLiveSession {
         if (!sc) return;
 
         if (sc.interrupted) {
-          // Guard against noise-triggered mid-sentence cutoffs: only reset when playback queue is empty.
-          if (this.activeSources.length === 0) {
-            this.clearAudioQueue();
-            cb.onInterrupted?.();
-          }
+          // 100% server-side VAD: honor server interruption signal directly without client-side blocking.
+          this.clearAudioQueue();
+          cb.onInterrupted?.();
         }
         if (typeof sc.inputTranscription?.text === "string" && sc.inputTranscription.text) {
           cb.onUserTranscript?.(sc.inputTranscription.text);
@@ -676,17 +674,9 @@ export class GeminiLiveSession {
 
       proc.onaudioprocess = (ev) => {
         if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+        // 100% server-side VAD: stream raw downsampled 16kHz PCM straight to Gemini Live with zero client-side gating.
         const input = ev.inputBuffer.getChannelData(0);
         const pcm16 = downsampleTo16k(input, ctx.sampleRate || 48000);
-        // Never drop PCM frames — dropping frames starves Server-Side VAD of silence frames so
-        // end-of-speech never triggers. Zero-fill instead to send clean digital silence during
-        // AI playback or below the ambient noise floor.
-        let sumSq = 0;
-        for (let i = 0; i < input.length; i++) sumSq += input[i] * input[i];
-        const rms = Math.sqrt(sumSq / (input.length || 1));
-        if (this.activeSources.length > 0 || rms < 0.008) {
-          pcm16.fill(0);
-        }
         const bytes = new Uint8Array(pcm16.buffer);
         let binary = "";
         for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);

@@ -511,6 +511,22 @@ export function AdminLiveCallDock({
  * Can run simultaneously alongside `AdminLiveCallDock` (`gemini-3.8-live`) —
  * shifts left cleanly on desktop when the Live Call dock is open.
  */
+interface PageAiState {
+  open: boolean;
+  input: string;
+  tplId: string;
+  messages: ChatMsg[];
+  proposals: PendingAiProposal[];
+}
+
+const EMPTY_PAGE_AI_STATE: PageAiState = {
+  open: false,
+  input: "",
+  tplId: "",
+  messages: [],
+  proposals: [],
+};
+
 export function AdminPageAiDrawer({
   path,
   liveDockOpen,
@@ -527,26 +543,58 @@ export function AdminPageAiDrawer({
   const storeRef = useRef(store);
   storeRef.current = store;
 
-  const [open, setOpen] = useState(false);
-  const [input, setInput] = useState("");
-  const [tplId, setTplId] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [messages, setMessages] = useState<ChatMsg[]>([]);
-  const [streamText, setStreamText] = useState("");
-  const [liveTools, setLiveTools] = useState<string[]>([]);
-  const [proposals, setProposals] = useState<PendingAiProposal[]>([]);
+  const currentNav = useMemo(() => ALL_NAV.find((n) => path.startsWith(n.path)), [path]);
+  const pageKey = currentNav?.path || path.split("?")[0] || "/dashboard";
+  const pageKeyRef = useRef(pageKey);
+  pageKeyRef.current = pageKey;
 
-  const abortRef = useRef<AbortController | null>(null);
+  // Each admin page maintains its own independent assistant state & open/closed flag.
+  // Switching pages shows that page's assistant; returning automatically reopens it if left open.
+  const [pageStates, setPageStates] = useState<Record<string, PageAiState>>({});
+  const [busyByPage, setBusyByPage] = useState<Record<string, boolean>>({});
+  const [streamByPage, setStreamByPage] = useState<Record<string, string>>({});
+  const [toolsByPage, setToolsByPage] = useState<Record<string, string[]>>({});
+
+  const cur = pageStates[pageKey] || EMPTY_PAGE_AI_STATE;
+  const open = cur.open;
+  const input = cur.input;
+  const tplId = cur.tplId;
+  const messages = cur.messages;
+  const proposals = cur.proposals;
+  const busy = Boolean(busyByPage[pageKey]);
+  const streamText = streamByPage[pageKey] || "";
+  const liveTools = toolsByPage[pageKey] || [];
+
+  const updatePageState = useCallback((key: string, fn: (prev: PageAiState) => PageAiState) => {
+    setPageStates((all) => ({
+      ...all,
+      [key]: fn(all[key] || EMPTY_PAGE_AI_STATE),
+    }));
+  }, []);
+
+  const setOpen = useCallback((nextOpen: boolean) => {
+    updatePageState(pageKeyRef.current, (p) => ({ ...p, open: nextOpen }));
+  }, [updatePageState]);
+
+  const setInput = useCallback((val: string) => {
+    updatePageState(pageKeyRef.current, (p) => ({ ...p, input: val }));
+  }, [updatePageState]);
+
+  const setTplId = useCallback((val: string) => {
+    updatePageState(pageKeyRef.current, (p) => ({ ...p, tplId: val }));
+  }, [updatePageState]);
+
+  const abortByPageRef = useRef<Record<string, AbortController | null>>({});
   const endRef = useRef<HTMLDivElement | null>(null);
 
-  const currentNav = useMemo(() => ALL_NAV.find((n) => path.startsWith(n.path)), [path]);
   const templates = settings.adminCopilot?.templates || [];
   const activeTpl = templates.find((t) => t.id === tplId) || null;
   const quickChips = PAGE_PROMPTS[currentNav?.path || "/dashboard"] || PAGE_PROMPTS["/dashboard"];
 
   const appendProposal = useCallback((p: PendingAiProposal) => {
-    setProposals((prev) => [p, ...prev]);
-  }, []);
+    const targetKey = pageKeyRef.current;
+    updatePageState(targetKey, (st) => ({ ...st, proposals: [p, ...st.proposals] }));
+  }, [updatePageState]);
 
   const toolExecutor = useMemo(
     () => createAdminToolExecutor(() => storeRef.current, appendProposal),
@@ -563,23 +611,29 @@ export function AdminPageAiDrawer({
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, streamText, proposals.length]);
+  }, [pageKey, messages.length, streamText, proposals.length]);
 
   useEffect(() => {
-    return () => { abortRef.current?.abort(); };
+    return () => {
+      Object.values(abortByPageRef.current).forEach((c) => c?.abort());
+    };
   }, []);
 
-  const runDeepPrompt = useCallback(async (promptText: string) => {
+  const runDeepPrompt = useCallback(async (promptText: string, explicitPageKey?: string) => {
+    const targetKey = explicitPageKey || pageKeyRef.current;
     const clean = promptText.trim();
-    if (!clean || busy) return;
-    setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", text: clean }]);
-    setInput("");
-    setStreamText("");
-    setLiveTools([]);
-    setBusy(true);
+    if (!clean || busyByPage[targetKey]) return;
+    updatePageState(targetKey, (st) => ({
+      ...st,
+      input: "",
+      messages: [...st.messages, { id: `u-${Date.now()}`, role: "user", text: clean }],
+    }));
+    setStreamByPage((prev) => ({ ...prev, [targetKey]: "" }));
+    setToolsByPage((prev) => ({ ...prev, [targetKey]: [] }));
+    setBusyByPage((prev) => ({ ...prev, [targetKey]: true }));
 
     const ctrl = new AbortController();
-    abortRef.current = ctrl;
+    abortByPageRef.current[targetKey] = ctrl;
     const toolsUsed: string[] = [];
 
     try {
@@ -590,40 +644,46 @@ export function AdminPageAiDrawer({
         onToolCall: async (name, args) => {
           if (!toolsUsed.includes(name)) {
             toolsUsed.push(name);
-            setLiveTools([...toolsUsed]);
+            setToolsByPage((prev) => ({ ...prev, [targetKey]: [...toolsUsed] }));
           }
           return await toolExecutor(name, args);
         },
-        onDelta: (chunk) => setStreamText((prev) => prev + chunk),
+        onDelta: (chunk) => setStreamByPage((prev) => ({ ...prev, [targetKey]: (prev[targetKey] || "") + chunk })),
         signal: ctrl.signal,
       });
 
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          role: "assistant",
-          text: result.text || "(কোনো টেক্সট পাওয়া যায়নি)",
-          model: `${ADMIN_DEEP_MODEL} · ${(result.elapsedMs / 1000).toFixed(1)}s`,
-          tools: toolsUsed,
-        },
-      ]);
+      updatePageState(targetKey, (st) => ({
+        ...st,
+        messages: [
+          ...st.messages,
+          {
+            id: `a-${Date.now()}`,
+            role: "assistant",
+            text: result.text || "(কোনো টেক্সট পাওয়া যায়নি)",
+            model: `${ADMIN_DEEP_MODEL} · ${(result.elapsedMs / 1000).toFixed(1)}s`,
+            tools: toolsUsed,
+          },
+        ],
+      }));
     } catch (e: any) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `e-${Date.now()}`,
-          role: "system",
-          text: e?.message || "Gemini 4 Live চালাতে সমস্যা হয়েছে।",
-        },
-      ]);
+      updatePageState(targetKey, (st) => ({
+        ...st,
+        messages: [
+          ...st.messages,
+          {
+            id: `e-${Date.now()}`,
+            role: "system",
+            text: e?.message || "Gemini 4 Live চালাতে সমস্যা হয়েছে।",
+          },
+        ],
+      }));
     } finally {
-      abortRef.current = null;
-      setStreamText("");
-      setLiveTools([]);
-      setBusy(false);
+      abortByPageRef.current[targetKey] = null;
+      setStreamByPage((prev) => ({ ...prev, [targetKey]: "" }));
+      setToolsByPage((prev) => ({ ...prev, [targetKey]: [] }));
+      setBusyByPage((prev) => ({ ...prev, [targetKey]: false }));
     }
-  }, [busy, systemPrompt, toolExecutor]);
+  }, [busyByPage, systemPrompt, toolExecutor, updatePageState]);
 
   useEffect(() => {
     const handler = (ev: Event) => {
@@ -632,32 +692,40 @@ export function AdminPageAiDrawer({
         openAdminLiveCall();
         return;
       }
-      setOpen(true);
+      const targetKey = pageKeyRef.current;
+      updatePageState(targetKey, (st) => ({ ...st, open: true }));
       if (detail.prompt) {
         if (detail.autoRun) {
-          setTimeout(() => runDeepPrompt(detail.prompt!), 60);
+          setTimeout(() => runDeepPrompt(detail.prompt!, targetKey), 60);
         } else {
-          setInput(detail.prompt);
+          updatePageState(targetKey, (st) => ({ ...st, input: detail.prompt! }));
         }
       }
     };
     window.addEventListener("rx-open-admin-ai", handler);
     return () => window.removeEventListener("rx-open-admin-ai", handler);
-  }, [runDeepPrompt]);
+  }, [runDeepPrompt, updatePageState]);
 
   const handleSend = () => {
     const text = input.trim();
     if (!text) return;
-    runDeepPrompt(text);
+    runDeepPrompt(text, pageKey);
   };
 
   const handleApproveProposal = async (prop: PendingAiProposal) => {
+    const targetKey = pageKeyRef.current;
     await executeApprovedProposal(storeRef.current, prop);
-    setProposals((prev) => prev.map((x) => (x.id === prop.id ? { ...x, status: "approved" } : x)));
+    updatePageState(targetKey, (st) => ({
+      ...st,
+      proposals: st.proposals.map((x) => (x.id === prop.id ? { ...x, status: "approved" } : x)),
+    }));
   };
 
   const handleCancelProposal = (id: string) => {
-    setProposals((prev) => prev.map((x) => (x.id === id ? { ...x, status: "cancelled" } : x)));
+    updatePageState(pageKeyRef.current, (st) => ({
+      ...st,
+      proposals: st.proposals.map((x) => (x.id === id ? { ...x, status: "cancelled" } : x)),
+    }));
   };
 
   if (!aiEnabled) return null;
@@ -834,7 +902,7 @@ export function AdminPageAiDrawer({
               {busy ? (
                 <button
                   type="button"
-                  onClick={() => abortRef.current?.abort()}
+                  onClick={() => abortByPageRef.current[pageKey]?.abort()}
                   className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-rose-600 text-white hover:bg-rose-700"
                   title="Stop"
                 >
@@ -855,7 +923,7 @@ export function AdminPageAiDrawer({
             <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400">
               <span>{ADMIN_DEEP_MODEL} · Zero Delete</span>
               {messages.length > 0 && (
-                <button type="button" onClick={() => setMessages([])} className="hover:text-slate-600">Clear</button>
+                <button type="button" onClick={() => updatePageState(pageKey, (st) => ({ ...st, messages: [] }))} className="hover:text-slate-600">Clear</button>
               )}
             </div>
           </div>
