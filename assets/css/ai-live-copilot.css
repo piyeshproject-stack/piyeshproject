@@ -406,9 +406,125 @@
 #rxAiPanel.call-screen-mode #rxAiBody,
 #rxAiPanel.call-screen-mode .rx-ai-foot,
 #rxAiPanel.call-screen-mode #rxAiStatusBar,
+#rxAiPanel.call-screen-mode #rxAiTaskBar,
 #rxAiPanel.call-screen-mode #rxAiCallBar {
     display: none !important;
 }
+
+/* Persistent "View Tasks" Taskbar & Step-by-Step Checklist Drawer */
+.rx-ai-taskbar {
+    border-bottom: 1px solid #e2e8f0;
+    background: #f8fafc;
+    flex-shrink: 0;
+}
+.rx-ai-taskbar.hidden { display: none; }
+.rx-ai-taskbar-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 14px;
+}
+.rx-ai-taskbar-main {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    flex: 1;
+}
+.rx-ai-taskbar-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #64748b;
+    flex-shrink: 0;
+}
+.rx-ai-taskbar-dot.in_progress { background: #2563eb; animation: rxAiPulse 1.2s ease-in-out infinite; }
+.rx-ai-taskbar-dot.done { background: #16a34a; }
+.rx-ai-taskbar-dot.failed { background: #dc2626; }
+.rx-ai-taskbar-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: #0f172a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.rx-ai-taskbar-pill {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #e2e8f0;
+    color: #334155;
+    flex-shrink: 0;
+}
+.rx-ai-taskbar-toggle {
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #0f172a;
+    border-radius: 8px;
+    padding: 4px 9px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+.rx-ai-taskbar-toggle:hover { background: #f1f5f9; }
+.rx-ai-taskbar-drawer {
+    max-height: 210px;
+    overflow-y: auto;
+    border-top: 1px solid #e2e8f0;
+    background: #ffffff;
+    padding: 10px 14px;
+}
+.rx-ai-tstep-list { display: flex; flex-direction: column; gap: 6px; }
+.rx-ai-tstep {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 9px;
+    border: 1px solid #f1f5f9;
+    background: #f8fafc;
+    font-size: 11.5px;
+}
+.rx-ai-tstep-ic {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 800;
+    flex-shrink: 0;
+    background: #e2e8f0;
+    color: #475569;
+}
+.rx-ai-tstep.done .rx-ai-tstep-ic { background: #dcfce7; color: #15803d; }
+.rx-ai-tstep.in_progress .rx-ai-tstep-ic { background: #dbeafe; color: #1d4ed8; }
+.rx-ai-tstep.waiting_user .rx-ai-tstep-ic { background: #fef3c7; color: #b45309; }
+.rx-ai-tstep.failed .rx-ai-tstep-ic { background: #fee2e2; color: #b91c1c; }
+.rx-ai-tstep.skipped .rx-ai-tstep-ic { background: #f1f5f9; color: #64748b; }
+.rx-ai-tstep-lbl { font-weight: 600; color: #0f172a; line-height: 1.3; }
+.rx-ai-tstep-det { font-size: 10.5px; color: #64748b; margin-top: 2px; }
+.rx-ai-thist-head {
+    margin: 10px 0 6px;
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #64748b;
+}
+.rx-ai-thist-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 0;
+    font-size: 11.5px;
+    color: #334155;
+}
+.rx-ai-thist-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #rxAiPanel.call-screen-mode #rxAiOrbStage {
     flex: 1;
     min-height: 0;

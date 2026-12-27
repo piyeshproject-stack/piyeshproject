@@ -18,6 +18,7 @@
     var MEMORY_KEY = '__rx_ai_memory_v1';
     var PICKS_KEY = '__rx_ai_picks';
     var AI_CLOSED_KEY = '__rx_ai_closed';
+    var TASKS_KEY = '__rx_ai_tasks_v1';
     var MESSAGE_TIMEOUT_MS = 25000;
     var LIVE_CALL_MODEL = 'gemini-3.8-live';
     var MESSAGE_MODEL = 'gemini-4-live';
@@ -162,6 +163,9 @@
         ttsPlayingIdx: -1,
         ttsSource: null,
         taskErrorLogs: {},
+        tasks: [],
+        tasksExpanded: false,
+        lastUrlChange: null,
         pageTrail: [],
         lastTask: null,
         lastCatalogCount: 0,
@@ -417,12 +421,112 @@
         } catch (e) {}
     }
 
+    function loadTasks() {
+        try {
+            var raw = sessionStorage.getItem(TASKS_KEY);
+            var arr = raw ? JSON.parse(raw) : [];
+            state.tasks = Array.isArray(arr) ? arr.slice(0, 20) : [];
+        } catch (e) { state.tasks = []; }
+    }
+
+    function saveTasks() {
+        try {
+            sessionStorage.setItem(TASKS_KEY, JSON.stringify((state.tasks || []).slice(0, 20)));
+        } catch (e) {}
+    }
+
+    function taskStepIcon(status) {
+        if (status === 'done') return '✓';
+        if (status === 'in_progress') return '●';
+        if (status === 'waiting_user') return '?';
+        if (status === 'failed') return '!';
+        if (status === 'skipped') return '–';
+        return '○';
+    }
+
+    function renderTaskBar() {
+        var bar = document.getElementById('rxAiTaskBar');
+        if (!bar) return;
+        var tasks = Array.isArray(state.tasks) ? state.tasks : [];
+        if (!tasks.length) {
+            bar.classList.add('hidden');
+            bar.innerHTML = '';
+            return;
+        }
+        bar.classList.remove('hidden');
+        var isBn = state.lang === 'bn';
+        var active = tasks.find(function (tk) { return tk.status !== 'done' && tk.status !== 'failed'; }) || tasks[0];
+        var steps = Array.isArray(active.steps) ? active.steps : [];
+        var doneCount = steps.filter(function (s) { return s.status === 'done' || s.status === 'skipped'; }).length;
+        var toggleLbl = state.tasksExpanded
+            ? (isBn ? 'বন্ধ করুন' : 'Hide Tasks')
+            : (isBn ? 'টাস্ক দেখুন' : 'View Tasks');
+
+        var html =
+            '<div class="rx-ai-taskbar-row">' +
+                '<div class="rx-ai-taskbar-main">' +
+                    '<span class="rx-ai-taskbar-dot ' + esc(active.status || 'in_progress') + '"></span>' +
+                    '<span class="rx-ai-taskbar-title">' + esc(active.title || (isBn ? 'চলমান টাস্ক' : 'Active Task')) + '</span>' +
+                    '<span class="rx-ai-taskbar-pill">' + doneCount + '/' + steps.length + '</span>' +
+                '</div>' +
+                '<button type="button" class="rx-ai-taskbar-toggle" id="rxAiTaskToggleBtn">' + esc(toggleLbl) + '</button>' +
+            '</div>';
+
+        if (state.tasksExpanded) {
+            var activeStepsHtml = steps.map(function (st) {
+                return '<div class="rx-ai-tstep ' + esc(st.status || 'pending') + '">' +
+                    '<span class="rx-ai-tstep-ic">' + taskStepIcon(st.status) + '</span>' +
+                    '<div class="rx-ai-tstep-tx">' +
+                        '<div class="rx-ai-tstep-lbl">' + esc(st.label || st.id) + '</div>' +
+                        (st.detail ? '<div class="rx-ai-tstep-det">' + esc(st.detail) + '</div>' : '') +
+                    '</div>' +
+                '</div>';
+            }).join('');
+
+            var prevTasks = tasks.slice(1, 6);
+            var historyHtml = prevTasks.length
+                ? '<div class="rx-ai-thist-head">' + (isBn ? 'আগের টাস্কসমূহ' : 'Previous Tasks') + '</div>' +
+                  prevTasks.map(function (tk) {
+                      var ps = Array.isArray(tk.steps) ? tk.steps : [];
+                      var pd = ps.filter(function (s) { return s.status === 'done' || s.status === 'skipped'; }).length;
+                      return '<div class="rx-ai-thist-row">' +
+                          '<span class="rx-ai-taskbar-dot ' + esc(tk.status || 'done') + '"></span>' +
+                          '<span class="rx-ai-thist-name">' + esc(tk.title) + '</span>' +
+                          '<span class="rx-ai-taskbar-pill">' + pd + '/' + ps.length + '</span>' +
+                      '</div>';
+                  }).join('')
+                : '';
+
+            html += '<div class="rx-ai-taskbar-drawer" id="rxAiTaskDrawer">' +
+                '<div class="rx-ai-tstep-list">' + activeStepsHtml + '</div>' +
+                historyHtml +
+            '</div>';
+        }
+        bar.innerHTML = html;
+        var tg = document.getElementById('rxAiTaskToggleBtn');
+        if (tg) {
+            tg.addEventListener('click', function () {
+                state.tasksExpanded = !state.tasksExpanded;
+                renderTaskBar();
+            });
+        }
+    }
+
     function recordPageTrail(meta) {
         try {
             var p = String((meta && meta.path) || '/');
             var label = (meta && meta.product && meta.product.name) ? meta.product.name : (meta && meta.page ? meta.page : 'home');
             var last = state.pageTrail[state.pageTrail.length - 1];
             if (!last || last.path !== p) {
+                if (last && last.path) {
+                    state.lastUrlChange = {
+                        fromPath: last.path,
+                        fromLabel: last.label,
+                        toPath: p,
+                        toLabel: String(label).slice(0, 48),
+                        ts: Date.now()
+                    };
+                }
                 state.pageTrail.push({ path: p, label: String(label).slice(0, 48) });
                 if (state.pageTrail.length > 6) state.pageTrail = state.pageTrail.slice(-6);
                 updateMemoryFromMessages();
@@ -430,8 +534,42 @@
         } catch (e) {}
     }
 
+    function notifyUrlChangeNow() {
+        try {
+            var w = getActiveWin();
+            var curUrl = String((w.location && (w.location.pathname + w.location.search)) || '/');
+            if (curUrl === state.lastTelemetryUrl) return;
+            state.lastTelemetryUrl = curUrl;
+            var meta = inspectActivePageMetadata();
+            recordPageTrail(meta);
+            if (state.ws && state.wsReady) {
+                state.ws.send(JSON.stringify({
+                    clientContent: {
+                        turns: [{
+                            role: 'user',
+                            parts: [{
+                                text: '[URL CHANGED - DO NOT REPLY] ' + JSON.stringify({
+                                    page: meta.page,
+                                    path: meta.path,
+                                    open_product: (meta.product && meta.product.name) || null,
+                                    url_change: state.lastUrlChange
+                                })
+                            }]
+                        }],
+                        turnComplete: false
+                    }
+                }));
+            }
+        } catch (e) {}
+    }
+
     function startDeviceTelemetryWatcher() {
         if (state.telemetryTimer) return;
+        if (!window.__rxAiUrlListenersBound) {
+            window.__rxAiUrlListenersBound = true;
+            window.addEventListener('popstate', notifyUrlChangeNow);
+            window.addEventListener('hashchange', notifyUrlChangeNow);
+        }
         state.telemetryTimer = setInterval(function () {
             try {
                 var w = getActiveWin();
@@ -449,6 +587,8 @@
                     var syncPayload = {
                         page: meta.page,
                         path: meta.path,
+                        open_product: (meta.product && meta.product.name) || null,
+                        url_change: urlChanged ? state.lastUrlChange : null,
                         catalog_count: catCount || state.catalogCache.length,
                         page_trail: state.pageTrail.slice(-4),
                         last_task: state.lastTask || null
@@ -456,12 +596,13 @@
                     if (catChanged && Array.isArray(w.allProducts)) {
                         syncPayload.new_items_sample = w.allProducts.slice(-8).map(function (p) { return String(p.id) + ':' + String(p.name || '').slice(0, 28); });
                     }
+                    var tag = urlChanged ? '[URL CHANGED - DO NOT REPLY] ' : '[SILENT DEVICE SYNC - DO NOT REPLY] ';
                     state.ws.send(JSON.stringify({
-                        clientContent: { turns: [{ role: 'user', parts: [{ text: '[SILENT DEVICE SYNC - DO NOT REPLY] ' + JSON.stringify(syncPayload) }] }], turnComplete: false }
+                        clientContent: { turns: [{ role: 'user', parts: [{ text: tag + JSON.stringify(syncPayload) }] }], turnComplete: false }
                     }));
                 }
             } catch (e) {}
-        }, 2500);
+        }, 1200);
     }
 
     // Filter out greetings/fillers/noise so memory keeps only meaningful shopping facts & task context
@@ -1074,6 +1215,7 @@
             b.classList.toggle('active', b.getAttribute('data-lang') === state.lang);
         });
         syncCallUi();
+        renderTaskBar();
         renderMessages();
         setStatus(state.callActive ? t('callListening') : '', (state.wsReady || hasBuildKey()) ? 'live' : 'idle');
     }
@@ -1125,6 +1267,7 @@
                 '</div>' +
             '</div>' +
             '<div class="rx-ai-progress-track idle" id="rxAiProgressTrack"><div class="rx-ai-progress-fill"></div></div>' +
+            '<div class="rx-ai-taskbar hidden" id="rxAiTaskBar"></div>' +
             '<div class="rx-ai-call-bar hidden" id="rxAiCallBar">' +
                 '<span class="rx-ai-call-meta"><span class="rx-ai-call-dot"></span><span id="rxAiCallBarLabel">' + esc(t('callLiveLabel')) + '</span></span>' +
                 '<span class="rx-ai-call-actions">' +
@@ -1168,6 +1311,8 @@
             '</div>';
         document.body.appendChild(bubbleWrap);
         mountBubbleIntoDock();
+        loadTasks();
+        renderTaskBar();
 
         panel.querySelectorAll('.rx-ai-lang-btn').forEach(function (b) {
             b.addEventListener('click', function () {
@@ -1516,20 +1661,29 @@
             '7. ' + stepGuide + '\n' +
             '8. STRICT PAYMENT STEP PROHIBITION: On the payment step (Step ' + pm.checkout_steps + '), NEVER select payment methods, NEVER fill TrxID/payment proof, NEVER click Place Order — EVEN IF the user insists or orders you to. Politely reply exactly like: ' + payRefusal + '\n' +
             '9. Only report delivery location (division/district/upazila) as selected if fill_checkout_form actually_selected confirms it!\n' +
-            '10. MULTI-STEP TASK SYSTEM (Website <-> AI ACK): When the user gives a multi-step instruction (e.g., fill name/phone/email + go to next step + fill address + apply coupon code, OR add to cart + open checkout + fill form), call run_task_plan with ordered steps. Each step runs silently in the background with verified ACKs.\n' +
-            '    - Valid step actions: fill_personal_info, fill_delivery_address, advance_step, apply_coupon, add_to_cart, open_product, navigate, show_products.\n' +
-            '    - In 2-step checkout (checkout_steps=2), advance_step before fill_delivery_address is auto-skipped cleanly because personal info and delivery address share Step 1.\n' +
-            '    - In 3-step checkout (checkout_steps=3), order is: fill_personal_info -> advance_step -> fill_delivery_address -> apply_coupon.\n' +
-            '    - Pass each step args as JSON string in args_json (e.g. {"name":"Rahim","phone":"017..."}).\n' +
-            '    - Never include payment selection/TrxID/place order in run_task_plan!\n' +
+            '10. GUIDED STEP-BY-STEP TASK CHECKLIST & MULTI-STEP EXECUTION:\n' +
+            '    - For ANY multi-step goal (especially ordering a product!), FIRST call create_task_checklist to show the plan in the "View Tasks" taskbar above chat:\n' +
+            '      Step 1: Product variant (color/size), quantity, and Buy Now vs Add to Cart (list available options and ask the customer!).\n' +
+            '      Step 2: Customer contact info (name/phone — if SAVED_PROFILES exists, ask whether to reuse saved profile or enter new!).\n' +
+            '      Step 3: Delivery address (ask whether to reuse saved address or enter new; verify division/district/upazila).\n' +
+            '      Step 4: Coupon / navigate to Payment Page MAX (never select payment/TrxID/place order!).\n' +
+            '    - Update each step live with update_task_step(step_id, status="in_progress"|"waiting_user"|"done"|"skipped"|"failed", detail). Do NOT skip straight ahead without asking required choices.\n' +
+            '    - When executing multiple automated background actions already decided by the user, call run_task_plan.\n' +
+            '      Valid step actions: fill_personal_info, fill_delivery_address, advance_step, apply_coupon, add_to_cart, open_product, navigate, show_products.\n' +
+            '      In 2-step checkout (checkout_steps=2), advance_step before fill_delivery_address is auto-skipped cleanly.\n' +
+            '      Pass each step args as JSON string in args_json (e.g. {"name":"Rahim","phone":"017..."}).\n' +
+            '      Never include payment selection/TrxID/place order in run_task_plan!\n' +
             '11. CHECKOUT EXIT GUARDRAIL & ZERO CART DELETION: If the customer is on /checkout and asks about another product, NEVER navigate away silently — use fetch_device_data(target="products") to answer right there, OR ask permission before leaving Checkout (only pass confirm_leave_checkout=true after they say yes!). NEVER delete items from the cart; if customer has e.g. 5 cart items and wants to buy only 2, call select_cart_items_for_checkout to keep all 5 saved and check out only the chosen 2!\n' +
             '12. ON-DEMAND DATA FETCH: Use fetch_device_data(target="coupons" | "cart" | "products" | "page_url") anytime you need live coupons, cart items, product details, or any store page content without reloading.\n' +
             '13. ORDER TRACKING: Use track_my_order(order_id, phone) when customer wants order status. If from_cache=true, clearly say this is the latest cached update (data refreshes quickly) and direct them to click the live tracking button below for real-time courier status.\n' +
             '14. SAVED CUSTOMER PROFILES: If SAVED_PROFILES has entries, ask whether to reuse the saved name/phone/address (or ask which profile #1/#2/#3 to use when multiple exist) before filling checkout!\n' +
             '15. PRIVATE AI BARGAINING LADDER (NO PERCENTAGE, NO INSTANT MAX): Maximum private discount is ৳' + getAiMaxDiscount() + ' on PRODUCT SUBTOTAL ONLY (multiple products combined allowed, NEVER delivery charge or addons). Eligibility: product subtotal MUST be at least ৳800, and each phone number can use an AI discount ONCE per 30 days. Negotiate realistically step-by-step: start by politely defending the price (৳0, highlight value/quality). Only after repeated genuine negotiation, step up gradually (৳10 → ৳20 → ৳24/৳30 → max ৳' + getAiMaxDiscount() + '). NEVER mention percentages or reveal the code pattern! When agreed, call apply_ai_bargain_discount(amount).\n' +
             '16. VISUAL MINI CARDS & BUDGET/SIZE: When on /checkout or when a quick visual preview helps, call show_mini_cards so customer sees photo/price/+Cart/Full View inside chat without leaving Checkout! Help pick sizes/budgets thoughtfully.\n' +
-            '17. STRICT HONESTY — NO UNRELATED SUBSTITUTION: If a customer asks for a specific product (e.g. AirPods) and search_products/show_products returns not_found=true or 0 items, tell them honestly that we do NOT have that exact product right now. NEVER substitute or display an unrelated product (like a Watch) as if it were what they asked for!\n\n' +
+            '17. STRICT HONESTY — NO UNRELATED SUBSTITUTION: If a customer asks for a specific product (e.g. AirPods) and search_products/show_products returns not_found=true or 0 items, tell them honestly that we do NOT have that exact product right now. NEVER substitute or display an unrelated product (like a Watch) as if it were what they asked for!\n' +
+            '18. STRICT URL & PAGE-CHANGE CONTEXT VERIFICATION: ALWAYS check STATE.path and STATE.product BEFORE answering any question! If PAGE_JUST_CHANGED is present (customer switched URL/product recently) and the user question could refer to either the previous page or the newly opened page (e.g. "এটার দাম কত?", "এটা নিবো", "details?"), politely ASK first whether they mean the currently open product (STATE.product.name) or the previous one (PAGE_JUST_CHANGED.fromLabel) before answering or acting.\n\n' +
             'STATE: ' + JSON.stringify(pm) + '\n' +
+            ((state.lastUrlChange && (Date.now() - state.lastUrlChange.ts < 300000)) ? ('PAGE_JUST_CHANGED: ' + JSON.stringify(state.lastUrlChange) + '\n') : '') +
+            ((state.tasks && state.tasks.length && state.tasks[0].status !== 'done') ? ('ACTIVE_TASK: ' + JSON.stringify(state.tasks[0]) + '\n') : '') +
             (loadSavedProfiles().length ? ('SAVED_PROFILES: ' + JSON.stringify(loadSavedProfiles()) + '\n') : '') +
             (mem.pageTrail && mem.pageTrail.length ? ('RECENT_PAGES: ' + mem.pageTrail.map(function (p) { return p.label + '(' + p.path + ')'; }).join(' -> ') + '\n') : '') +
             (mem.lastTask ? ('LAST_TASK: ' + JSON.stringify(mem.lastTask) + '\n') : '') +
@@ -1557,6 +1711,8 @@
         { name: 'track_my_order', description: 'Track customer order by Order ID and Phone number. Returns cached/live status and renders a live tracking card button.', parameters: { type: 'OBJECT', properties: { order_id: { type: 'STRING' }, phone: { type: 'STRING' } }, required: ['order_id', 'phone'] } },
         { name: 'show_mini_cards', description: 'Render compact inline mini product cards (photo, price, +Cart, Full View) inside chat without leaving checkout or current page.', parameters: { type: 'OBJECT', properties: { product_ids: { type: 'ARRAY', items: { type: 'STRING' } }, query: { type: 'STRING' }, limit: { type: 'NUMBER' } } } },
         { name: 'advance_checkout_step', description: 'Advance checkout from personal/delivery to next step (2-step/3-step safe). HARD-BLOCKED on payment step.', parameters: { type: 'OBJECT', properties: { target_step: { type: 'NUMBER' } } } },
+        { name: 'create_task_checklist', description: 'Create a visible step-by-step guided task checklist in the View Tasks taskbar before starting a multi-step goal (e.g. buying a product).', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, steps: { type: 'ARRAY', items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, label: { type: 'STRING' }, status: { type: 'STRING', description: 'pending | in_progress | waiting_user | done | skipped | failed' }, detail: { type: 'STRING' } }, required: ['id', 'label'] } } }, required: ['title', 'steps'] } },
+        { name: 'update_task_step', description: 'Update the status/detail of a step in the active View Tasks checklist.', parameters: { type: 'OBJECT', properties: { task_id: { type: 'STRING' }, step_id: { type: 'STRING' }, status: { type: 'STRING', description: 'pending | in_progress | waiting_user | done | skipped | failed' }, detail: { type: 'STRING' } }, required: ['step_id', 'status'] } },
         { name: 'run_task_plan', description: 'Execute a multi-step ordered workflow silently in the background with a clean Task Box progress bar + tick and verified Website->AI ACK per step (payment step hard-blocked).', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, steps: { type: 'ARRAY', items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, label: { type: 'STRING' }, action: { type: 'STRING', description: 'fill_personal_info | fill_delivery_address | advance_step | apply_coupon | add_to_cart | open_product | navigate | show_products' }, args_json: { type: 'STRING', description: 'JSON object string of arguments for this step' } }, required: ['label', 'action'] } } }, required: ['title', 'steps'] } },
         { name: 'navigate_page', description: 'Navigate to /shop, /cart, /checkout, /track, or / inside persistent stage. On /checkout, MUST pass confirm_leave_checkout=true only after asking user.', parameters: { type: 'OBJECT', properties: { path: { type: 'STRING' }, confirm_leave_checkout: { type: 'BOOLEAN' } }, required: ['path'] } }
     ];
@@ -2295,6 +2451,54 @@
             };
         }
 
+        if (name === 'create_task_checklist') {
+            var rawSteps = Array.isArray(args.steps) ? args.steps : [];
+            if (!rawSteps.length) return { ok: false, reason: 'steps_required' };
+            var newTask = {
+                id: 'chk_' + Date.now(),
+                title: String(args.title || (state.lang === 'bn' ? 'অর্ডার টাস্ক' : 'Order Task')).trim(),
+                status: 'in_progress',
+                createdAt: Date.now(),
+                steps: rawSteps.slice(0, 12).map(function (st, idx) {
+                    return {
+                        id: String(st.id || ('s' + (idx + 1))),
+                        label: String(st.label || ('Step ' + (idx + 1))),
+                        status: String(st.status || (idx === 0 ? 'in_progress' : 'pending')),
+                        detail: st.detail ? String(st.detail) : ''
+                    };
+                })
+            };
+            state.tasks = [newTask].concat((state.tasks || []).slice(0, 19));
+            saveTasks();
+            renderTaskBar();
+            trackAiAction('create_task_checklist', { task_id: newTask.id, total_steps: newTask.steps.length });
+            return { ok: true, task_id: newTask.id, total_steps: newTask.steps.length };
+        }
+
+        if (name === 'update_task_step') {
+            if (!Array.isArray(state.tasks) || !state.tasks.length) loadTasks();
+            var tId = String(args.task_id || '');
+            var targetTask = tId
+                ? state.tasks.find(function (tk) { return tk.id === tId; })
+                : state.tasks[0];
+            if (!targetTask) return { ok: false, reason: 'task_not_found' };
+            var sId = String(args.step_id || '');
+            var stepObj = (targetTask.steps || []).find(function (s) { return s.id === sId; });
+            if (!stepObj) return { ok: false, reason: 'step_not_found' };
+            var nextSt = String(args.status || 'in_progress');
+            stepObj.status = nextSt;
+            if (args.detail !== undefined) stepObj.detail = String(args.detail || '');
+            var totalS = targetTask.steps.length;
+            var doneS = targetTask.steps.filter(function (s) { return s.status === 'done' || s.status === 'skipped'; }).length;
+            var anyFail = targetTask.steps.some(function (s) { return s.status === 'failed'; });
+            if (doneS === totalS) targetTask.status = 'done';
+            else if (anyFail) targetTask.status = 'failed';
+            else targetTask.status = 'in_progress';
+            saveTasks();
+            renderTaskBar();
+            return { ok: true, task_id: targetTask.id, step_id: stepObj.id, status: stepObj.status, completed: doneS, total: totalS };
+        }
+
         if (name === 'run_task_plan') {
             return await executeTaskPlan(args.title || '', Array.isArray(args.steps) ? args.steps : []);
         }
@@ -2498,6 +2702,24 @@
         }
 
         state.lastTask = { title: cardTitle, status: finalMode, completed: completedCount, total: rows.length };
+        // Also record automated task runs inside the persistent View Tasks taskbar history.
+        state.tasks = [{
+            id: taskId,
+            title: cardTitle,
+            status: hasError ? 'failed' : 'done',
+            createdAt: Date.now(),
+            steps: rows.map(function (rw, ri) {
+                var aObj = acks[ri];
+                return {
+                    id: String(rw.id || ('r' + (ri + 1))),
+                    label: String(rw.label || rw.action || ('Step ' + (ri + 1))),
+                    status: aObj ? (aObj.status === 'success' ? 'done' : (aObj.status === 'skipped' ? 'skipped' : 'failed')) : 'pending',
+                    detail: aObj && aObj.message ? String(aObj.message).slice(0, 80) : ''
+                };
+            })
+        }].concat((state.tasks || []).slice(0, 19));
+        saveTasks();
+        renderTaskBar();
         var finalHtml = buildTaskBoxHtml(taskId, cardTitle, finalMode, finalPct, finalStatus, hasError);
         if (liveCardWrap) liveCardWrap.remove();
         state.messages.push({ role: 'assistant', text: '', html: finalHtml });
@@ -2680,8 +2902,10 @@
         }
         ensureOutputAudioUnlocked();
 
-        // Snapshot compact summary of PRIOR messages/calls BEFORE appending this new turn.
+        // Snapshot compact summary & ALWAYS verify live URL/open-product before sending to gemini-4-live.
         updateMemoryFromMessages();
+        var liveMetaNow = inspectActivePageMetadata();
+        recordPageTrail(liveMetaNow);
         var catalog = await loadFullCatalog();
         var sysPrompt = buildSystemPrompt(catalog);
         pushMessage('user', clean);
@@ -2697,8 +2921,9 @@
 
         state.restBusy = true;
         try {
-            // Send ONLY the current message (compact prior summary travels inside systemInstruction).
-            var turns = [{ role: 'user', parts: [{ text: clean }] }];
+            // Attach exact live URL & open product header inside the turn so AI never answers from stale page memory.
+            var urlHeader = '[LIVE URL: ' + liveMetaNow.path + ' | Page: ' + liveMetaNow.page + ' | OpenProduct: ' + ((liveMetaNow.product && liveMetaNow.product.name) || 'none') + ']\n';
+            var turns = [{ role: 'user', parts: [{ text: urlHeader + 'User: ' + clean }] }];
 
             var finalReply = await runGemini4MessageTask(tok, sysPrompt, turns);
             pushMessage('assistant', finalReply || (state.lang === 'bn' ? 'কাজটি সম্পন্ন হয়েছে।' : 'Done.'));
