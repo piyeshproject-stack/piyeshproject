@@ -674,22 +674,25 @@
                     '<canvas id="rxUxShareQrCanvas" style="max-width:260px;' + (activeTab === 'qr' ? '' : 'display:none;') + '"></canvas>' +
                 '</div>' +
                 '<div class="rx-ux-social-row">' +
-                    '<a class="rx-ux-soc-btn rx-ux-soc-wa" href="' + esc(waHref) + '" target="_blank" rel="noopener noreferrer">' +
+                    '<button type="button" class="rx-ux-soc-btn rx-ux-soc-wa" data-plat="wa">' +
                         '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>' +
                         '<span>WhatsApp</span>' +
-                    '</a>' +
-                    '<a class="rx-ux-soc-btn rx-ux-soc-fb" href="' + esc(fbHref) + '" target="_blank" rel="noopener noreferrer">' +
+                    '</button>' +
+                    '<button type="button" class="rx-ux-soc-btn rx-ux-soc-fb" data-plat="fb">' +
                         '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-2.857-.14C11.928 2 10 3.657 10 6.7v2.8H7v4h3V22h4v-8.5Z"/></svg>' +
                         '<span>Facebook</span>' +
-                    '</a>' +
-                    '<a class="rx-ux-soc-btn rx-ux-soc-tg" href="' + esc(tgHref) + '" target="_blank" rel="noopener noreferrer">' +
+                    '</button>' +
+                    '<button type="button" class="rx-ux-soc-btn rx-ux-soc-tg" data-plat="tg">' +
                         '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>' +
                         '<span>Telegram</span>' +
-                    '</a>' +
-                    '<button type="button" class="rx-ux-soc-btn rx-ux-soc-ig" id="rxUxIgStoryBtn">' +
+                    '</button>' +
+                    '<button type="button" class="rx-ux-soc-btn rx-ux-soc-ig" data-plat="ig">' +
                         '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect width="20" height="20" x="2" y="2" rx="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" x2="17.51" y1="6.5" y2="6.5"/></svg>' +
                         '<span>IG Story</span>' +
                     '</button>' +
+                '</div>' +
+                '<div style="margin-top:6px;text-align:center;font-size:11px;color:#64748b;font-weight:600;">' +
+                    (isBn ? 'ছবিসহ লিংক শেয়ার (মোবাইলে সরাসরি ফটো কার্ড + লিংক, পিসিতে অটো-কপি)' : 'Shares Photo Card + Clickable Link') +
                 '</div>' +
                 '<div class="rx-ux-row">' +
                     '<button type="button" class="rx-ux-btn" id="rxUxCopyShareBtn">' + (isBn ? 'কপি লিংক' : 'Copy Link') + '</button>' +
@@ -727,38 +730,66 @@
             b.addEventListener('click', function () { syncTab(b.getAttribute('data-t')); haptic('tap'); });
         });
         bd.querySelector('#rxUxCopyShareBtn').addEventListener('click', function () { copyText(shareUrl); });
-        bd.querySelector('#rxUxIgStoryBtn').addEventListener('click', function () {
-            var igMsg = isBn
-                ? 'লিংক কপি হয়েছে — Instagram Story-র Link Sticker-এ পেস্ট করুন!'
-                : 'Link copied — paste into Instagram Story Link Sticker!';
-            copyText(shareUrl, igMsg);
+        function sharePosterToPlatform(plat) {
+            var meta = getStoreMeta();
+            var title = (opts.product && opts.product.name) || opts.title || meta.name;
+            var platUrl = plat === 'wa' ? waHref : (plat === 'fb' ? fbHref : (plat === 'tg' ? tgHref : ''));
             syncTab('poster');
-            setTimeout(function () {
-                if (navigator.share && posterCv.toBlob && navigator.canShare) {
+            haptic('tap');
+
+            function finishFallback(blob) {
+                var fileName = plat === 'ig' ? 'story-poster.png' : 'share-card.png';
+                function downloadFallback() {
                     try {
-                        posterCv.toBlob(function (blob) {
-                            var file = blob ? new File([blob], 'story-poster.png', { type: 'image/png' }) : null;
-                            if (file && navigator.canShare({ files: [file] })) {
-                                navigator.share({ title: opts.title || 'Story', text: caption, url: shareUrl, files: [file] }).catch(function () {});
-                            } else {
-                                try {
-                                    var dl = document.createElement('a');
-                                    dl.download = 'story-poster.png';
-                                    dl.href = posterCv.toDataURL('image/png');
-                                    dl.click();
-                                } catch (err) {}
-                            }
-                        }, 'image/png');
-                        return;
+                        var dl = document.createElement('a');
+                        dl.download = fileName;
+                        dl.href = posterCv.toDataURL('image/png');
+                        dl.click();
                     } catch (err) {}
                 }
+                if (plat === 'ig') {
+                    copyText(shareUrl, isBn ? 'লিংক কপি ও স্টোরি কার্ড ডাউনলোড হয়েছে — Instagram Story-তে শেয়ার করুন!' : 'Link copied & Story Card downloaded — share to Instagram Story!');
+                    downloadFallback();
+                    return;
+                }
+                // Desktop browsers cannot attach PNG directly into wa.me/t.me/sharer.php URLs,
+                // so copy the actual Photo Card PNG to clipboard and open the platform link composer.
+                if (blob && navigator.clipboard && navigator.clipboard.write && typeof ClipboardItem !== 'undefined') {
+                    navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+                        .then(function () {
+                            showToast(isBn ? 'ফটো কার্ড কপি হয়েছে! চ্যাটে Paste (Ctrl+V) করলেই ছবিসহ লিংক যাবে।' : 'Photo card copied! Press Ctrl+V in chat to send photo + link.');
+                        })
+                        .catch(function () {
+                            downloadFallback();
+                            showToast(isBn ? 'ফটো কার্ড ডাউনলোড হয়েছে — চ্যাটে এটাচ করে পাঠান!' : 'Photo card downloaded — attach it in chat!');
+                        });
+                } else {
+                    downloadFallback();
+                    showToast(isBn ? 'ফটো কার্ড ডাউনলোড হয়েছে — চ্যাটে এটাচ করে পাঠান!' : 'Photo card downloaded — attach it in chat!');
+                }
+                if (platUrl) window.open(platUrl, '_blank', 'noopener,noreferrer');
+            }
+
+            if (posterCv.toBlob) {
                 try {
-                    var dl2 = document.createElement('a');
-                    dl2.download = 'story-poster.png';
-                    dl2.href = posterCv.toDataURL('image/png');
-                    dl2.click();
+                    posterCv.toBlob(function (blob) {
+                        var file = blob ? new File([blob], 'share-card.png', { type: 'image/png' }) : null;
+                        // Mobile / OS share sheet sends the actual Poster Photo Card PNG + clickable link together!
+                        if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+                            navigator.share({ files: [file], title: title, text: caption }).catch(function () {});
+                            return;
+                        }
+                        finishFallback(blob);
+                    }, 'image/png');
+                    return;
                 } catch (err) {}
-            }, 180);
+            }
+            finishFallback(null);
+        }
+        bd.querySelectorAll('.rx-ux-social-row [data-plat]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                sharePosterToPlatform(btn.getAttribute('data-plat'));
+            });
         });
         bd.querySelector('#rxUxDlShareBtn').addEventListener('click', function () {
             var cv = activeTab === 'qr' ? qrCv : posterCv;
