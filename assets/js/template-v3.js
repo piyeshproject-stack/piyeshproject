@@ -529,7 +529,7 @@
             '</a>';
         }
         var tiles = [
-            { scrollVideos: true, icon: IC.video, label: tr('customer_videos', 'Customer Videos'), cls: 'v3-oc-tile-video' },
+            { scrollVideos: true, icon: IC.video, label: tr('customer_videos', 'Customer Reviews'), cls: 'v3-oc-tile-video' },
             { tab: 'flash', icon: IC.flame, label: tr('flash_deals', 'Flash Deals'), live: flashEnabled },
             { tab: 'best-price', icon: IC.tag, label: tr('best_price', 'Best Price') },
             { tab: 'new', icon: IC.sparkles, label: tr('new_arrivals', 'New Arrivals') },
@@ -989,7 +989,7 @@
         var payload = {
             '@context': 'https://schema.org',
             '@type': 'ItemList',
-            name: storeName + ' Customer Video Reviews',
+            name: storeName + ' Customer Reviews',
             itemListElement: itemList
         };
         if (!existing) {
@@ -1009,7 +1009,7 @@
 
         var sec = document.getElementById('v3CustomerVideos');
         if (!sec) return;
-        var headHtml = '<div class="v3-sec-head"><h3>' + IC.video + '<span>' + esc(tr('customer_videos', 'Customer Videos')) + '</span></h3></div>';
+        var headHtml = '<div class="v3-sec-head"><h3>' + IC.video + '<span>' + esc(tr('customer_videos', 'Customer Reviews')) + '</span></h3></div>';
         if (list.length === 0) {
             sec.innerHTML = headHtml +
                 '<div class="v3-videos-empty">' +
@@ -1041,7 +1041,7 @@
             return;
         }
         window.__v3CloseVideoModal();
-        var title = String(v.title || tr('customer_videos', 'Customer Videos'));
+        var title = String(v.title || tr('customer_videos', 'Customer Reviews'));
         var mediaHtml = meta.kind === 'video'
             ? '<video src="' + esc(meta.embedUrl) + '" controls autoplay playsinline></video>'
             : '<iframe src="' + esc(meta.embedUrl) + '" title="' + esc(title) + '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>';

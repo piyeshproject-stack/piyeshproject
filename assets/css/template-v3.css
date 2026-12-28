@@ -20,7 +20,7 @@
     background: var(--v3-bg);
     color: var(--v3-ink);
     min-height: 100vh;
-    padding-bottom: 92px;
+    padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px));
     overflow-x: hidden;
     box-sizing: border-box;
     -webkit-font-smoothing: antialiased;
@@ -649,7 +649,7 @@
     }
     .v3-cat-card.has-img .v3-cat-name { font-size: 11px; padding: 0 7px 7px; }
     /* Keep fixed mobile bottom nav from covering footer links on V3 homepage */
-    #v3-theme-wrapper #mainFooter { display: block !important; padding-bottom: 84px !important; }
+    #v3-theme-wrapper #mainFooter { display: block !important; padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px)) !important; }
 }
 
 /* Instant 0ms Shimmer Skeletons (Strict Size Containment) */

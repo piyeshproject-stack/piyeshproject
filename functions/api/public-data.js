@@ -15,32 +15,78 @@ import { resolveEnvFeatures } from '../_lib/feature-flags.js';
 //
 //  স্ব-নিয়ন্ত্রিত: হেডারেই বলে দেওয়া হচ্ছে, তাই Dashboard-এ আলাদা Cache Rule
 //  বানাতে হবে না। রুল বানালেও এটা তার সাথে সাংঘর্ষিক নয় (একই মান)।
-const CACHE_TTL = 3600;   // ১ ঘণ্টা
-const BROWSER_TTL = 0;      // ০ সেকেন্ড (ব্রাউজার ক্যাশ বন্ধ)
+const CACHE_TTL = 3600;     // ১ ঘণ্টা (Cloudflare Edge + Workers Cache API)
+const BROWSER_TTL = 3600;   // ১ ঘণ্টা (ব্রাউজার HTTP ক্যাশ — কোনো পুনরায় রিকোয়েস্ট যাবে না)
 const CACHE_HEADERS = {
     "Content-Type": "application/json",
     "Access-Control-Allow-Origin": "*",
-    "Cache-Control": `public, max-age=${BROWSER_TTL}, s-maxage=${CACHE_TTL}, stale-while-revalidate=120`
+    "Cache-Control": `public, max-age=${BROWSER_TTL}, s-maxage=${CACHE_TTL}, stale-while-revalidate=120`,
+    "CDN-Cache-Control": `public, max-age=${CACHE_TTL}, stale-while-revalidate=120`
 };
 // ?nocache=1 দিলে ক্যাশ বাইপাস — টেস্টিং/ডিবাগের জন্য (লাইভ ডেটা দেখতে)
 const NO_CACHE_HEADERS = {
     "Content-Type": "application/json",
     "Access-Control-Allow-Origin": "*",
-    "Cache-Control": "no-store, no-cache, must-revalidate"
+    "Cache-Control": "no-store, no-cache, must-revalidate",
+    "CDN-Cache-Control": "no-store"
 };
+
+function buildPublicDataCacheKey(url) {
+    const clean = new URL(url.origin + url.pathname);
+    ['brand', 'brand_id', 'chunk', 'product_id', 'all'].forEach((k) => {
+        const v = url.searchParams.get(k);
+        if (v !== null && v !== '') clean.searchParams.set(k, v.trim());
+    });
+    return new Request(clean.toString(), { method: 'GET' });
+}
+
+function respondWithEdgeCache(context, cache, cacheKey, noCache, bodyStr, extraHeaders) {
+    const base = noCache ? NO_CACHE_HEADERS : CACHE_HEADERS;
+    const headers = Object.assign({}, base, extraHeaders || {}, {
+        "X-Cache": noCache ? "BYPASS" : "MISS"
+    });
+    const res = new Response(bodyStr, { headers });
+    // Store in Cloudflare Workers Cache API so subsequent hits skip D1 completely for 1 hour
+    if (cache && !noCache && context.waitUntil) {
+        context.waitUntil(cache.put(cacheKey, res.clone()).catch(() => {}));
+    }
+    return res;
+}
 
 export async function onRequestGet(context) {
     const { env } = context;
     if (!env.DB) return Response.json({ success: false, error: "Database not configured" });
 
     try {
+        const url = new URL(context.request.url);
+        const { flags: envFeatures } = resolveEnvFeatures(env);
+        // ?nocache=1 বা `ecch` ফিচার অফ থাকলে ক্যাশ বাইপাস
+        const noCache = url.searchParams.get("nocache") === "1" || envFeatures.ecch === false;
+
+        // Check Workers Cache API BEFORE ensureBrandSchema or any D1 query so cached hits cost 0 D1 reads.
+        let edgeCache = null;
+        const cacheKey = buildPublicDataCacheKey(url);
+        if (!noCache) {
+            try {
+                edgeCache = (typeof caches !== 'undefined' && caches.default) ? caches.default : null;
+                if (edgeCache) {
+                    const hit = await edgeCache.match(cacheKey);
+                    if (hit) {
+                        const hitHeaders = new Headers(hit.headers);
+                        hitHeaders.set("X-Cache", "HIT");
+                        return new Response(hit.body, { status: hit.status, headers: hitHeaders });
+                    }
+                }
+            } catch (e) {
+                edgeCache = null;
+            }
+        }
+
         await ensureBrandSchema(env);
 
-        const url = new URL(context.request.url);
         const brandParam = (url.searchParams.get("brand") || url.searchParams.get("brand_id") || "").trim();
         const chunkParam = url.searchParams.get("chunk");
         const singlePid = url.searchParams.get("product_id");
-        const { flags: envFeatures } = resolveEnvFeatures(env);
         const rawFeatureFlagsExpr = String((env && (env.FEATURE_FLAGS || env.FEATURES || env.PACKAGE || env.SITE_FEATURES)) || 'all').trim();
         // Disable SQL chunking if `chnk` flag is explicitly off in env.FEATURE_FLAGS
         const loadAll = url.searchParams.get("all") === "1" || envFeatures.chnk === false;
@@ -56,8 +102,6 @@ export async function onRequestGet(context) {
         // ১,২০০ কল/দিন — বাজেটের ১.২%।
         const INITIAL_PRODUCT_COUNT = 20;
         const CHUNK_SIZE = 100;
-        // ?nocache=1 বা `ecch` ফিচার অফ থাকলে ক্যাশ বাইপাস
-        const noCache = url.searchParams.get("nocache") === "1" || envFeatures.ecch === false;
 
         let activeBrand = null;
         if (brandParam) {
@@ -82,7 +126,7 @@ export async function onRequestGet(context) {
 
             const brandMap = new Map(allBrands.map(b => [b.id, b]));
             const rawSettings = (rawSettingsRes.results && rawSettingsRes.results.length) ? rawSettingsRes.results[0] : {};
-            const mainStoreName = rawSettings.store_name || 'Ranonex';
+            const mainStoreName = rawSettings.store_name || 'Store';
 
             // Fetch up to 12 related products (lightweight query — never full DB)
             let relatedRaw = [];
@@ -115,7 +159,7 @@ export async function onRequestGet(context) {
                 isCategoryVisibleOnBrand(c, prodBrand ? prodBrand.id : null)
             );
 
-            return new Response(JSON.stringify({
+            return respondWithEdgeCache(context, edgeCache, cacheKey, noCache, JSON.stringify({
                 success: true,
                 product: enrichedFound,
                 related_products: enrichedRelated,
@@ -124,7 +168,7 @@ export async function onRequestGet(context) {
                 settings: prodSettings,
                 categories: prodCategories,
                 product_categories: product_categories.results || []
-            }), { headers: noCache ? NO_CACHE_HEADERS : CACHE_HEADERS });
+            }));
         }
 
         // ── 1b. ⚡ কাস্টমার ভিডিও রিভিউ লেজি চাঙ্ক (?chunk=videos) — ১ ঘণ্টা এজ ক্যাশ ──
@@ -141,15 +185,53 @@ export async function onRequestGet(context) {
                 // টেবিল এখনো তৈরি না হয়ে থাকলে খালি অ্যারে রিটার্ন করে (500 এরর নয়)
                 videoRows = [];
             }
-            const videoHeaders = Object.assign({}, noCache ? NO_CACHE_HEADERS : CACHE_HEADERS, {
-                "X-Cache-Mode": noCache ? "bypass" : "edge-1h"
-            });
-            return new Response(JSON.stringify({
+            return respondWithEdgeCache(context, edgeCache, cacheKey, noCache, JSON.stringify({
                 success: true,
                 chunk: "videos",
                 count: videoRows.length,
                 videos: videoRows
-            }), { headers: videoHeaders });
+            }), { "X-Cache-Mode": noCache ? "bypass" : "edge-1h" });
+        }
+
+        // ── 1c. ⚡ বাল্ক কাস্টমার রিভিউ চাঙ্ক (?chunk=reviews) — ১ ঘণ্টা এজ + ডোমেইন ক্যাশ ──
+        // /api/public-data এর আওতায় রাখায় বিদ্যমান Cloudflare Domain Cache Rule অটো-ক্যাশ করে।
+        if (chunkParam === "reviews") {
+            if (envFeatures.rev === false) {
+                return respondWithEdgeCache(context, edgeCache, cacheKey, noCache, JSON.stringify({
+                    success: true,
+                    chunk: "reviews",
+                    count: 0,
+                    data: [],
+                    by_product: {},
+                    disabled: true
+                }), { "X-Cache-Mode": noCache ? "bypass" : "edge-1h" });
+            }
+            const rawLim = parseInt(url.searchParams.get("limit") || "500", 10);
+            const revLimit = Number.isFinite(rawLim) && rawLim > 0 ? Math.min(rawLim, 1000) : 500;
+            let revRows = [];
+            try {
+                const rRes = await env.DB.prepare(
+                    "SELECT * FROM reviews WHERE is_approved = 1 ORDER BY created_at DESC LIMIT ?"
+                ).bind(revLimit).all();
+                revRows = (rRes && Array.isArray(rRes.results)) ? rRes.results : [];
+            } catch (err) {
+                revRows = [];
+            }
+            const byProduct = {};
+            for (let i = 0; i < revRows.length; i++) {
+                const row = revRows[i];
+                const pid = String(row.product_id || '').trim();
+                if (!pid) continue;
+                if (!byProduct[pid]) byProduct[pid] = [];
+                byProduct[pid].push(row);
+            }
+            return respondWithEdgeCache(context, edgeCache, cacheKey, noCache, JSON.stringify({
+                success: true,
+                chunk: "reviews",
+                count: revRows.length,
+                data: revRows,
+                by_product: byProduct
+            }), { "X-Cache-Mode": noCache ? "bypass" : "edge-1h" });
         }
 
         // ── 2. ⚡ আসল SQL চাঙ্কিং (?chunk=1, ?chunk=2, ...) — পূর্ণ ক্যাটালগের আগেই রিটার্ন! ──
@@ -192,7 +274,7 @@ export async function onRequestGet(context) {
                 productCategories: pcRes.results || [],
                 activeBrand,
                 brandMap: brandMapChunk,
-                mainStoreName: (settingsNameRes && settingsNameRes.store_name) || 'Ranonex'
+                mainStoreName: (settingsNameRes && settingsNameRes.store_name) || 'Store'
             });
 
             const chunkPayload = {
@@ -211,7 +293,7 @@ export async function onRequestGet(context) {
                     feature_flags_raw: rawFeatureFlagsExpr
                 };
             }
-            return new Response(JSON.stringify(chunkPayload), { headers: noCache ? NO_CACHE_HEADERS : CACHE_HEADERS });
+            return respondWithEdgeCache(context, edgeCache, cacheKey, noCache, JSON.stringify(chunkPayload));
         }
 
         const pSettings = env.DB.prepare("SELECT * FROM settings WHERE id = 1");
@@ -226,6 +308,8 @@ export async function onRequestGet(context) {
             ? env.DB.prepare("SELECT COUNT(*) AS cnt FROM products WHERE is_active = 1").first().catch(() => ({ cnt: 0 }))
             : Promise.resolve(null);
         const pPromos = env.DB.prepare("SELECT id, code, discount, disc_type, disc_val, max_cap, min_spend, del_reward, del_disc_amount, del_disc_cap, applicable_products, applicable_categories, applicable_districts, applicable_payments, usage_limit, expires_at, brand_id FROM promos WHERE is_active = 1 AND LOWER(COALESCE(type, 'public')) = 'public' AND COALESCE(is_repeated_config, 0) = 0 ORDER BY id DESC LIMIT 20");
+        // Include customer_videos inside Chunk 0 so storefront loads videos, social links & contact email in 1 single edge-cached Function call.
+        const pVideos = env.DB.prepare("SELECT id, title, video_url, sort_order, is_active, created_at FROM customer_videos WHERE is_active = 1 ORDER BY sort_order ASC, created_at DESC LIMIT 60");
 
         let pBanners, pSections;
         if (activeBrand) {
@@ -236,7 +320,7 @@ export async function onRequestGet(context) {
             pSections = env.DB.prepare("SELECT * FROM home_sections WHERE is_active = 1 AND (brand_id IS NULL OR brand_id = '') ORDER BY sort_order");
         }
 
-        const [rawSettingsRes, banners, categories, products, countRes, home_sections, product_categories, allBrands, promosRes] = await Promise.all([
+        const [rawSettingsRes, banners, categories, products, countRes, home_sections, product_categories, allBrands, promosRes, videosRes] = await Promise.all([
             pSettings.all(),
             pBanners.all().catch(() => ({ results: [] })),
             pCategories.all().catch(() => ({ results: [] })),
@@ -245,7 +329,8 @@ export async function onRequestGet(context) {
             pSections.all().catch(() => ({ results: [] })),
             pProductCategories.all().catch(() => ({ results: [] })),
             getAllActiveBrands(env),
-            pPromos.all().catch(() => ({ results: [] }))
+            pPromos.all().catch(() => ({ results: [] })),
+            pVideos.all().catch(() => ({ results: [] }))
         ]);
 
         const activeBrandId = activeBrand ? String(activeBrand.id) : null;
@@ -268,7 +353,7 @@ export async function onRequestGet(context) {
         const brandMap = new Map(allBrands.map(b => [b.id, b]));
         const rawSettings = (rawSettingsRes.results && rawSettingsRes.results.length) ? rawSettingsRes.results[0] : {};
         const mergedSettings = mergeSettingsWithBrand(rawSettings, activeBrand);
-        const mainStoreName = rawSettings.store_name || 'Ranonex';
+        const mainStoreName = rawSettings.store_name || 'Store';
 
         const rawVersion = (env.template || env.TEMPLATE || env.TEMPLATE_VERSION || env.VERSION || env.SITE_VERSION || env.THEME_VERSION || '').toString().trim().toLowerCase();
         const templateVersion = (rawVersion === 'v3' || rawVersion === '3') ? 'v3' : ((rawVersion === 'v2' || rawVersion === '2') ? 'v2' : ((rawVersion === 'v1' || rawVersion === '1') ? 'v1' : null));
@@ -335,6 +420,9 @@ export async function onRequestGet(context) {
             : null;
         const hasEnvAiKey = Boolean(env && (env.GEMINI_LIVE_API_KEY || env.GEMINI_API_KEY));
         const rawWa = String(mergedSettings.whatsapp_number || rawSettings.whatsapp_number || '').trim();
+        // Hydrate TikTok & Contact Email from ai_config so no D1 schema migration is required across client DBs.
+        mergedSettings.tiktok_url = String(mergedSettings.tiktok_url || parsedAiCfg.tiktokUrl || '').trim();
+        mergedSettings.support_email = String(mergedSettings.support_email || parsedAiCfg.supportEmail || '').trim();
         const supportDock = {
             whatsapp: dockCfg
                 ? (dockCfg.whatsappEnabled !== false ? String(dockCfg.whatsapp || rawWa || '').trim() : '')
@@ -357,7 +445,7 @@ export async function onRequestGet(context) {
         const data = {
             settings: mergedSettings,
             main_settings: {
-                store_name: rawSettings.store_name || 'Ranonex',
+                store_name: rawSettings.store_name || 'Store',
                 logo_url: rawSettings.logo_url || '',
                 favicon_url: rawSettings.favicon_url || ''
             },
@@ -375,6 +463,7 @@ export async function onRequestGet(context) {
             home_sections: home_sections.results || [],
             product_categories: product_categories.results || [],
             promos: publicPromos,
+            videos: (videosRes && Array.isArray(videosRes.results)) ? videosRes.results : [],
             tawk_widget_url: env.TAWK_WIDGET_URL || null,
             template_version: templateVersion,
             brand_colors: brandColors,
@@ -394,9 +483,7 @@ export async function onRequestGet(context) {
             }
         };
 
-        return new Response(JSON.stringify({ success: true, data }), {
-            headers: noCache ? NO_CACHE_HEADERS : CACHE_HEADERS
-        });
+        return respondWithEdgeCache(context, edgeCache, cacheKey, noCache, JSON.stringify({ success: true, data }));
     } catch (e) {
         return Response.json({ success: false, error: e.message });
     }

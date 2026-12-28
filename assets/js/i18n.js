@@ -103,7 +103,7 @@
         flash_deals_only: { en: 'Flash Deals Only', bn: 'শুধু ফ্ল্যাশ ডিল' },
         product_details: { en: 'Product Details', bn: 'প্রোডাক্টের বিবরণ' },
         customer_reviews: { en: 'Customer Reviews', bn: 'কাস্টমার রিভিউ' },
-        customer_videos: { en: 'Customer Videos', bn: 'কাস্টমার ভিডিও' },
+        customer_videos: { en: 'Customer Reviews', bn: 'কাস্টমার রিভিউ' },
         no_videos_yet: { en: 'Currently no video published yet', bn: 'এখনো কোনো ভিডিও পাবলিশ করা হয়নি' },
         watch_video: { en: 'Watch Video', bn: 'ভিডিও দেখুন' },
         write_review: { en: 'Write a Review', bn: 'রিভিউ লিখুন' },

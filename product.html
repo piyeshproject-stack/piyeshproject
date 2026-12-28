@@ -3,17 +3,12 @@
 <head>
     <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Product Details</title><meta name="description" content="Buy quality products online at the best prices with fast Cash on Delivery.">
-    <!-- Favicon & Brand Touch Icons for Google Search & Browsers -->
-    <link rel="icon" type="image/x-icon" href="/favicon.ico">
-    <link rel="icon" type="image/png" sizes="192x192" href="/assets/images/favicon-192x192.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="/assets/images/favicon-192x192.png">
-    <link rel="preconnect" href="https://ranonex1.alwaysdata.net" crossorigin>
     <link rel="stylesheet" href="/assets/css/style.css">
     <link rel="stylesheet" href="/assets/css/tailwind.css?v=1791100000005">
     <link rel="stylesheet" href="/assets/css/theme.css">
     <script src="/assets/js/config.js?v=1796491446523"></script>
     <script src="/assets/js/brand-context.js"></script>
-    <script src="/assets/js/i18n.js?v=1797283500000"></script>
+    <script src="/assets/js/i18n.js?v=20261229a"></script>
     <script src="/assets/js/cf-db.js"></script>
     <script src="/assets/js/seo-helper.js" defer></script>
     <script>
@@ -516,13 +511,19 @@ function showCartToast(name) {
         </div>
         <div>
             <div class="footer-title">Social</div>
-            <a href="#" id="footerFb">Facebook</a>
-            <a href="#" id="footerIg">Instagram</a>
-            <a href="#" id="footerYt">YouTube</a>
+            <div class="footer-social-icons">
+                <a href="#" id="footerFb" class="footer-social-icon" target="_blank" rel="noopener noreferrer" aria-label="Facebook" title="Facebook" style="display:none;"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-2.857-.14C11.928 2 10 3.657 10 6.7v2.8H7v4h3V22h4v-8.5Z"/></svg></a>
+                <a href="#" id="footerIg" class="footer-social-icon" target="_blank" rel="noopener noreferrer" aria-label="Instagram" title="Instagram" style="display:none;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect width="20" height="20" x="2" y="2" rx="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" x2="17.51" y1="6.5" y2="6.5"/></svg></a>
+                <a href="#" id="footerYt" class="footer-social-icon" target="_blank" rel="noopener noreferrer" aria-label="YouTube" title="YouTube" style="display:none;"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8ZM9.6 15.6V8.4l6.3 3.6-6.3 3.6Z"/></svg></a>
+                <a href="#" id="footerTt" class="footer-social-icon" target="_blank" rel="noopener noreferrer" aria-label="TikTok" title="TikTok" style="display:none;"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1Z"/></svg></a>
+            </div>
         </div>
         <div>
             <div class="footer-title">Support</div>
-            <a href="#" id="footerWa">WhatsApp</a>
+            <div class="footer-contact-list">
+                <a href="#" id="footerWa" class="footer-contact-item" target="_blank" rel="noopener noreferrer" style="display:none;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg><span id="footerWaText">WhatsApp</span></a>
+                <a href="#" id="footerEmail" class="footer-contact-item" style="display:none;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg><span id="footerEmailText"></span></a>
+            </div>
             <a href="/track">Track Order</a>
             <a href="/policies">Policies & Terms</a>
             <a href="/return-policy">Return Policy</a>
@@ -572,12 +573,41 @@ document.addEventListener('DOMContentLoaded', function() {
         p5 = appwriteDatabases.listDocuments(APP_DB, 'product_categories', [AppwriteQuery.limit(5000)]).then(function(res) { return { data: res.documents.map(function(d){ d.id=d.$id; return d; }) }; }).catch(function() { return { data: [] }; });
         p6 = appwriteDatabases.listDocuments(APP_DB, 'reviews', [AppwriteQuery.equal('product_id', id), AppwriteQuery.equal('is_approved', true), AppwriteQuery.orderDesc('$createdAt'), AppwriteQuery.limit(REVIEWS_PAGE_SIZE)]).then(function(res) { return { data: res.documents }; }).catch(function() { return { data: [] }; });
     } else if (CONFIG.DB_PROVIDER === 'cf_db') {
-        // ── Non-blocking Reviews Engine with Cloudflare Edge CDN & Local Storage Cache ──
+        // ── Non-blocking Reviews Engine with Cloudflare Edge CDN & 1-Hour Local Storage Cache ──
         const REVIEW_CACHE_PREFIX = '__fbr_rev_v2_';
-        const REVIEW_CACHE_TTL = 15 * 60 * 1000; // 15 mins local cache
+        const REVIEW_CACHE_TTL = 60 * 60 * 1000; // 1 hour local cache (matches edge cache)
+        const forceNoCacheReviews = (function() {
+            try { return new URLSearchParams(window.location.search).get('nocache') === '1'; } catch(e) { return false; }
+        })();
+
+        function getBulkReviewsMap() {
+            try {
+                const bKey = (window.BRAND && window.BRAND.slug) ? window.BRAND.slug : 'main';
+                const rawBulk = sessionStorage.getItem('__fbr_all_reviews_1h_' + bKey) || localStorage.getItem('__fbr_all_reviews_1h_' + bKey);
+                if (rawBulk) {
+                    const parsed = JSON.parse(rawBulk);
+                    if (parsed && parsed.ts && (Date.now() - parsed.ts < REVIEW_CACHE_TTL) && parsed.by_product && typeof parsed.by_product === 'object') {
+                        return parsed.by_product;
+                    }
+                }
+                // Fallback: read reviews_by_product embedded inside the 1-hour master JSON cache
+                const rawMaster = sessionStorage.getItem('__fbr_master_json_5m_' + bKey) || localStorage.getItem('__fbr_master_json_5m_' + bKey);
+                if (rawMaster) {
+                    const parsedM = JSON.parse(rawMaster);
+                    if (parsedM && parsedM.ts && (Date.now() - parsedM.ts < REVIEW_CACHE_TTL) && parsedM.data && parsedM.data.reviews_by_product && typeof parsedM.data.reviews_by_product === 'object') {
+                        return parsedM.data.reviews_by_product;
+                    }
+                }
+            } catch(e) {}
+            return null;
+        }
 
         function getStoredReviews(pid) {
             try {
+                const bulk = getBulkReviewsMap();
+                if (bulk && Object.prototype.hasOwnProperty.call(bulk, String(pid)) && Array.isArray(bulk[String(pid)])) {
+                    return bulk[String(pid)];
+                }
                 const raw = sessionStorage.getItem(REVIEW_CACHE_PREFIX + pid) || localStorage.getItem(REVIEW_CACHE_PREFIX + pid);
                 if (raw) {
                     const parsed = JSON.parse(raw);
@@ -597,14 +627,22 @@ document.addEventListener('DOMContentLoaded', function() {
             } catch(e) {}
         }
 
-        // Completely non-blocking review fetcher: zero footprint, zero impact on main page render
+        // Cache-first 1-hour review fetcher: 0 network requests when already warmed post-chunk
         function fetchReviewsNonBlocking(pid) {
-            const cached = getStoredReviews(pid);
-            if (cached) {
-                try { renderReviews(cached, cached.slice(0, REVIEWS_PAGE_SIZE)); } catch(e) {}
+            if (!forceNoCacheReviews) {
+                const cached = getStoredReviews(pid);
+                if (cached) {
+                    try { renderReviews(cached, cached.slice(0, REVIEWS_PAGE_SIZE)); } catch(e) {}
+                    return;
+                }
+                // Bulk cache already warmed within 1h and product has no entry => 0 approved reviews
+                if (getBulkReviewsMap() !== null) {
+                    try { renderReviews([], []); } catch(e) {}
+                    return;
+                }
             }
 
-            const revQuery = "/api/public-reviews?product_id=" + encodeURIComponent(pid);
+            const revQuery = "/api/public-reviews?product_id=" + encodeURIComponent(pid) + (forceNoCacheReviews ? "&nocache=1" : "");
             const primaryRevUrl = window.BRAND ? window.BRAND.api(revQuery) : revQuery;
 
             const executeFetch = async () => {
@@ -671,7 +709,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 const rawCached = sessionStorage.getItem(sessionJsonKey) || localStorage.getItem(sessionJsonKey);
                 if (rawCached) {
                     const parsed = JSON.parse(rawCached);
-                    if (parsed && parsed.ts && (Date.now() - parsed.ts < 300000) && parsed.data) {
+                    if (parsed && parsed.ts && (Date.now() - parsed.ts < 3600000) && parsed.data) {
                         const mData = parsed.data;
                         const allProds = (mData.product_chunks && mData.product_chunks.length)
                             ? mData.product_chunks.flatMap(c => c.products || [])
@@ -820,13 +858,37 @@ document.addEventListener('DOMContentLoaded', function() {
         if(fc) fc.textContent = '© ' + new Date().getFullYear() + ' ' + name + '. All rights reserved.';
         
         if (settings.footer_text) { var fd = document.getElementById('footerDesc'); if(fd) fd.textContent = settings.footer_text; }
-        if (settings.facebook_url)  { var ffb = document.getElementById('footerFb'); if(ffb) ffb.href = settings.facebook_url; }
-        if (settings.instagram_url) { var fig = document.getElementById('footerIg'); if(fig) fig.href = settings.instagram_url; }
-        if (settings.youtube_url)   { var fyt = document.getElementById('footerYt'); if(fyt) fyt.href = settings.youtube_url; }
-        if (settings.whatsapp_number) {
-            var fwa = document.getElementById('footerWa');
-            if(fwa) fwa.href = 'https://wa.me/' + settings.whatsapp_number;
-        }
+        var setSocialIcon = function (id, raw, isTikTok) {
+            var el = document.getElementById(id);
+            if (!el) return;
+            var val = String(raw || '').trim();
+            if (!val) { el.style.display = 'none'; return; }
+            var href = val;
+            if (isTikTok && !/^https?:\/\//i.test(val)) href = 'https://tiktok.com/@' + val.replace(/^@+/, '');
+            else if (!/^https?:\/\//i.test(val)) href = 'https://' + val;
+            el.href = href;
+            el.style.display = 'inline-flex';
+        };
+        setSocialIcon('footerFb', settings.facebook_url, false);
+        setSocialIcon('footerIg', settings.instagram_url, false);
+        setSocialIcon('footerYt', settings.youtube_url, false);
+        setSocialIcon('footerTt', settings.tiktok_url, true);
+        var fwa = document.getElementById('footerWa');
+        var fwaT = document.getElementById('footerWaText');
+        var waNum = String(settings.whatsapp_number || '').trim();
+        if (fwa && waNum) {
+            fwa.href = 'https://wa.me/' + waNum.replace(/\D/g, '');
+            if (fwaT) fwaT.textContent = waNum;
+            fwa.style.display = 'inline-flex';
+        } else if (fwa) { fwa.style.display = 'none'; }
+        var fem = document.getElementById('footerEmail');
+        var femT = document.getElementById('footerEmailText');
+        var supEm = String(settings.support_email || settings.store_email || settings.email || '').trim();
+        if (fem && supEm) {
+            fem.href = 'mailto:' + supEm;
+            if (femT) femT.textContent = supEm;
+            fem.style.display = 'inline-flex';
+        } else if (fem) { fem.style.display = 'none'; }
         window.siteSettings = settings;
         if (window.RX_MOUNT_WHATSAPP) window.RX_MOUNT_WHATSAPP(settings.whatsapp_number);
         try { window.dispatchEvent(new CustomEvent('rx:settings-ready', { detail: settings })); } catch (e) {}
@@ -2727,7 +2789,7 @@ document.addEventListener('scroll', function() {
     </div>
 </div>
 
-<script src="/assets/js/whatsapp-float.js?v=20261228a"></script>
+<script src="/assets/js/whatsapp-float.js?v=20261229a"></script>
 <script src="/assets/js/quick-variant-modal.js?v=20261227o"></script>
 </body>
 </html>

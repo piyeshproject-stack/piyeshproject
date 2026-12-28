@@ -431,9 +431,11 @@ export interface Settings {
   favicon: string;
   footer: string;
   whatsapp: string;
+  contactEmail?: string;
   facebook: string;
   instagram: string;
   youtube: string;
+  tiktok?: string;
   seoTitle: string;
   seoDesc: string;
   seoKeywords: string;

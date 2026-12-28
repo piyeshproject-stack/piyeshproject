@@ -398,9 +398,11 @@ export function Settings() {
             <>
               <Section title="Contact & social links" sub="Used for footer social icons and quick customer contact.">
                 <Field label="WhatsApp number" hint="With country code, e.g. 8801XXXXXXXXX"><Input value={draft.whatsapp} onChange={(e) => d({ whatsapp: e.target.value.replace(/\D/g, "") })} /></Field>
+                <Field label="Contact Email" hint="Shown in footer contact & About page"><Input type="email" value={draft.contactEmail || ""} onChange={(e) => d({ contactEmail: e.target.value })} placeholder="support@yourstore.com" /></Field>
                 <Field label="Facebook page"><Input value={draft.facebook} onChange={(e) => d({ facebook: e.target.value })} placeholder="https://facebook.com/yourpage" /></Field>
                 <Field label="Instagram"><Input value={draft.instagram} onChange={(e) => d({ instagram: e.target.value })} placeholder="https://instagram.com/yourpage" /></Field>
                 <Field label="YouTube"><Input value={draft.youtube} onChange={(e) => d({ youtube: e.target.value })} placeholder="https://youtube.com/@yourchannel" /></Field>
+                <Field label="TikTok" hint="Profile URL or @username"><Input value={draft.tiktok || ""} onChange={(e) => d({ tiktok: e.target.value })} placeholder="https://tiktok.com/@yourpage" /></Field>
               </Section>
 
               <Section

@@ -58,8 +58,8 @@
             callSpeaking: 'উত্তর বলছে...',
             welcomeTitle: 'আমি নোভা — কীভাবে সাহায্য করতে পারি?',
             placeholder: 'লিখুন বা মাইক চাপুন...',
-            q1: 'ঘড়ি দেখাও',
-            q2: 'সেরা ছাড়ের পণ্য',
+            q1: 'সেরা প্রোডাক্ট দেখাও',
+            q2: 'সেরা অফার প্রোডাক্ট',
             stThinking: 'উত্তর তৈরি হচ্ছে...',
             stRecording: 'রেকর্ড হচ্ছে... শেষ হলে স্টপ চাপুন',
             stNoSpeech: 'এই ব্রাউজারে ভয়েস রেকর্ডিং সাপোর্ট নেই',
@@ -94,8 +94,8 @@
             callSpeaking: 'Speaking...',
             welcomeTitle: 'I am NOVA — how can I help?',
             placeholder: 'Type or tap mic...',
-            q1: 'Show watches',
-            q2: 'Top discounts',
+            q1: 'Best products',
+            q2: 'Best offer products',
             stThinking: 'Preparing reply...',
             stRecording: 'Recording... tap Stop to send',
             stNoSpeech: 'Voice dictation not supported in this browser',
@@ -1988,9 +1988,9 @@
             '8. CHECKOUT STEP-BY-STEP FLOW & PAYMENT STEP RULES (BASED ON STATE.checkout_steps):\n' +
             '    - When STATE.page === "checkout" and STATE.checkout_steps === 3:\n' +
             '      * Step 1: Politely ask for Name, Phone (plus optional Secondary Phone & Email), fill them via fill_checkout_form, then IMMEDIATELY call advance_checkout_step to move to Step 2!\n' +
-            '      * Step 2: Ask for Delivery Address (full detailed address or division/district/upazila). Analyze it with get_bd_locations — if ambiguous, ask the customer to clarify; never say "ডাটাবেজে নাই" hastily! Fill via fill_checkout_form, then call advance_checkout_step to move to Step 3 (Payment)!\n' +
+            '      * Step 2: Ask for Delivery Address (full detailed address or division/district/upazila). Analyze it with get_bd_locations — if ambiguous, ask the customer to clarify; never say "ডাটাবেজে নাই" hastily! Fill via fill_checkout_form, then STOP before Step 3 (Payment) and show the filled Name, Phone & full Delivery Address to the customer for verification. Only call advance_checkout_step to Step 3 AFTER they explicitly confirm!\n' +
             '    - When STATE.page === "checkout" and STATE.checkout_steps === 2:\n' +
-            '      * Step 1 (has BOTH Personal Info & Delivery Address): Ask for Name, Phone (plus optional Secondary Phone & Email), fill them, then ask for Delivery Address (or fill all together if already given!), analyze & fill via fill_checkout_form, then call advance_checkout_step to move to Step 2 (Payment)!\n' +
+            '      * Step 1 (has BOTH Personal Info & Delivery Address): Ask for Name, Phone (plus optional Secondary Phone & Email), fill them, then ask for Delivery Address (or fill all together if already given!), analyze & fill via fill_checkout_form, then STOP before Step 2 (Payment) and show the filled Name, Phone & full Delivery Address to the customer for verification. Only call advance_checkout_step to Step 2 AFTER they explicitly confirm!\n' +
             '    - On Payment Step (Step 2 in 2-step / Step 3 in 3-step):\n' +
             '      * ALLOWED (NEVER REFUSE!): Applying/negotiating an AI discount (apply_ai_bargain_discount) or regular promo code (apply_promo_code), and stating ONLY WHICH payment method names are available (STATE.available_payment_methods).\n' +
             '      * STRICTLY RESTRICTED: NEVER select/click any payment method (including Cash on Delivery), NEVER fill sender number / TrxID / payment proof, NEVER check policy checkboxes, NEVER click Place Order. NEVER volunteer or read out payment mobile/account numbers or exact transfer taka amounts!\n' +
@@ -2019,7 +2019,7 @@
             '    - Single Product Full Details -> fetch_device_data(target="product_details", url_or_query="<product_id or /product?id=...>")\n' +
             '    - Live Coupons / Cart / Products / Any Page -> fetch_device_data(target="coupons" | "cart" | "products" | "page_url", url_or_query=...)\n' +
             '13. ORDER TRACKING: Use track_my_order(order_id, phone) when customer wants order status. If from_cache=true, clearly say this is the latest cached update (data refreshes quickly) and direct them to click the live tracking button below for real-time courier status.\n' +
-            '14. SAVED CUSTOMER PROFILES: If SAVED_PROFILES has entries, ask whether to reuse the saved name/phone/address (or ask which profile #1/#2/#3 to use when multiple exist) before filling checkout!\n' +
+            '14. SAVED CUSTOMER PROFILES & MANDATORY ADDRESS VERIFICATION: If SAVED_PROFILES has entries, ask whether to reuse the saved name/phone/address (or ask which profile #1/#2/#3 to use when multiple exist) before filling checkout! After filling checkout with a saved profile (in 3-step mode moving Step 1 -> Step 2 to fill the address is fine), NEVER jump straight to the Payment step in the same turn — STOP on the address step, clearly show the filled Name, Phone, Email, Division, District, Upazila & full Address, and ask the customer to confirm it is correct before calling advance_checkout_step to Payment!\n' +
             '15. CALM PRIVATE AI BARGAINING (NO PERCENTAGE, NO ৳10/৳20 HYPE): Maximum private AI discount is ৳' + getAiMaxDiscount() + ' on PRODUCT SUBTOTAL ONLY (multiple products combined allowed, NEVER delivery charge or addons). Eligibility: product subtotal MUST be at least ৳800, and each phone number can use an AI discount ONCE per 30 days. Respond calmly and professionally — politely hold the price first during initial bargaining without sounding overly dramatic. Once the customer genuinely bargains and persists for a discount, calmly offer the full ৳' + getAiMaxDiscount() + ' discount directly via apply_ai_bargain_discount(' + getAiMaxDiscount() + ') instead of silly ৳10/৳20 steps! NEVER mention percentages or reveal the code pattern! It applies automatically in the separate AI Discount Code box (#aiPromoInput), so the customer can still use a regular store coupon in the main Promo Code box.\n' +
             '16. VISUAL MINI CARDS & BUDGET/SIZE: When on /checkout or when a quick visual preview helps, call show_mini_cards so customer sees photo/price/+Cart/Full View inside chat without leaving Checkout! Help pick sizes/budgets thoughtfully.\n' +
             '17. STRICT HONESTY — NO UNRELATED SUBSTITUTION: If a customer asks for a specific product (e.g. AirPods) and search_products/show_products returns not_found=true or 0 items, tell them honestly that we do NOT have that exact product right now. NEVER substitute or display an unrelated product (like a Watch) as if it were what they asked for!\n' +
@@ -3209,11 +3209,19 @@
         var taskLogs = [];
         var halted = false;
         var failedStep = null;
+        var addressFilledInBatch = false;
+        var haltedForVerification = false;
 
         for (var i = 0; i < rows.length; i++) {
             var r = rows[i];
             if (halted) {
-                acks.push({ step_id: r.id, label: r.label, action: r.action, status: 'skipped', result: { reason: 'halted_by_prior_failure' } });
+                acks.push({
+                    step_id: r.id,
+                    label: r.label,
+                    action: r.action,
+                    status: 'skipped',
+                    result: { reason: haltedForVerification ? 'awaiting_address_verification' : 'halted_by_prior_failure' }
+                });
                 continue;
             }
 
@@ -3235,15 +3243,29 @@
                     res = await executeTool('fill_checkout_form', { division: r.args.division, district: r.args.district, upazila: r.args.upazila, address: r.args.address });
                     if (res && res.blocked) stepStatus = 'failed';
                     else if ((r.args.district && (!res.actually_selected || !res.actually_selected.district))) stepStatus = 'failed';
-                    else stepStatus = 'success';
+                    else {
+                        stepStatus = 'success';
+                        addressFilledInBatch = true;
+                    }
                 } else if (r.action === 'advance_step') {
                     var target = Number(r.args.target_step || 2);
-                    if (stepSteps === 2 && target <= 2) {
+                    var isPaymentTarget = (stepSteps === 2 && target >= 2) || (stepSteps === 3 && target >= 3);
+                    if (stepSteps === 2 && target <= 1) {
                         stepStatus = 'skipped';
                         res = { ok: true, skipped: true, mode: 2, message: '2-step mode: delivery fields already on Step 1' };
                     } else if (isCheckoutPaymentStepActive(w, d)) {
                         stepStatus = 'failed';
                         res = { ok: false, blocked: true, reason: 'payment_step_protected' };
+                    } else if (addressFilledInBatch && isPaymentTarget && r.args.user_confirmed_address !== true) {
+                        // Guardrail: never jump from saved-profile address fill straight into Payment without customer verification.
+                        stepStatus = 'skipped';
+                        res = {
+                            ok: true,
+                            stopped_for_verification: true,
+                            message: 'Address filled — ask customer to verify Name, Phone & Delivery Address before advancing to Payment.'
+                        };
+                        halted = true;
+                        haltedForVerification = true;
                     } else {
                         res = await executeTool('advance_checkout_step', { target_step: target });
                         stepStatus = (res && res.ok !== false && !res.blocked) ? 'success' : 'failed';
