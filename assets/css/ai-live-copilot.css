@@ -759,14 +759,17 @@
     box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.24), 0 10px 24px rgba(220, 38, 38, 0.34);
     animation: rxAiPulse 1.3s ease-in-out infinite;
 }
-@media (min-width: 1024px) {
-    .rx-ai-direct-call-btn { display: none !important; }
-}
+/* Closed state shows strictly 2 controls (NOVA Call + Support Headset FAB);
+   the Eye-Orb AI Chat lives inside the Support Menu by default. */
 .rx-ai-orb-shell {
     position: relative;
-    display: grid;
+    display: none;
     place-items: center;
     overflow: visible;
+}
+body.rx-ai-minimized .rx-ai-orb-shell,
+.rx-ai-bubble-wrap.has-active-session .rx-ai-orb-shell {
+    display: grid;
 }
 .rx-ai-wave-canvas {
     position: absolute;
