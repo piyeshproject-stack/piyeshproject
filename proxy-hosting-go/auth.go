@@ -163,11 +163,73 @@ func VerifyAdminHTTPRequest(r *http.Request, body map[string]any) map[string]any
 	return VerifyAdminToken(tok, getAdminSecret())
 }
 
-func HandleAdminLoginNative(ctx context.Context, d1 *D1Client, r *http.Request, bodyBytes []byte) (int, string, []byte) {
+func HandleAdminLoginNative(ctx context.Context, d1 *D1Client, httpClient *http.Client, r *http.Request, bodyBytes []byte) (int, string, []byte) {
 	var body map[string]any
 	if err := json.Unmarshal(bodyBytes, &body); err != nil {
 		return http.StatusBadRequest, "application/json", []byte(`{"success":false,"error":"invalid JSON"}`)
 	}
+	ip := clientIPFromRequest(r)
+	challengeID := strings.TrimSpace(strVal(body["challenge_id"]))
+	otpCode := strings.TrimSpace(strVal(body["otp_code"]))
+	isVerifyEndpoint := strings.Contains(strings.ToLower(r.URL.Path), "verify-admin-otp")
+
+	// ── PHASE 2: Verify 6-digit Telegram OTP & Issue Session Token ──
+	if challengeID != "" || isVerifyEndpoint {
+		chRec, errMsg := verifyOtpChallengeNative(challengeID, otpCode)
+		if chRec == nil {
+			out, _ := json.Marshal(map[string]any{"success": false, "error": errMsg})
+			return http.StatusUnauthorized, "application/json; charset=utf-8", out
+		}
+		if chRec.Purpose == "bootstrap_master" {
+			if existing := readMasterAdminFile(); existing != nil {
+				return http.StatusForbidden, "application/json; charset=utf-8", []byte(`{"success":false,"error":"এই সাইটে ইতিমধ্যে Master Admin তৈরি আছে! পুরনো Master ID ডিলিট না করা পর্যন্ত নতুন Master Admin খোলা যাবে না।"}`)
+			}
+			_ = writeMasterAdminFile(&MasterAdminRecord{
+				Username:     chRec.Username,
+				PasswordHash: chRec.PasswordHash,
+				TokenVersion: 1,
+				CreatedAt:    time.Now().UTC().Format(time.RFC3339),
+			})
+			if d1 != nil && d1.Enabled() {
+				_, _ = d1.Query(ctx, "DELETE FROM admins WHERE lower(email) = 'admin@example.com' OR id = 'admin_1'", nil)
+				_, _ = d1.Query(ctx, "INSERT OR REPLACE INTO admins (id, email, password_hash) VALUES ('master_admin', ?, ?)", []any{strings.ToLower(chRec.Username), chRec.PasswordHash})
+			}
+		}
+		sub := "master_admin"
+		var perms any = []string{"*"}
+		if chRec.Role == "staff" {
+			sub = chRec.SID
+			perms = chRec.Permissions
+		}
+		jti := "sess_" + randomHex(8)
+		exp := time.Now().Add(24 * time.Hour).UnixMilli()
+		claims := map[string]any{
+			"jti":         jti,
+			"sub":         sub,
+			"username":    chRec.Username,
+			"email":       chRec.Username,
+			"role":        chRec.Role,
+			"permissions": perms,
+			"exp":         exp,
+		}
+		tok, err := SignAdminToken(claims, getAdminSecret())
+		if err != nil {
+			return http.StatusInternalServerError, "application/json", []byte(`{"success":false,"error":"token sign failed"}`)
+		}
+		recordAdminSession(jti, chRec.Username, chRec.Role, ip, uaLabelFromRequest(r), exp)
+		out, _ := json.Marshal(map[string]any{
+			"success":       true,
+			"source":        "go_d1",
+			"token":         tok,
+			"expires_at":    exp,
+			"user":          claims,
+			"fraud_keys":    getEnvFraudKeys(),
+			"master_ai_key": getEnvMasterAiKey(),
+		})
+		return http.StatusOK, "application/json; charset=utf-8", out
+	}
+
+	// ── PHASE 1: Credentials -> Master Security PIN -> Mandatory Telegram 2FA OTP ──
 	user := strings.TrimSpace(strVal(body["username"]))
 	if user == "" {
 		user = strings.TrimSpace(strVal(body["email"]))
@@ -177,127 +239,123 @@ func HandleAdminLoginNative(ctx context.Context, d1 *D1Client, r *http.Request, 
 	if securityPin == "" {
 		securityPin = strings.TrimSpace(strVal(body["pin"]))
 	}
-	ip := clientIPFromRequest(r)
 
 	authed := false
-	role := "admin"
-	sub := user
+	role := "master_admin"
+	sid := ""
 	var perms any = []string{"*"}
+	tokenVersion := 1
+	otpPurpose := "login_master"
+	targetChatID := ""
+	bootstrapHash := ""
 
-	// 1. Check locked private-storage master_admin.json FIRST (strictly 1 Master Admin per site).
-	//    When master_admin.json exists, bootstrap NEVER runs again until explicitly deleted!
+	// 1. Existing locked Master Admin (strictly 1 per site — bootstrap NEVER runs until deleted!)
 	masterRec := readMasterAdminFile()
 	if masterRec != nil {
 		if strings.EqualFold(user, strings.TrimSpace(masterRec.Username)) && verifyPasswordNative(pass, masterRec.PasswordHash) {
 			if strings.TrimSpace(masterRec.PinHash) != "" {
 				if securityPin == "" {
-					return http.StatusUnauthorized, "application/json", []byte(`{"success":false,"require_pin":true,"error":"🔐 ২য় ধাপ: আপনার Master Security PIN দিন।"}`)
+					return http.StatusUnauthorized, "application/json; charset=utf-8", []byte(`{"success":false,"require_pin":true,"error":"🔐 ২য় ধাপ: আপনার Master Security PIN দিন।"}`)
 				}
-				if verifyPasswordNative(securityPin, masterRec.PinHash) {
-					authed = true
+				if !verifyPasswordNative(securityPin, masterRec.PinHash) {
+					return http.StatusUnauthorized, "application/json; charset=utf-8", []byte(`{"success":false,"require_pin":true,"error":"ভুল Master Security PIN! আবার চেষ্টা করুন।"}`)
 				}
-			} else {
-				authed = true
 			}
-			if authed {
-				role = "master_admin"
-				sub = "master_admin"
-				user = masterRec.Username
-			}
-		}
-	} else {
-		// 2. No master_admin.json yet: check OS env / D1 admins / 1-time bootstrap
-		envUser := strings.TrimSpace(os.Getenv("ADMIN_USERNAME"))
-		envPass := os.Getenv("ADMIN_PASSWORD")
-		if envUser != "" && envPass != "" && strings.EqualFold(user, envUser) && subtle.ConstantTimeCompare([]byte(pass), []byte(envPass)) == 1 {
 			authed = true
+			user = masterRec.Username
 			role = "master_admin"
-			sub = "master_admin"
-		} else if d1 != nil && d1.Enabled() && user != "" && pass != "" {
-			rows, qErr := d1.Query(ctx, "SELECT id, email, password_hash FROM admins WHERE lower(email) = ? LIMIT 1", []any{strings.ToLower(user)})
-			if qErr == nil && len(rows) > 0 {
-				storedHash := strVal(rows[0]["password_hash"])
-				if storedHash != "" && verifyPasswordNative(pass, storedHash) {
-					authed = true
-					role = "master_admin"
-					if idStr := strVal(rows[0]["id"]); idStr != "" {
-						sub = idStr
-					}
-				}
+			if masterRec.TokenVersion > 0 {
+				tokenVersion = masterRec.TokenVersion
 			}
-			// 1-time Master Admin Bootstrap ONLY when NO Master Admin exists in master_admin.json or D1
-			if !authed && len(pass) >= 4 {
-				allRows, bErr := d1.Query(ctx, "SELECT id, email FROM admins LIMIT 5", nil)
-				if bErr == nil {
-					needsBootstrap := len(allRows) == 0
-					if !needsBootstrap {
-						needsBootstrap = true
-						for _, row := range allRows {
-							rowEmail := strings.ToLower(strings.TrimSpace(strVal(row["email"])))
-							rowID := strings.TrimSpace(strVal(row["id"]))
-							if rowEmail != "admin@example.com" && rowID != "admin_1" {
-								needsBootstrap = false
-								break
-							}
-						}
-					}
-					if needsBootstrap {
-						pwHash := hashSecretPbkdf2(pass)
-						_, _ = d1.Query(ctx, "DELETE FROM admins WHERE lower(email) = 'admin@example.com' OR id = 'admin_1'", nil)
-						_, _ = d1.Query(ctx, "INSERT OR REPLACE INTO admins (id, email, password_hash) VALUES ('master_admin', ?, ?)", []any{strings.ToLower(user), pwHash})
-						_ = writeMasterAdminFile(&MasterAdminRecord{
-							Username:     strings.ToLower(user),
-							PasswordHash: pwHash,
-							TokenVersion: 1,
-							CreatedAt:    time.Now().UTC().Format(time.RFC3339),
-						})
-						authed = true
-						role = "master_admin"
-						sub = "master_admin"
-					}
-				}
-			}
+			otpPurpose = "login_master"
 		}
 	}
 
-	// Fall back to private-storage Staff accounts if Master Admin login didn't match.
+	// 2. Check Staff accounts stored in staff.json
 	if !authed && user != "" && pass != "" {
 		if st, ok := authenticateStaffAccount(user, pass, ip); ok {
 			authed = true
+			user = st.Email
 			role = "staff"
-			sub = st.ID
+			sid = st.ID
 			perms = st.Permissions
+			tokenVersion = 1
+			targetChatID = strings.TrimSpace(st.TelegramChatID)
+			otpPurpose = "login_staff"
 		}
+	}
+
+	// 3. 1-time Master Admin Bootstrap ONLY when NO master_admin.json exists yet
+	if !authed && masterRec == nil && user != "" && len(pass) >= 4 {
+		authed = true
+		role = "master_admin"
+		otpPurpose = "bootstrap_master"
+		bootstrapHash = hashSecretPbkdf2(pass)
 	}
 
 	if !authed {
 		return http.StatusUnauthorized, "application/json", []byte(`{"success":false,"error":"Invalid credentials"}`)
 	}
 
-	jti := "sess_" + randomHex(8)
-	exp := time.Now().Add(24 * time.Hour).UnixMilli()
-	claims := map[string]any{
-		"jti":         jti,
-		"sub":         sub,
-		"username":    user,
-		"email":       user,
-		"role":        role,
-		"permissions": perms,
-		"exp":         exp,
+	// Credentials (and PIN if set) matched -> MANDATORY 6-digit Telegram OTP!
+	botToken, masterChatID, _ := getTelegram2FaConfigNative(ctx, d1)
+	if botToken == "" {
+		return http.StatusServiceUnavailable, "application/json; charset=utf-8", []byte(`{"success":false,"error":"Telegram Bot API Token (TELEGRAM_BOT_TOKEN) কনফিগার করা নেই! AlwaysData Env বা D1 settings-এ TELEGRAM_BOT_TOKEN সেট করুন।"}`)
 	}
-	tok, err := SignAdminToken(claims, getAdminSecret())
+	if role == "staff" {
+		if targetChatID == "" {
+			return http.StatusForbidden, "application/json; charset=utf-8", []byte(`{"success":false,"error":"এই Staff অ্যাকাউন্টের জন্য Telegram Chat ID সেট করা নেই।"}`)
+		}
+	} else {
+		targetChatID = masterChatID
+		if targetChatID == "" {
+			return http.StatusServiceUnavailable, "application/json; charset=utf-8", []byte(`{"success":false,"error":"Master Admin-এর Telegram Chat ID (TELEGRAM_CHAT_ID) কনফিগার করা নেই! AlwaysData Env বা D1 settings-এ সেট করুন।"}`)
+		}
+	}
+
+	purposeLabel := "Master Admin Login"
+	if otpPurpose == "bootstrap_master" {
+		purposeLabel = "New Master Admin Creation (1-Time)"
+	} else if otpPurpose == "login_staff" {
+		purposeLabel = "Staff Admin Login"
+	}
+
+	chID, otp, expiresIn, err := createOtpChallengeNative(OtpChallengeRecord{
+		Purpose:      otpPurpose,
+		Username:     user,
+		PasswordHash: bootstrapHash,
+		Role:         role,
+		SID:          sid,
+		Permissions:  perms,
+		TokenVersion: tokenVersion,
+		ChatID:       targetChatID,
+	})
 	if err != nil {
-		return http.StatusInternalServerError, "application/json", []byte(`{"success":false,"error":"token sign failed"}`)
+		return http.StatusInternalServerError, "application/json", []byte(`{"success":false,"error":"OTP challenge save failed"}`)
 	}
-	recordAdminSession(jti, user, role, ip, uaLabelFromRequest(r), exp)
+
+	siteLabel := strings.Split(envStr("ALLOWED_SITE_URL", "Admin Panel"), ",")[0]
+	if err := sendTelegramOtpNative(httpClient, botToken, targetChatID, otp, purposeLabel, user, ip, siteLabel); err != nil {
+		out, _ := json.Marshal(map[string]any{"success": false, "error": err.Error()})
+		return http.StatusBadGateway, "application/json; charset=utf-8", out
+	}
+
+	maskedChat := targetChatID
+	if len(targetChatID) > 4 {
+		maskedChat = strings.Repeat("•", len(targetChatID)-4) + targetChatID[len(targetChatID)-4:]
+	}
+	msg := "📲 আপনার Telegram-এ 6-ডিজিটের OTP পাঠানো হয়েছে! কোডটি দিয়ে ভেরিফাই করুন।"
+	if otpPurpose == "bootstrap_master" {
+		msg = "📲 প্রথমবার Master Admin তৈরির জন্য আপনার Telegram-এ 6-ডিজিটের OTP পাঠানো হয়েছে!"
+	}
 	out, _ := json.Marshal(map[string]any{
-		"success":       true,
-		"source":        "go_d1",
-		"token":         tok,
-		"expires_at":    exp,
-		"user":          claims,
-		"fraud_keys":    getEnvFraudKeys(),
-		"master_ai_key": getEnvMasterAiKey(),
+		"success":      false,
+		"require_otp":  true,
+		"is_bootstrap": otpPurpose == "bootstrap_master",
+		"challenge_id": chID,
+		"otp_target":   "Telegram (" + maskedChat + ")",
+		"expires_in":   expiresIn,
+		"message":      msg,
 	})
 	return http.StatusOK, "application/json; charset=utf-8", out
 }

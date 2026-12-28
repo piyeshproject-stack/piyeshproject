@@ -426,8 +426,8 @@ func main() {
 			}
 			if d1Client.Enabled() {
 				switch {
-				case r.Method == http.MethodPost && strings.HasPrefix(pathLower, "/admin-login"):
-					st, ct, out = HandleAdminLoginNative(workCtx, d1Client, r, bodyBytes)
+				case r.Method == http.MethodPost && (strings.HasPrefix(pathLower, "/admin-login") || strings.HasPrefix(pathLower, "/verify-admin-otp")):
+					st, ct, out = HandleAdminLoginNative(workCtx, d1Client, client, r, bodyBytes)
 					return
 				case strings.HasPrefix(pathLower, "/verify-token"):
 					st, ct, out = HandleVerifyTokenNative(r, bodyBytes)

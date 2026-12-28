@@ -134,6 +134,7 @@ type MasterAdminRecord struct {
 	TelegramChatID string `json:"telegram_chat_id,omitempty"`
 	TokenVersion   int    `json:"token_version,omitempty"`
 	CreatedAt      string `json:"created_at,omitempty"`
+	UpdatedAt      string `json:"updated_at,omitempty"`
 }
 
 func readMasterAdminFile() *MasterAdminRecord {
@@ -593,32 +594,233 @@ func HandleStaffLogsNative(r *http.Request, bodyBytes []byte) (int, string, []by
 	})
 }
 
+func getTelegramEnvVars() (envTok, envChat string) {
+	// Mirror PHP getTelegram2FaConfig() alias list so AlwaysData Env locks work identically.
+	for _, k := range []string{"TELEGRAM_BOT_TOKEN", "ADMIN_TELEGRAM_BOT_TOKEN", "TG_BOT_TOKEN", "TELEGRAM_BOT_API", "BOT_TOKEN"} {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			envTok = v
+			break
+		}
+	}
+	for _, k := range []string{"TELEGRAM_CHAT_ID", "ADMIN_TELEGRAM_CHAT_ID", "TG_CHAT_ID", "MASTER_TELEGRAM_CHAT_ID", "ADMIN_CHAT_ID", "CHAT_ID"} {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			envChat = v
+			break
+		}
+	}
+	return envTok, envChat
+}
+
 func getTelegramConfigLocked() (botToken, masterChatID, source string) {
 	var saved TelegramConfigRecord
 	_ = readPrivateJSONLocked("telegram_config.json", &saved)
-	envTok := strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN"))
-	envChat := strings.TrimSpace(os.Getenv("TELEGRAM_CHAT_ID"))
-	if envChat == "" {
-		envChat = strings.TrimSpace(os.Getenv("MASTER_TELEGRAM_CHAT_ID"))
+	envTok, envChat := getTelegramEnvVars()
+	// Env vars take priority over telegram_config.json to match PHP getTelegram2FaConfig().
+	if envTok != "" {
+		botToken = envTok
+	} else {
+		botToken = strings.TrimSpace(saved.BotToken)
 	}
-	if saved.BotToken != "" && saved.MasterChatID != "" {
-		return saved.BotToken, saved.MasterChatID, "store"
+	if envChat != "" {
+		masterChatID = envChat
+	} else {
+		masterChatID = strings.TrimSpace(saved.MasterChatID)
 	}
-	if envTok != "" && envChat != "" {
-		return envTok, envChat, "env"
+	switch {
+	case envTok != "" && envChat != "":
+		source = "env"
+	case botToken != "" && masterChatID != "":
+		source = "alwaysdata_storage"
+	case botToken != "" || masterChatID != "":
+		source = "partial"
+	default:
+		source = "none"
 	}
-	if saved.BotToken != "" || saved.MasterChatID != "" {
-		return saved.BotToken, saved.MasterChatID, "store"
+	return botToken, masterChatID, source
+}
+
+// getTelegram2FaConfigNative mirrors PHP getTelegram2FaConfig():
+// Env -> telegram_config.json -> D1 settings(telegram_main_bot, telegram_main_chats).
+func getTelegram2FaConfigNative(ctx context.Context, d1 *D1Client) (botToken, masterChatID, source string) {
+	privateStoreMu.Lock()
+	botToken, masterChatID, source = getTelegramConfigLocked()
+	privateStoreMu.Unlock()
+
+	if (botToken == "" || masterChatID == "") && d1 != nil && d1.Enabled() {
+		rows, err := d1.Query(ctx, "SELECT telegram_main_bot, telegram_main_chats FROM settings WHERE id = 1 LIMIT 1", nil)
+		if err == nil && len(rows) > 0 {
+			if botToken == "" {
+				if v := strings.TrimSpace(strVal(rows[0]["telegram_main_bot"])); v != "" {
+					botToken = v
+					source = "d1_settings_fallback"
+				}
+			}
+			if masterChatID == "" {
+				rawChats := strings.TrimSpace(strVal(rows[0]["telegram_main_chats"]))
+				if strings.HasPrefix(rawChats, "[") {
+					var arr []any
+					if json.Unmarshal([]byte(rawChats), &arr) == nil && len(arr) > 0 {
+						masterChatID = strings.TrimSpace(strVal(arr[0]))
+					}
+				} else if rawChats != "" {
+					parts := strings.Split(rawChats, ",")
+					masterChatID = strings.TrimSpace(parts[0])
+				}
+			}
+		}
 	}
-	if envTok != "" || envChat != "" {
-		return envTok, envChat, "env"
+	return botToken, masterChatID, source
+}
+
+// OtpChallengeRecord persists a 5-minute single-use 2FA OTP challenge in otp_challenges.json.
+type OtpChallengeRecord struct {
+	ChallengeID  string `json:"challenge_id"`
+	Purpose      string `json:"purpose"`
+	Username     string `json:"username"`
+	PasswordHash string `json:"password_hash,omitempty"`
+	Role         string `json:"role"`
+	SID          string `json:"sid,omitempty"`
+	Permissions  any    `json:"permissions,omitempty"`
+	TokenVersion int    `json:"token_version,omitempty"`
+	ChatID       string `json:"chat_id,omitempty"`
+	OTPHash      string `json:"otp_hash"`
+	Attempts     int    `json:"attempts"`
+	ExpiresAt    int64  `json:"expires_at"`
+}
+
+func random6DigitOTP() string {
+	buf := make([]byte, 4)
+	_, _ = rand.Read(buf)
+	n := (uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])) % 1000000
+	return fmt.Sprintf("%06d", n)
+}
+
+func createOtpChallengeNative(meta OtpChallengeRecord) (challengeID, otp string, expiresIn int, err error) {
+	privateStoreMu.Lock()
+	defer privateStoreMu.Unlock()
+	var list []OtpChallengeRecord
+	_ = readPrivateJSONLocked("otp_challenges.json", &list)
+	now := time.Now().Unix()
+	active := make([]OtpChallengeRecord, 0, len(list)+1)
+	for _, c := range list {
+		if c.ChallengeID != "" && c.ExpiresAt > now {
+			active = append(active, c)
+		}
 	}
-	return "", "", "none"
+	otp = random6DigitOTP()
+	challengeID = "otp_" + randomHex(12)
+	expiresIn = 300
+	meta.ChallengeID = challengeID
+	meta.OTPHash = hashSecretPbkdf2(otp)
+	meta.Attempts = 0
+	meta.ExpiresAt = now + int64(expiresIn)
+	active = append(active, meta)
+	if len(active) > 50 {
+		active = active[len(active)-50:]
+	}
+	if err = writePrivateJSONLocked("otp_challenges.json", active); err != nil {
+		return "", "", 0, err
+	}
+	return challengeID, otp, expiresIn, nil
+}
+
+func verifyOtpChallengeNative(challengeID, otpCode string) (*OtpChallengeRecord, string) {
+	challengeID = strings.TrimSpace(challengeID)
+	otpCode = strings.TrimSpace(otpCode)
+	if challengeID == "" || otpCode == "" {
+		return nil, "OTP কোড প্রদান করুন।"
+	}
+	privateStoreMu.Lock()
+	defer privateStoreMu.Unlock()
+	var list []OtpChallengeRecord
+	_ = readPrivateJSONLocked("otp_challenges.json", &list)
+	now := time.Now().Unix()
+	var matched *OtpChallengeRecord
+	remaining := make([]OtpChallengeRecord, 0, len(list))
+	errMsg := "OTP মেয়াদ শেষ বা অবৈধ।"
+	for i := range list {
+		c := list[i]
+		if c.ExpiresAt <= now {
+			continue
+		}
+		if c.ChallengeID == challengeID {
+			if c.Attempts >= 5 {
+				errMsg = "অনেকবার ভুল OTP দেওয়া হয়েছে। আবার লগইন করুন।"
+				continue
+			}
+			if verifyPasswordNative(otpCode, c.OTPHash) {
+				cp := c
+				matched = &cp
+				continue // consume single-use challenge
+			}
+			c.Attempts++
+			errMsg = "ভুল OTP কোড।"
+			remaining = append(remaining, c)
+			continue
+		}
+		remaining = append(remaining, c)
+	}
+	_ = writePrivateJSONLocked("otp_challenges.json", remaining)
+	if matched != nil {
+		return matched, ""
+	}
+	return nil, errMsg
+}
+
+func sendTelegramOtpNative(httpClient *http.Client, botToken, chatID, otp, purposeLabel, accountEmail, clientIP, siteURL string) error {
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 12 * time.Second}
+	}
+	escHTML := func(s string) string {
+		r := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+		return r.Replace(s)
+	}
+	if siteURL == "" {
+		siteURL = "Admin Panel"
+	}
+	text := fmt.Sprintf(
+		"🔐 <b>Admin 2FA Verification Code</b>\n\n📌 <b>Action:</b> %s\n👤 <b>Account:</b> <code>%s</code>\n🌐 <b>Site:</b> %s\n📡 <b>IP:</b> <code>%s</code>\n\n🔢 <b>Your OTP Code:</b> <code>%s</code>\n⏳ <i>Valid for 5 minutes. কাউকে এই কোড শেয়ার করবেন না।</i>",
+		escHTML(purposeLabel), escHTML(accountEmail), escHTML(siteURL), escHTML(clientIP), escHTML(otp),
+	)
+	payload, _ := json.Marshal(map[string]any{
+		"chat_id":                  chatID,
+		"text":                     text,
+		"parse_mode":               "HTML",
+		"disable_web_page_preview": true,
+	})
+	endpoint := "https://api.telegram.org/bot" + botToken + "/sendMessage"
+	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("Telegram API সংযোগ ব্যর্থ: %v", err)
+	}
+	defer resp.Body.Close()
+	var parsed struct {
+		OK          bool   `json:"ok"`
+		Description string `json:"description"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&parsed)
+	if resp.StatusCode != http.StatusOK || !parsed.OK {
+		if parsed.Description != "" {
+			return fmt.Errorf("Telegram OTP পাঠানো যায়নি: %s", parsed.Description)
+		}
+		return fmt.Errorf("Telegram OTP পাঠানো যায়নি: HTTP %d", resp.StatusCode)
+	}
+	return nil
 }
 
 func verifyMasterPassword(ctx context.Context, d1 *D1Client, claims map[string]any, curPass string) bool {
 	if curPass == "" {
 		return false
+	}
+	// Check locked master_admin.json (PHP PBKDF2-SHA256) first so Master Security
+	// actions verify against the real stored Master Admin password before env/D1 fallbacks.
+	if master := readMasterAdminFile(); master != nil && strings.TrimSpace(master.PasswordHash) != "" {
+		return verifyPasswordNative(curPass, master.PasswordHash)
 	}
 	envPass := os.Getenv("ADMIN_PASSWORD")
 	if envPass != "" && subtle.ConstantTimeCompare([]byte(curPass), []byte(envPass)) == 1 {
@@ -667,9 +869,11 @@ func HandleMasterSecurityNative(ctx context.Context, d1 *D1Client, client *http.
 
 	switch action {
 	case "status":
-		privateStoreMu.Lock()
-		botTok, chatID, src := getTelegramConfigLocked()
-		privateStoreMu.Unlock()
+		master := readMasterAdminFile()
+		botTok, chatID, src := getTelegram2FaConfigNative(ctx, d1)
+		envTok, envChat := getTelegramEnvVars()
+		// Match PHP index.php: UI hides/locks manual Bot/Chat editing when Env provides both.
+		envLocked := envTok != "" && envChat != ""
 		masked := chatID
 		if len(chatID) > 4 {
 			masked = strings.Repeat("•", len(chatID)-4) + chatID[len(chatID)-4:]
@@ -681,18 +885,33 @@ func HandleMasterSecurityNative(ctx context.Context, d1 *D1Client, client *http.
 		if username == "" {
 			username = actor
 		}
+		hasPin := false
+		tokenVersion := 1
+		var updatedAt any = nil
+		if master != nil {
+			if strings.TrimSpace(master.Username) != "" {
+				username = master.Username
+			}
+			hasPin = strings.TrimSpace(master.PinHash) != ""
+			if master.TokenVersion > 0 {
+				tokenVersion = master.TokenVersion
+			}
+			if strings.TrimSpace(master.UpdatedAt) != "" {
+				updatedAt = master.UpdatedAt
+			}
+		}
 		return jsonOut(http.StatusOK, map[string]any{
 			"success": true,
 			"data": map[string]any{
 				"username":      username,
-				"has_pin":       false,
-				"token_version": 1,
-				"updated_at":    nil,
+				"has_pin":       hasPin,
+				"token_version": tokenVersion,
+				"updated_at":    updatedAt,
 				"telegram": map[string]any{
 					"configured":         botTok != "" && chatID != "",
 					"has_bot_token":      botTok != "",
 					"master_chat_masked": masked,
-					"env_locked":         false,
+					"env_locked":         envLocked,
 					"source":             src,
 				},
 			},
@@ -810,18 +1029,54 @@ func HandleMasterSecurityNative(ctx context.Context, d1 *D1Client, client *http.
 		if !verifyMasterPassword(ctx, d1, claims, curPass) {
 			return jsonOut(http.StatusUnauthorized, map[string]any{"success": false, "error": "Current Master password is incorrect"})
 		}
+		master := readMasterAdminFile()
 		newUser := strings.ToLower(strings.TrimSpace(strVal(body["new_username"])))
 		if newUser == "" {
-			newUser = strings.ToLower(strings.TrimSpace(strVal(claims["email"])))
+			if master != nil && strings.TrimSpace(master.Username) != "" {
+				newUser = strings.ToLower(strings.TrimSpace(master.Username))
+			} else {
+				newUser = strings.ToLower(strings.TrimSpace(strVal(claims["email"])))
+			}
 		}
 		newPass := strVal(body["new_password"])
 		if newPass != "" && len(newPass) < 8 {
 			return jsonOut(http.StatusBadRequest, map[string]any{"success": false, "error": "New password must be at least 8 characters"})
 		}
+		newPin := strings.TrimSpace(strVal(body["new_pin"]))
+		clearPin, _ := body["clear_pin"].(bool)
+		if !clearPin && newPin != "" {
+			if !regexp.MustCompile(`^\d{4,8}$`).MatchString(newPin) {
+				return jsonOut(http.StatusBadRequest, map[string]any{"success": false, "error": "Security PIN must be 4 to 8 digits"})
+			}
+		}
 
-		if d1 != nil && d1.Enabled() {
+		// Persist credential/PIN updates atomically to master_admin.json (PBKDF2-SHA256)
+		// to keep full parity with PHP index.php and bump token_version to invalidate old JWTs.
+		hasPin := false
+		if master != nil {
+			if newUser != "" {
+				master.Username = newUser
+			}
 			if newPass != "" {
-				_, _ = d1.Query(ctx, "INSERT OR REPLACE INTO admins (id, email, password_hash) VALUES ('master_admin', ?, ?)", []any{newUser, newPass})
+				master.PasswordHash = hashSecretPbkdf2(newPass)
+			}
+			if clearPin {
+				master.PinHash = ""
+			} else if newPin != "" {
+				master.PinHash = hashSecretPbkdf2(newPin)
+			}
+			if master.TokenVersion <= 0 {
+				master.TokenVersion = 1
+			}
+			master.TokenVersion++
+			master.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+			hasPin = strings.TrimSpace(master.PinHash) != ""
+			if err := writeMasterAdminFile(master); err != nil {
+				return jsonOut(http.StatusInternalServerError, map[string]any{"success": false, "error": "Failed to update Master Admin record"})
+			}
+		} else if d1 != nil && d1.Enabled() {
+			if newPass != "" {
+				_, _ = d1.Query(ctx, "INSERT OR REPLACE INTO admins (id, email, password_hash) VALUES ('master_admin', ?, ?)", []any{newUser, hashSecretPbkdf2(newPass)})
 			} else if newUser != "" {
 				_, _ = d1.Query(ctx, "UPDATE admins SET email = ? WHERE id = 'master_admin' OR lower(email) = ?", []any{newUser, strings.ToLower(strVal(claims["email"]))})
 			}
@@ -838,6 +1093,9 @@ func HandleMasterSecurityNative(ctx context.Context, d1 *D1Client, client *http.
 			"permissions": []string{"*"},
 			"exp":         exp,
 		}
+		if master != nil {
+			newClaims["tv"] = master.TokenVersion
+		}
 		tok, err := SignAdminToken(newClaims, getAdminSecret())
 		if err != nil {
 			return jsonOut(http.StatusInternalServerError, map[string]any{"success": false, "error": "Token sign failed"})
@@ -853,7 +1111,7 @@ func HandleMasterSecurityNative(ctx context.Context, d1 *D1Client, client *http.
 			"token":      tok,
 			"expires_at": exp,
 			"username":   newUser,
-			"has_pin":    false,
+			"has_pin":    hasPin,
 			"message":    "Master Admin credentials updated!",
 		})
 

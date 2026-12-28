@@ -177,5 +177,22 @@ func TestPaymentStatusAndSecurityGuards(t *testing.T) {
 	if verifyPasswordNative("WrongPass", pb) {
 		t.Fatalf("expected wrong PBKDF2 password rejection")
 	}
+
+	// 6. Single-use OTP challenge roundtrip
+	tmpDir := t.TempDir()
+	t.Setenv("PRIVATE_DATA_DIR", tmpDir)
+	chID, otp, _, err := createOtpChallengeNative(OtpChallengeRecord{Purpose: "login_master", Username: "m@example.com", Role: "master_admin"})
+	if err != nil || chID == "" || len(otp) != 6 {
+		t.Fatalf("expected 6-digit OTP challenge, got err=%v otp=%q", err, otp)
+	}
+	if rec, _ := verifyOtpChallengeNative(chID, "000000"); rec != nil && otp != "000000" {
+		t.Fatalf("expected wrong OTP rejection")
+	}
+	if rec, msg := verifyOtpChallengeNative(chID, otp); rec == nil {
+		t.Fatalf("expected valid OTP acceptance, got msg=%s", msg)
+	}
+	if rec, _ := verifyOtpChallengeNative(chID, otp); rec != nil {
+		t.Fatalf("expected consumed OTP reuse rejection")
+	}
 	_ = os2
 }
