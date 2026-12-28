@@ -33,7 +33,7 @@
     <script src="/assets/js/layout-config.js"></script>
     <script src="/assets/js/template-v2.js"></script>
     <script src="/assets/js/i18n.js?v=20261229a"></script>
-    <script src="/assets/js/template-v3.js?v=20261229a"></script>
+    <script src="/assets/js/template-v3.js?v=20261229b"></script>
     <script src="/assets/js/seo-helper.js" defer></script>
     <script>
         (function() {
@@ -1659,7 +1659,7 @@
                 '<div class="product-price-row">' +
                 '<span class="product-price">৳' + finalPrice + '</span>' + saleHtml +
                 '</div>' +
-                '<button class="product-add-btn" onclick="quickAddToCart(event, \'' + p.id + '\')">+ Add to Cart</button>' +
+                '<button type="button" class="product-add-btn" onclick="return quickAddToCart(event, \'' + p.id + '\')">+ Add to Cart</button>' +
                 '</div>' +
                 '</a>';
         }
@@ -1766,10 +1766,13 @@
 
         // ── Quick Add to Cart (opens variant selector popup instead of random default) ──
         function quickAddToCart(e, productId) {
-            e.preventDefault();
-            if (e.stopPropagation) e.stopPropagation();
-            var product = allProducts.find(function (p) { return p.id === productId; });
-            if (!product) return;
+            if (e) {
+                if (e.preventDefault) e.preventDefault();
+                if (e.stopPropagation) e.stopPropagation();
+                if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+            }
+            var product = allProducts.find(function (p) { return String(p.id) === String(productId); });
+            if (!product) return false;
 
             function commitToCart(choice) {
                 var cart = getCart();
@@ -1815,6 +1818,7 @@
                     image: (typeof window.getImgThumb === 'function') ? window.getImgThumb(rawFirst) : rawFirst
                 });
             }
+            return false;
         }
 
         // ── Cart Helpers ──────────────────────────────────────────────
@@ -1867,7 +1871,7 @@
     <script src="/assets/js/context-menu.js"></script>
 
     <script src="/assets/js/tracking.js"></script>
-    <script src="/assets/js/whatsapp-float.js?v=20261229a"></script>
+    <script src="/assets/js/whatsapp-float.js?v=20261229b"></script>
     <script src="/assets/js/quick-variant-modal.js?v=20261227o"></script>
     <script src="/assets/js/search-ticker.js" defer></script>
 </body>

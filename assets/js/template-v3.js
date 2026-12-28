@@ -185,7 +185,7 @@
             '<div class="v3-card-body">' +
                 '<div class="v3-card-title">' + esc(p.name) + '</div>' +
                 '<div class="v3-card-prices"><span class="v3-price">৳' + finalPrice + '</span>' + saleHtml + '</div>' +
-                '<button type="button" class="v3-card-add" onclick="quickAddToCart(event, \'' + esc(p.id) + '\')">' + IC.cartPlus + '<span>' + esc(cleanAddLabel) + '</span></button>' +
+                '<button type="button" class="v3-card-add" onclick="return quickAddToCart(event, \'' + esc(p.id) + '\')">' + IC.cartPlus + '<span>' + esc(cleanAddLabel) + '</span></button>' +
             '</div>' +
         '</a>';
     }

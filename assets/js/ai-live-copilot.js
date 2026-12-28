@@ -321,6 +321,9 @@
         doc.addEventListener('click', function (e) {
             if (!state.active) return;
             if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+            // Product cards nest <button class="v3-card-add / product-add-btn"> inside <a href="/product?id=...">.
+            // Never intercept button/Add-to-Cart clicks in capture phase so the Quick Variant Popup opens instead of navigating.
+            if (e.target && e.target.closest && e.target.closest('button, [role="button"], input, select, .v3-card-add, .product-add-btn, [onclick*="quickAdd"]')) return;
             var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
             if (!a || a.closest('#rxAiPanel, #rxSupportDockRoot, #rxAiBubbleWrap')) return;
             if (a.getAttribute('target') === '_blank' || a.hasAttribute('download')) return;

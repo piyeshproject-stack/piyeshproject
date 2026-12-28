@@ -1762,16 +1762,19 @@ function productCardHtml(p, aiRank) {
         '<div class="product-info">' +
             '<div class="product-name">' + p.name + '</div>' +
             '<div class="product-price-row"><span class="product-price">৳' + finalPrice + '</span>' + saleHtml + '</div>' +
-            '<button class="product-add-btn" onclick="quickAdd(event,\'' + p.id + '\')">+ Add to Cart</button>' +
+            '<button type="button" class="product-add-btn" onclick="return quickAdd(event,\'' + p.id + '\')">+ Add to Cart</button>' +
         '</div>' +
     '</a>';
 }
 
 function quickAdd(e, id) {
-    e.preventDefault();
-    if (e.stopPropagation) e.stopPropagation();
-    var p = allProducts.find(function(x) { return x.id === id; });
-    if (!p) return;
+    if (e) {
+        if (e.preventDefault) e.preventDefault();
+        if (e.stopPropagation) e.stopPropagation();
+        if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+    }
+    var p = allProducts.find(function(x) { return String(x.id) === String(id); });
+    if (!p) return false;
     var triggerBtn = e.currentTarget || e.target;
 
     function commitShopAdd(choice) {
@@ -1803,6 +1806,7 @@ function quickAdd(e, id) {
             image: (typeof window.getImgThumb === 'function') ? window.getImgThumb(rawImg) : rawImg
         });
     }
+    return false;
 }
 
 function getCart() { try { return JSON.parse(localStorage.getItem(CONFIG.CART_KEY)||'[]'); } catch(e) { return []; } }
@@ -1897,7 +1901,7 @@ function resetFilters() {
 </nav>
 
 <script src="/assets/js/tracking.js"></script>
-<script src="/assets/js/whatsapp-float.js?v=20261229a"></script>
+<script src="/assets/js/whatsapp-float.js?v=20261229b"></script>
 <script src="/assets/js/quick-variant-modal.js?v=20261227o"></script>
 <script src="/assets/js/search-ticker.js" defer></script>
 <script>
