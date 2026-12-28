@@ -673,6 +673,10 @@
                     '<canvas id="rxUxPosterCanvas" style="max-height:360px;' + (activeTab === 'poster' ? '' : 'display:none;') + '"></canvas>' +
                     '<canvas id="rxUxShareQrCanvas" style="max-width:260px;' + (activeTab === 'qr' ? '' : 'display:none;') + '"></canvas>' +
                 '</div>' +
+                '<div style="margin-top:10px;display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;">' +
+                    '<div style="flex:1;min-width:0;font-size:11px;color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;">' + esc(captionNoUrl.replace(/\n/g, ' • ')) + '</div>' +
+                    '<button type="button" id="rxUxCopyCaptionBtn" style="flex-shrink:0;border:1px solid #cbd5e1;background:#fff;color:#0f172a;padding:5px 9px;border-radius:8px;font-size:11px;font-weight:700;cursor:pointer;">' + (isBn ? 'ক্যাপশন কপি' : 'Copy Text') + '</button>' +
+                '</div>' +
                 '<div class="rx-ux-social-row">' +
                     '<button type="button" class="rx-ux-soc-btn rx-ux-soc-wa" data-plat="wa">' +
                         '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>' +
@@ -708,6 +712,25 @@
         var qrCv = bd.querySelector('#rxUxShareQrCanvas');
         var posterReady = false;
         var qrReady = false;
+        var cachedPosterBlob = null;
+        var cachedPosterFile = null;
+
+        // Pre-export PNG Blob/File immediately after render so button clicks stay 100% synchronous
+        // inside the user gesture (prevents blocked Telegram popups & rejected ClipboardItem writes).
+        function cachePosterExport() {
+            if (!posterCv || !posterCv.toBlob) return;
+            try {
+                posterCv.toBlob(function (blob) {
+                    if (!blob) return;
+                    cachedPosterBlob = blob;
+                    try {
+                        cachedPosterFile = new File([blob], 'share-card.png', { type: 'image/png' });
+                    } catch (e) {
+                        cachedPosterFile = null;
+                    }
+                }, 'image/png');
+            } catch (e) {}
+        }
 
         function syncTab(t) {
             activeTab = t;
@@ -718,7 +741,7 @@
             qrCv.style.display = t === 'qr' ? '' : 'none';
             if (t === 'poster' && !posterReady) {
                 posterReady = true;
-                renderPosterCanvas(posterCv, opts);
+                Promise.resolve(renderPosterCanvas(posterCv, opts)).then(cachePosterExport);
             }
             if (t === 'qr' && !qrReady) {
                 qrReady = true;
@@ -730,6 +753,54 @@
             b.addEventListener('click', function () { syncTab(b.getAttribute('data-t')); haptic('tap'); });
         });
         bd.querySelector('#rxUxCopyShareBtn').addEventListener('click', function () { copyText(shareUrl); });
+        bd.querySelector('#rxUxCopyCaptionBtn').addEventListener('click', function () {
+            copyText(caption, isBn ? 'টেক্সট ও লিংক কপি হয়েছে!' : 'Text + link copied!');
+        });
+
+        function downloadPosterFallback(fileName) {
+            try {
+                var dl = document.createElement('a');
+                dl.download = fileName || 'share-card.png';
+                if (cachedPosterBlob && URL.createObjectURL) {
+                    var u = URL.createObjectURL(cachedPosterBlob);
+                    dl.href = u;
+                    dl.click();
+                    setTimeout(function () { try { URL.revokeObjectURL(u); } catch (e) {} }, 1500);
+                } else {
+                    dl.href = posterCv.toDataURL('image/png');
+                    dl.click();
+                }
+            } catch (err) {}
+        }
+
+        function copyImageAndText(blob, okMsg, failMsg) {
+            if (!blob || !navigator.clipboard || !navigator.clipboard.write || typeof ClipboardItem === 'undefined') {
+                copyText(caption, failMsg);
+                downloadPosterFallback('share-card.png');
+                return;
+            }
+            // Try writing BOTH PNG image and plain text caption together first.
+            var textBlob = new Blob([caption], { type: 'text/plain' });
+            var bothItem = null;
+            try {
+                bothItem = new ClipboardItem({ 'image/png': blob, 'text/plain': textBlob });
+            } catch (e) {}
+            var firstAttempt = bothItem
+                ? navigator.clipboard.write([bothItem])
+                : Promise.reject(new Error('no-multi'));
+            firstAttempt
+                .then(function () { showToast(okMsg); })
+                .catch(function () {
+                    // Fallback: copy image only (if browser rejects multi-type ClipboardItem)
+                    navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+                        .then(function () { showToast(okMsg); })
+                        .catch(function () {
+                            copyText(caption, failMsg);
+                            downloadPosterFallback('share-card.png');
+                        });
+                });
+        }
+
         function sharePosterToPlatform(plat) {
             var meta = getStoreMeta();
             var title = (opts.product && opts.product.name) || opts.title || meta.name;
@@ -737,54 +808,37 @@
             syncTab('poster');
             haptic('tap');
 
-            function finishFallback(blob) {
-                var fileName = plat === 'ig' ? 'story-poster.png' : 'share-card.png';
-                function downloadFallback() {
-                    try {
-                        var dl = document.createElement('a');
-                        dl.download = fileName;
-                        dl.href = posterCv.toDataURL('image/png');
-                        dl.click();
-                    } catch (err) {}
-                }
-                if (plat === 'ig') {
-                    copyText(shareUrl, isBn ? 'লিংক কপি ও স্টোরি কার্ড ডাউনলোড হয়েছে — Instagram Story-তে শেয়ার করুন!' : 'Link copied & Story Card downloaded — share to Instagram Story!');
-                    downloadFallback();
-                    return;
-                }
-                // Desktop browsers cannot attach PNG directly into wa.me/t.me/sharer.php URLs,
-                // so copy the actual Photo Card PNG to clipboard and open the platform link composer.
-                if (blob && navigator.clipboard && navigator.clipboard.write && typeof ClipboardItem !== 'undefined') {
-                    navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-                        .then(function () {
-                            showToast(isBn ? 'ফটো কার্ড কপি হয়েছে! চ্যাটে Paste (Ctrl+V) করলেই ছবিসহ লিংক যাবে।' : 'Photo card copied! Press Ctrl+V in chat to send photo + link.');
-                        })
-                        .catch(function () {
-                            downloadFallback();
-                            showToast(isBn ? 'ফটো কার্ড ডাউনলোড হয়েছে — চ্যাটে এটাচ করে পাঠান!' : 'Photo card downloaded — attach it in chat!');
-                        });
-                } else {
-                    downloadFallback();
-                    showToast(isBn ? 'ফটো কার্ড ডাউনলোড হয়েছে — চ্যাটে এটাচ করে পাঠান!' : 'Photo card downloaded — attach it in chat!');
-                }
-                if (platUrl) window.open(platUrl, '_blank', 'noopener,noreferrer');
+            // Case A: Mobile / OS file-share sheet — run synchronously using pre-cached File so gesture stays valid.
+            if (cachedPosterFile && navigator.share && navigator.canShare && navigator.canShare({ files: [cachedPosterFile] })) {
+                // Also copy caption silently in case WhatsApp/Telegram drops text when a file is attached.
+                try {
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(caption).catch(function () {});
+                    }
+                } catch (e) {}
+                navigator.share({ files: [cachedPosterFile], title: title, text: caption, url: shareUrl })
+                    .catch(function () {});
+                showToast(isBn ? 'ফটো কার্ড ও লিংক শেয়ার হচ্ছে (ক্যাপশন না এলে Paste করুন)' : 'Sharing photo card + link (paste caption if app omits text)');
+                return;
             }
 
-            if (posterCv.toBlob) {
-                try {
-                    posterCv.toBlob(function (blob) {
-                        var file = blob ? new File([blob], 'share-card.png', { type: 'image/png' }) : null;
-                        // Mobile / OS share sheet sends the actual Poster Photo Card PNG + clickable link together!
-                        if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
-                            navigator.share({ files: [file], title: title, text: caption }).catch(function () {});
-                            return;
-                        }
-                        finishFallback(blob);
-                    }, 'image/png');
-                    return;
-                } catch (err) {}
+            // Case B: Instagram Story fallback
+            if (plat === 'ig') {
+                copyText(caption, isBn ? 'ক্যাপশন/লিংক কপি ও স্টোরি কার্ড ডাউনলোড হয়েছে — Instagram Story-তে শেয়ার করুন!' : 'Caption/link copied & Story Card downloaded — share to Instagram Story!');
+                downloadPosterFallback('story-poster.png');
+                return;
             }
-            finishFallback(null);
+
+            // Case C: Desktop / non-file-share fallback (identical reliable support for BOTH WhatsApp & Telegram).
+            // Open platform URL SYNCHRONOUSLY inside click gesture so Chrome/Edge never blocks Telegram or WhatsApp.
+            if (platUrl) {
+                window.open(platUrl, '_blank', 'noopener,noreferrer');
+            }
+            copyImageAndText(
+                cachedPosterBlob,
+                isBn ? 'ফটো কার্ড কপি হয়েছে ও চ্যাট খোলা হয়েছে — Paste (Ctrl+V) করলে ছবিসহ লিংক যাবে!' : 'Photo card copied & chat opened — press Ctrl+V to attach photo with link!',
+                isBn ? 'ফটো কার্ড ডাউনলোড হয়েছে — চ্যাটে এটাচ করে টেক্সটসহ পাঠান!' : 'Photo card downloaded — attach it in chat with the link!'
+            );
         }
         bd.querySelectorAll('.rx-ux-social-row [data-plat]').forEach(function (btn) {
             btn.addEventListener('click', function () {
