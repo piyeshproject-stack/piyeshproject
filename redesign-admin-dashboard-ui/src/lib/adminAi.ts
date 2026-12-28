@@ -272,6 +272,8 @@ export interface Gemini4TaskOptions {
   images?: InlineImagePart[];
   tools?: ToolDeclaration[];
   onToolCall?: ToolHandler;
+  /** When set, resolves immediately with the tool call args (zero audio synthesis wait!). */
+  finishOnToolName?: string;
   onDelta?: (chunk: string) => void;
   timeoutMs?: number;
   maxToolRounds?: number;
@@ -280,6 +282,7 @@ export interface Gemini4TaskOptions {
 
 export interface Gemini4TaskResult {
   text: string;
+  toolResult?: { name: string; args: Record<string, unknown> };
   model: typeof ADMIN_DEEP_MODEL;
   modalityUsed: "TEXT" | "AUDIO_TRANSCRIPT";
   toolCallsExecuted: number;
@@ -426,8 +429,24 @@ export async function runGemini4LiveTask(
           return;
         }
 
-        // Execute tool calls inline if requested by gemini-4-live.
-        if (msg.toolCall?.functionCalls?.length && options.onToolCall) {
+        // Execute tool calls inline, OR resolve immediately when finishOnToolName matches (fast structured JSON output).
+        if (msg.toolCall?.functionCalls?.length && (options.onToolCall || options.finishOnToolName)) {
+          if (options.finishOnToolName) {
+            const hit = msg.toolCall.functionCalls.find((fc: any) => String(fc.name || "") === options.finishOnToolName);
+            if (hit) {
+              const args = (hit.args || {}) as Record<string, unknown>;
+              finish(undefined, {
+                text: JSON.stringify(args),
+                toolResult: { name: String(hit.name), args },
+                model: ADMIN_DEEP_MODEL,
+                modalityUsed: "AUDIO_TRANSCRIPT",
+                toolCallsExecuted: totalToolCalls + 1,
+                elapsedMs: Math.round(performance.now() - start),
+              });
+              return;
+            }
+          }
+          if (!options.onToolCall) return;
           if (toolRounds >= maxRounds) {
             finish(new Error("সর্বোচ্চ tool-call সীমা অতিক্রম করেছে।"));
             return;

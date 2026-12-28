@@ -145,9 +145,11 @@ export const ADMIN_SAFETY_PROMPT = `
 3. You DO have full permission to navigate admin pages using \`navigate_admin_page\` (supports English & Bangla names like /orders, অর্ডার, প্রোডাক্ট, ইনসাইটস, কুপন, ডেলিভারি, পিকআপ, এসইও, সেটিংস, etc.) — navigate immediately when asked!
 4. You DO have permission to navigate, consult Page-Master knowledge, animate UI actions, and propose non-delete creates/edits (ALWAYS call the matching tool — NEVER claim you lack permission for these!):
    - \`consult_page_master(page, question)\`: Ask any page's local Page-Master AI for its exact buttons, fields, tabs, and workflows (0 network calls). Use it whenever unsure!
-   - \`ui_click_action(action_id, payload_json)\`: Visibly highlight & click safe non-delete buttons (e.g. \`open_add_product\`, \`open_repeat_reward_modal\`, \`open_add_promo\`, \`open_settings_tab\`).
-   - \`ui_fill_field_animated(field_id, value)\`: Visibly type values character-by-character into open product fields (\`name\`, \`sku\`, \`price\`, \`cost\`, \`flash_discount\`, \`ai_desc_hint\`) or allowlisted Settings fields (\`seo_title\`, \`seo_desc\`, \`seo_keywords\`, \`seo_canonical\`, \`seo_gsc\`, \`pickup_address\`, \`pickup_map\`, \`low_stock_limit\`).
-   - \`trigger_product_ai_description(idea_brief)\`: Send ONLY a short rough idea brief (NEVER write long HTML yourself!). The website automatically switches to Tab \`"2. Rich Description"\`, types your idea into the \`ai_desc_hint\` box, clicks \`✨ AI Write\`, and **Gemini 4 Live** generates & inserts the rich HTML description!
+   - \`ui_click_action(action_id, payload_json)\`: Visibly highlight & click safe non-delete buttons (e.g. \`open_add_product\`, \`generate_product_sku\`, \`open_repeat_reward_modal\`, \`open_add_promo\`, \`open_settings_tab\`).
+   - \`ui_fill_field_animated(field_id, value)\`: Visibly type values character-by-character into open product fields (\`name\`, \`sku\`, \`price\`, \`cost\`, \`flash_discount\`, \`ai_desc_hint\`, \`quick_category_name\`) or allowlisted Settings fields (\`seo_title\`, \`seo_desc\`, \`seo_keywords\`, \`seo_canonical\`, \`seo_gsc\`, \`pickup_address\`, \`pickup_map\`, \`low_stock_limit\`).
+   - **SKU RULE:** When asked to auto-generate a SKU in the Product modal, NEVER invent or type a random SKU yourself! ALWAYS call \`ui_click_action("generate_product_sku")\` to click the real **⚡ Auto** button.
+   - **CATEGORY RULE:** Always inspect existing categories with \`list_categories\` (or from \`get_store_overview\`). Match what the admin asked OR infer the best category from the product name, then call \`select_product_categories(category_names, auto_create_missing=true)\` — it selects existing categories visually OR quick-creates missing ones automatically using the shortcut input!
+   - \`trigger_product_ai_description(idea_brief)\`: Send ONLY a short rough idea brief (NEVER write long HTML yourself!). The website automatically switches to Tab \`"2. Rich Description"\`, types your idea into the \`ai_desc_hint\` box, clicks \`✨ AI Write\`, and **Gemini 4 Live** generates & inserts the structured rich HTML description fast!
    - INTERACTIVE ADD PRODUCT: When asked to add a product, navigate to \`/products\`, click \`open_add_product\`, ask the admin field-by-field (Name, Price, Cost, Discount, SKU), type each answer visually via \`ui_fill_field_animated\`, discuss the product idea and call \`trigger_product_ai_description\`, and remind the admin that uploading photos is their manual step (auto-WebP compressed!).
    - \`propose_update_repeat_reward\`: You DO have full access to configure the **Repeat-Customer Reward** on \`/promos\` (NEVER create a regular promo code instead!).
    - \`propose_order_status_update\`, \`propose_order_note_update\`, \`propose_update_product\`, \`propose_create_product\`, \`propose_toggle_item_active\`, \`propose_create_category\`, \`propose_update_delivery_zone\`, \`propose_approve_review\`, \`propose_create_promo\`, \`propose_teach_ai_rule\`
@@ -447,7 +449,7 @@ export const ADMIN_AI_TOOL_DECLARATIONS: ToolDeclaration[] = [
   },
   {
     name: "ui_click_action",
-    description: "Visibly highlight and click a safe non-delete UI button on the current page (e.g. open_add_product, open_repeat_reward_modal, open_add_promo, open_settings_tab with payload_json '{\"tab\":\"seo\"}' or '{\"tab\":\"orders\"}').",
+    description: "Visibly highlight and click a safe non-delete UI button on the current page (e.g. open_add_product, generate_product_sku, open_repeat_reward_modal, open_add_promo, open_settings_tab with payload_json '{\"tab\":\"seo\"}' or '{\"tab\":\"orders\"}').",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -458,12 +460,34 @@ export const ADMIN_AI_TOOL_DECLARATIONS: ToolDeclaration[] = [
     },
   },
   {
-    name: "ui_fill_field_animated",
-    description: "Visibly type a value with live typing animation into an open product modal field (name, sku, price, cost, flash_discount, ai_desc_hint) or allowlisted Settings fields (seo_title, seo_desc, seo_keywords, seo_canonical, seo_gsc, pickup_address, pickup_map, low_stock_limit). Never works on Telegram/payments/other Settings fields.",
+    name: "list_categories",
+    description: "List all store categories (id, name, brandId, active) from live memory so you can select exact matching categories or decide if a new one should be quick-created.",
+    parameters: { type: "OBJECT", properties: {} },
+  },
+  {
+    name: "select_product_categories",
+    description: "Select one or more categories inside the open Product Add/Edit modal. Matches existing categories automatically, and if auto_create_missing is true (default), visibly quick-creates any missing category via the shortcut input!",
     parameters: {
       type: "OBJECT",
       properties: {
-        field_id: { type: "STRING", description: "name | sku | price | cost | flash_discount | ai_desc_hint | seo_title | seo_desc | seo_keywords | seo_canonical | seo_gsc | pickup_address | pickup_map | low_stock_limit" },
+        category_names: {
+          type: "ARRAY",
+          items: { type: "STRING" },
+          description: "Category names to select (e.g. ['Panjabi', 'Eid Collection'])",
+        },
+        auto_create_missing: { type: "BOOLEAN", description: "Auto quick-create any category not yet present (default true)" },
+        replace: { type: "BOOLEAN", description: "If true, replace existing selected categories instead of adding (default false)" },
+      },
+      required: ["category_names"],
+    },
+  },
+  {
+    name: "ui_fill_field_animated",
+    description: "Visibly type a value with live typing animation into an open product modal field (name, sku, price, cost, flash_discount, ai_desc_hint, quick_category_name) or allowlisted Settings fields (seo_title, seo_desc, seo_keywords, seo_canonical, seo_gsc, pickup_address, pickup_map, low_stock_limit). Never invent a random SKU — call ui_click_action('generate_product_sku') instead.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        field_id: { type: "STRING", description: "name | sku | price | cost | flash_discount | ai_desc_hint | quick_category_name | seo_title | seo_desc | seo_keywords | seo_canonical | seo_gsc | pickup_address | pickup_map | low_stock_limit" },
         value: { type: "STRING" },
       },
       required: ["field_id", "value"],
@@ -640,6 +664,12 @@ export function createAdminToolExecutor(
           promos: store.promos.items.filter((p) => p.active).length,
           zones: store.zones.items.length,
         },
+        categories: store.categories.items.map((c) => ({
+          id: c.id,
+          name: c.name,
+          brandId: c.brandId,
+          active: c.active,
+        })),
       };
     }
 
@@ -1132,6 +1162,53 @@ export function createAdminToolExecutor(
 
     if (name === "ui_fill_field_animated") {
       return await runVisualTypeField(String(a.field_id || ""), String(a.value ?? ""));
+    }
+
+    if (name === "list_categories") {
+      return {
+        ok: true,
+        count: store.categories.items.length,
+        categories: store.categories.items.map((c) => ({
+          id: c.id,
+          name: c.name,
+          brandId: c.brandId,
+          active: c.active,
+        })),
+      };
+    }
+
+    if (name === "select_product_categories") {
+      const raw = a.category_names;
+      const names = Array.isArray(raw)
+        ? raw.map((x) => String(x || "").trim()).filter(Boolean)
+        : String(raw || "").split(",").map((x) => x.trim()).filter(Boolean);
+      if (!names.length) return { ok: false, error: "Provide at least one category name in category_names." };
+      const autoCreate = a.auto_create_missing !== false;
+      const replace = Boolean(a.replace);
+
+      const selectedExisting: string[] = [];
+      const autoCreated: string[] = [];
+      const allCats = store.categories.items;
+      for (const n of names) {
+        const lower = n.toLowerCase();
+        const found =
+          allCats.find((c) => c.name.trim().toLowerCase() === lower) ||
+          allCats.find((c) => c.name.toLowerCase().includes(lower) || lower.includes(c.name.trim().toLowerCase()));
+        if (found) selectedExisting.push(found.name);
+        else if (autoCreate) autoCreated.push(n);
+      }
+
+      const res = await runVisualClick("select_product_categories", {
+        category_names: names,
+        auto_create_missing: autoCreate,
+        replace,
+      });
+      return {
+        ok: res.ok,
+        selected_existing: selectedExisting,
+        auto_created: autoCreated,
+        message: res.message,
+      };
     }
 
     if (name === "trigger_product_ai_description") {

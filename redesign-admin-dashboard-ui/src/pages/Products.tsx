@@ -588,7 +588,88 @@ function ProductForm({ initial, onClose, onSave }: { initial: Product; onClose: 
     }
   }, [p.desc, htmlMode, activeTab]);
 
-  // Real Gemini 4 Live Rich Description Generator (accepts optional ideaBrief from Gemini 3.8 Live handoff)
+  // Safely escapes text before embedding Gemini 4 Live structured content into the local HTML card template.
+  const escHtml = (val: unknown) =>
+    String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+  const buildPremiumProductDescHtml = (
+    data: Record<string, unknown>,
+    ctx: { name: string; price: number; flash: number; finalPrice: number; colors: string[]; sizes: string[] }
+  ) => {
+    const headline = escHtml(data.headline || ctx.name || "Premium Quality Product");
+    const tagline = escHtml(data.tagline || "স্টক সীমিত — আজই অর্ডার করুন ক্যাশ অন ডেলিভারিতে!");
+    const highlights = Array.isArray(data.highlights)
+      ? data.highlights.map((x) => escHtml(x)).filter(Boolean)
+      : [];
+    const specs = Array.isArray(data.specs)
+      ? data.specs
+          .map((item: any) => ({
+            label: escHtml(item?.label || ""),
+            value: escHtml(item?.value || ""),
+          }))
+          .filter((x) => x.label && x.value)
+      : [];
+    const deliveryNote = escHtml(
+      data.delivery_note || "ঢাকা সিটির ভেতরে ও বাইরে সারা বাংলাদেশে দ্রুত হোম ডেলিভারি ও ক্যাশ অন ডেলিভারি সুবিধা রয়েছে।"
+    );
+    const closingCta = escHtml(data.closing_cta || "পছন্দ হলে দেরি না করে এখনই অর্ডার কনফার্ম করুন!");
+
+    return `<div class="rx-pdesc">
+<style>
+.rx-pdesc{font-family:inherit;color:#1e293b;line-height:1.65;max-width:780px;margin:0 auto}
+.rx-pdesc .rx-hero{background:linear-gradient(135deg,#0f172a,#312e81);color:#fff;padding:18px 20px;border-radius:16px;margin-bottom:14px}
+.rx-pdesc .rx-hero h3{margin:0 0 6px;font-size:19px;font-weight:800;line-height:1.3}
+.rx-pdesc .rx-hero p{margin:0;font-size:13px;opacity:.92}
+.rx-pdesc .rx-price-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+.rx-pdesc .rx-badge{background:#f59e0b;color:#0f172a;font-size:11px;font-weight:800;padding:4px 10px;border-radius:999px}
+.rx-pdesc .rx-now{font-size:20px;font-weight:800;color:#fde68a}
+.rx-pdesc .rx-old{font-size:13px;text-decoration:line-through;opacity:.72}
+.rx-pdesc .rx-card{background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:14px 16px;margin-bottom:12px}
+.rx-pdesc .rx-title{font-size:14px;font-weight:800;color:#0f172a;margin:0 0 10px}
+.rx-pdesc .rx-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;padding:0;margin:0;list-style:none}
+.rx-pdesc .rx-grid li{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;font-size:13px}
+.rx-pdesc table{width:100%;border-collapse:collapse;font-size:13px;background:#fff;border-radius:10px;overflow:hidden}
+.rx-pdesc th,.rx-pdesc td{padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:left}
+.rx-pdesc th{width:38%;background:#f1f5f9;font-weight:700;color:#334155}
+.rx-pdesc .rx-chips{display:flex;flex-wrap:wrap;gap:6px}
+.rx-pdesc .rx-chip{background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px}
+.rx-pdesc .rx-deliv{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;border-radius:14px;padding:12px 15px;font-size:13px}
+.rx-pdesc .rx-cta{margin-top:10px;font-size:13px;font-weight:700;color:#4338ca;text-align:center}
+</style>
+<div class="rx-hero">
+  <h3>${headline}</h3>
+  <p>${tagline}</p>
+  ${ctx.finalPrice > 0 ? `<div class="rx-price-row">
+    <span class="rx-now">৳${ctx.finalPrice}</span>
+    ${ctx.flash > 0 ? `<span class="rx-old">৳${ctx.price}</span><span class="rx-badge">৳${ctx.flash} ছাড়</span>` : ""}
+  </div>` : ""}
+</div>
+${highlights.length ? `<div class="rx-card">
+  <div class="rx-title">✨ মূল বৈশিষ্ট্যসমূহ</div>
+  <ul class="rx-grid">${highlights.map((h) => `<li>✅ ${h}</li>`).join("")}</ul>
+</div>` : ""}
+${specs.length ? `<div class="rx-card">
+  <div class="rx-title">📋 প্রোডাক্ট স্পেসিফিকেশন</div>
+  <table>${specs.map((sp) => `<tr><th>${sp.label}</th><td>${sp.value}</td></tr>`).join("")}</table>
+</div>` : ""}
+${(ctx.colors.length || ctx.sizes.length) ? `<div class="rx-card">
+  <div class="rx-title">🎨 উপলব্ধ কালার ও সাইজ</div>
+  <div class="rx-chips">
+    ${ctx.colors.map((c) => `<span class="rx-chip">${escHtml(c)}</span>`).join("")}
+    ${ctx.sizes.map((s) => `<span class="rx-chip">Size: ${escHtml(s)}</span>`).join("")}
+  </div>
+</div>` : ""}
+<div class="rx-deliv">🚚 <strong>ডেলিভারি তথ্য:</strong> ${deliveryNote}</div>
+<div class="rx-cta">${closingCta}</div>
+</div>`;
+  };
+
+  // Ultra-fast Gemini 4 Live Description Generator: uses finishOnToolName so Gemini 4 Live returns
+  // structured JSON immediately (~2-4s) instead of speaking raw HTML over audio transcription.
   const generateAIDesc = async (extraBrief?: string) => {
     const hintParts = Array.from(new Set([String(extraBrief || "").trim(), String(aiStudioHint || "").trim()].filter(Boolean)));
     const combinedHint = hintParts.join(" | ");
@@ -601,24 +682,62 @@ function ProductForm({ initial, onClose, onSave }: { initial: Product; onClose: 
       const productTpls = (settings.adminCopilot?.templates || []).filter((t) => t.scope === "product" || t.scope === "all");
       const activeTpl = productTpls.find((t) => t.id === aiStudioTplId) || productTpls[0] || null;
       const finalPrice = Math.max(0, Number(p.price || 0) - Number(p.flash || 0));
-      const colorList = p.variants.map((v) => v.color).filter(Boolean).join(", ");
-      const sizeList = Array.from(new Set(p.variants.flatMap((v) => Object.keys(v.sizes || {})))).join(", ");
+      const colors = p.variants.map((v) => v.color).filter(Boolean);
+      const sizes = Array.from(new Set(p.variants.flatMap((v) => Object.keys(v.sizes || {}))));
       const sys = buildAdminBrainPrompt(settings, { pagePath: "/products", pageTitle: "Product Description Studio", template: activeTpl });
       const res = await runGemini4LiveTask({
         systemInstruction: sys,
-        prompt: `Write a clean, mobile-responsive premium HTML product description (ONLY the HTML snippet inside a wrapper <div>, with inline <style> scoped to .rx-pdesc, NO <html>/<body>/<script> tags, NO markdown fences).
+        timeoutMs: 25000,
+        finishOnToolName: "submit_product_description",
+        tools: [
+          {
+            name: "submit_product_description",
+            description: "Submit structured product description content immediately. Call this tool directly without speaking a long audio reply.",
+            parameters: {
+              type: "OBJECT",
+              properties: {
+                headline: { type: "STRING", description: "Catchy short product headline" },
+                tagline: { type: "STRING", description: "1 short persuasive subtitle" },
+                highlights: {
+                  type: "ARRAY",
+                  items: { type: "STRING" },
+                  description: "4 to 6 concise key selling points",
+                },
+                specs: {
+                  type: "ARRAY",
+                  items: {
+                    type: "OBJECT",
+                    properties: {
+                      label: { type: "STRING" },
+                      value: { type: "STRING" },
+                    },
+                  },
+                  description: "4 to 6 clear specification rows",
+                },
+                delivery_note: { type: "STRING", description: "Short Bangladesh delivery & COD reassurance" },
+                closing_cta: { type: "STRING", description: "Short persuasive closing call-to-action" },
+              },
+              required: ["headline", "highlights"],
+            },
+          },
+        ],
+        prompt: `Call the \`submit_product_description\` tool IMMEDIATELY with persuasive, high-converting Bangladesh e-commerce copy. Do NOT speak raw HTML or a long message — just call the tool directly.
 Product: ${p.name || "(Draft product)"}
 Regular Price: ৳${p.price} | Offer Price: ৳${finalPrice} | Discount: ৳${p.flash}
-Colors: ${colorList || "Standard"}
-Sizes: ${sizeList || "Std"}
-Extra Hint: ${combinedHint || "Make it trustworthy, high-converting, and clear for Bangladesh e-commerce buyers."}
-Language mode: ${aiLang}. Include: Offer Hero summary, Key Highlights grid, Specifications Table, Available Colors/Sizes chips, and Delivery Charges note.`,
+Colors: ${colors.join(", ") || "Standard"}
+Sizes: ${sizes.join(", ") || "Std"}
+Extra Hint: ${combinedHint || "Focus on quality, trust, comfort/durability, and easy Cash on Delivery."}
+Language mode: ${aiLang}.`,
       });
-      const html = res.text.replace(/^```(?:html)?\s*/i, "").replace(/\s*```$/i, "").trim();
+
+      const html = res.toolResult?.args
+        ? buildPremiumProductDescHtml(res.toolResult.args, { name: p.name, price: Number(p.price || 0), flash: Number(p.flash || 0), finalPrice, colors, sizes })
+        : res.text.replace(/^```(?:html)?\s*/i, "").replace(/\s*```$/i, "").trim();
+
       if (!html) throw new Error("Empty response from gemini-4-live");
       set("desc", html);
       if (rteRef.current && !htmlMode) rteRef.current.innerHTML = html;
-      toast(`✨ Premium HTML description generated via ${ADMIN_DEEP_MODEL}!`, "ok");
+      toast(`✨ Gemini 4 Live description ready (${(res.elapsedMs / 1000).toFixed(1)}s)!`, "ok");
     } catch (e: any) {
       toast(e?.message || "Gemini 4 Live description failed", "err");
     } finally {
@@ -626,11 +745,13 @@ Language mode: ${aiLang}. Include: Offer Hero summary, Key Highlights grid, Spec
     }
   };
 
-  // Allow Gemini 3.8 Live voice assistant to visually switch to Tab 2, type rough idea, highlight & click ✨ AI Write -> Gemini 4 Live
+  // Allow Gemini 3.8 Live voice assistant to visually click SKU Auto, select/quick-create Categories,
+  // switch to Tab 2, type rough idea, highlight & click ✨ AI Write -> Gemini 4 Live
   useEffect(() => {
     const onEditorAction = (ev: Event) => {
       const ce = ev as CustomEvent<{ actionId?: string; payload?: Record<string, any> }>;
-      if (ce.detail?.actionId === "trigger_ai_description") {
+      const actionId = ce.detail?.actionId;
+      if (actionId === "trigger_ai_description") {
         ev.preventDefault();
         const ideaBrief = String(ce.detail?.payload?.idea_brief || "").trim();
         setActiveTab("2. Rich Description");
@@ -650,7 +771,85 @@ Language mode: ${aiLang}. Include: Offer Hero summary, Key Highlights grid, Spec
           }
           void generateAIDesc(ideaBrief);
         })();
-      } else if (ce.detail?.actionId === "trigger_ai_seo") {
+      } else if (actionId === "generate_product_sku") {
+        ev.preventDefault();
+        setActiveTab("1. Basics & Pricing");
+        void (async () => {
+          await new Promise((r) => setTimeout(r, 80));
+          const btn = document.querySelector<HTMLElement>('[data-ai-action="generate_product_sku"]');
+          if (btn) {
+            try { btn.scrollIntoView({ behavior: "smooth", block: "center" }); } catch {}
+            btn.classList.add("ring-2", "ring-indigo-400", "scale-[1.03]");
+            await new Promise((r) => setTimeout(r, 200));
+            btn.classList.remove("ring-2", "ring-indigo-400", "scale-[1.03]");
+          }
+          const nextSku = generatePermanentSku(p.name, products.items.map((x) => x.sku));
+          set("sku", nextSku);
+          toast(`⚡ SKU generated: ${nextSku}`, "ok");
+        })();
+      } else if (actionId === "select_product_categories") {
+        ev.preventDefault();
+        setActiveTab("1. Basics & Pricing");
+        const rawNames = ce.detail?.payload?.category_names;
+        const names: string[] = Array.isArray(rawNames)
+          ? rawNames.map((x) => String(x || "").trim()).filter(Boolean)
+          : String(rawNames || "").split(",").map((x) => x.trim()).filter(Boolean);
+        const autoCreate = ce.detail?.payload?.auto_create_missing !== false;
+        const replace = Boolean(ce.detail?.payload?.replace);
+
+        void (async () => {
+          await new Promise((r) => setTimeout(r, 100));
+          const nextIds = replace ? [] : [...p.catIds];
+          const matchedLabels: string[] = [];
+          const createdLabels: string[] = [];
+
+          for (let idx = 0; idx < names.length; idx++) {
+            const targetName = names[idx];
+            const lower = targetName.toLowerCase();
+            // Match exact name first, then substring match against visible brand categories
+            const found =
+              cats.find((c) => c.name.trim().toLowerCase() === lower) ||
+              cats.find((c) => c.name.toLowerCase().includes(lower) || lower.includes(c.name.trim().toLowerCase()));
+
+            if (found) {
+              if (!nextIds.includes(found.id)) nextIds.push(found.id);
+              matchedLabels.push(found.name);
+              const chip = document.querySelector<HTMLElement>(`[data-ai-cat-id="${found.id}"]`);
+              if (chip) {
+                try { chip.scrollIntoView({ behavior: "smooth", block: "center" }); } catch {}
+                chip.classList.add("ring-2", "ring-indigo-400");
+                setTimeout(() => chip.classList.remove("ring-2", "ring-indigo-400"), 600);
+              }
+            } else if (autoCreate) {
+              await runVisualTypeField("quick_category_name", targetName);
+              const addBtn = document.querySelector<HTMLElement>('[data-ai-action="quick_add_category"]');
+              if (addBtn) {
+                addBtn.classList.add("ring-2", "ring-indigo-400");
+                await new Promise((r) => setTimeout(r, 200));
+                addBtn.classList.remove("ring-2", "ring-indigo-400");
+              }
+              const newId = `cat_${Date.now()}_${idx}`;
+              categories.add({
+                id: newId,
+                name: targetName,
+                icon: "🛍️",
+                brandId: p.brandId || "main",
+                sort: categories.items.length + 1 + idx,
+                active: true,
+              });
+              nextIds.push(newId);
+              createdLabels.push(targetName);
+              setNewCatName("");
+            }
+          }
+
+          set("catIds", Array.from(new Set(nextIds)));
+          const parts: string[] = [];
+          if (matchedLabels.length) parts.push(`Selected: ${matchedLabels.join(", ")}`);
+          if (createdLabels.length) parts.push(`Created: ${createdLabels.join(", ")}`);
+          if (parts.length) toast(`📂 ${parts.join(" · ")}`, "ok");
+        })();
+      } else if (actionId === "trigger_ai_seo") {
         ev.preventDefault();
         void generateAISeo();
       }
@@ -1339,9 +1538,11 @@ Required JSON:
                 <Button
                   size="sm"
                   variant="soft"
+                  data-ai-action="generate_product_sku"
                   icon={<Zap size={14} />}
                   onClick={() => set("sku", generatePermanentSku(p.name, products.items.map((x) => x.sku)))}
                   title="Generate permanent 2-letter SKU from name"
+                  className="transition-all duration-150"
                 >
                   ⚡ Auto
                 </Button>
@@ -1437,6 +1638,7 @@ Required JSON:
                   <button
                     key={c.id}
                     type="button"
+                    data-ai-cat-id={c.id}
                     onClick={() => set("catIds", on ? p.catIds.filter((x) => x !== c.id) : [...p.catIds, c.id])}
                     className={cn(
                       "flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition",
@@ -1452,13 +1654,14 @@ Required JSON:
             </div>
             <div className="mt-2.5 flex max-w-sm gap-2">
               <Input
+                data-ai-field="quick_category_name"
                 value={newCatName}
                 onChange={(e) => setNewCatName(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), quickCreateCat())}
                 placeholder="+ Quick Add Category…"
                 className="h-8 text-xs"
               />
-              <Button size="sm" onClick={quickCreateCat}>Add</Button>
+              <Button size="sm" data-ai-action="quick_add_category" onClick={quickCreateCat} className="transition-all duration-150">Add</Button>
             </div>
           </Field>
         </div>
