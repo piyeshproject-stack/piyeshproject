@@ -42,7 +42,7 @@
 
     var TXT = {
         bn: {
-            title: 'লাইভ AI',
+            title: 'নোভা (NOVA)',
             idle: 'প্রস্তুত',
             connecting: 'সংযুক্ত হচ্ছে...',
             reconnecting: 'পুনরায় সংযুক্ত হচ্ছে...',
@@ -56,7 +56,7 @@
             callLiveLabel: 'লাইভ কল চালু',
             callListening: 'শুনছি...',
             callSpeaking: 'উত্তর বলছে...',
-            welcomeTitle: 'কীভাবে সাহায্য করতে পারি?',
+            welcomeTitle: 'আমি নোভা — কীভাবে সাহায্য করতে পারি?',
             placeholder: 'লিখুন বা মাইক চাপুন...',
             q1: 'ঘড়ি দেখাও',
             q2: 'সেরা ছাড়ের পণ্য',
@@ -78,7 +78,7 @@
             stVoiceErr: 'মাইক্রোফোন পারমিশন পাওয়া যায়নি'
         },
         en: {
-            title: 'Live AI',
+            title: 'NOVA',
             idle: 'Ready',
             connecting: 'Connecting...',
             reconnecting: 'Reconnecting...',
@@ -92,7 +92,7 @@
             callLiveLabel: 'Live call active',
             callListening: 'Listening...',
             callSpeaking: 'Speaking...',
-            welcomeTitle: 'How can I help?',
+            welcomeTitle: 'I am NOVA — how can I help?',
             placeholder: 'Type or tap mic...',
             q1: 'Show watches',
             q2: 'Top discounts',
@@ -1224,7 +1224,7 @@
         var dcBtn = document.getElementById('rxAiDirectCallBtn');
         var dcLbl = document.getElementById('rxAiDirectCallLbl');
         if (dcBtn) dcBtn.classList.toggle('active', Boolean(state.callActive));
-        if (dcLbl) dcLbl.textContent = state.callActive ? (state.lang === 'bn' ? 'কল বন্ধ' : 'End') : 'AI';
+        if (dcLbl) dcLbl.textContent = state.callActive ? (state.lang === 'bn' ? 'কল বন্ধ' : 'End') : 'NOVA';
         if (typeof window.RX_SYNC_DOCK_NUDGE === 'function') window.RX_SYNC_DOCK_NUDGE();
 
         syncOrbStageVisibility();
@@ -1269,7 +1269,7 @@
         var panel = document.createElement('aside');
         panel.id = 'rxAiPanel';
         panel.className = 'rx-ai-panel';
-        panel.setAttribute('aria-label', 'Live AI Copilot');
+        panel.setAttribute('aria-label', 'NOVA AI Assistant');
         panel.innerHTML =
             '<div class="rx-ai-grab"></div>' +
             '<div class="rx-ai-head">' +
@@ -1333,13 +1333,13 @@
         bubbleWrap.innerHTML =
             '<div class="rx-ai-bubble-status hidden" id="rxAiBubbleStatus"></div>' +
             '<div class="rx-ai-dock-controls">' +
-                '<button type="button" class="rx-ai-direct-call-btn" id="rxAiDirectCallBtn" aria-label="Direct AI Voice Call">' +
+                '<button type="button" class="rx-ai-direct-call-btn" id="rxAiDirectCallBtn" aria-label="Direct NOVA Voice Call">' +
                     '<span class="rx-ai-dc-ic">' + ICONS.phone + '</span>' +
-                    '<span class="rx-ai-dc-lbl" id="rxAiDirectCallLbl">AI</span>' +
+                    '<span class="rx-ai-dc-lbl" id="rxAiDirectCallLbl">NOVA</span>' +
                 '</button>' +
                 '<div class="rx-ai-orb-shell">' +
                     '<canvas id="rxAiWaveCanvas" class="rx-ai-wave-canvas" aria-hidden="true"></canvas>' +
-                    '<button type="button" class="rx-ai-bubble-btn" id="rxAiBubbleBtn" aria-label="Open AI Chat"><canvas id="rxAiBubbleOrbCanvas"></canvas></button>' +
+                    '<button type="button" class="rx-ai-bubble-btn" id="rxAiBubbleBtn" aria-label="Open NOVA Chat"><canvas id="rxAiBubbleOrbCanvas"></canvas></button>' +
                 '</div>' +
             '</div>';
         document.body.appendChild(bubbleWrap);
@@ -1966,9 +1966,10 @@
         var payRefusal = state.lang === 'en'
             ? 'Sorry, I am not permitted to interfere on the payment step. Please complete payment yourself.'
             : 'দুঃখিত, পেমেন্ট ধাপে হস্তক্ষেপ করার অনুমতি আমাকে দেওয়া হয়নি। অনুগ্রহ করে আপনি নিজেই পেমেন্ট সম্পন্ন করুন।';
-        return 'You are the Live Store Assistant inside this e-commerce storefront.\n' +
+        return 'You are NOVA (নোভা), the Live Store Assistant inside this e-commerce storefront. Your name is NOVA (বাংলায়: নোভা).\n' +
             langRule + '\n' +
             'RULES:\n' +
+            '0. ZERO GUESSING — WAIT & PROCESS EXACTLY WHAT THE USER SAID: NEVER guess, assume, or jump ahead of what the customer meant. Process their exact words first; if anything is unclear or incomplete, ask politely instead of guessing.\n' +
             '1. NEVER use markdown (*, #, _, backticks) or surrounding quotes. Plain natural sentences only.\n' +
             '2. ALWAYS OPEN/SHOW REQUESTED PRODUCTS IMMEDIATELY (ZERO REDUNDANT CONFIRMATION): When a customer asks about a single specific product, IMMEDIATELY open its product page using open_product(product_id). When they ask about multiple products or a category, IMMEDIATELY display them using show_products(query/product_ids).\n' +
             '2B. SMART BUYING, CART & CHECKOUT TIMING (VERY IMPORTANT):\n' +
@@ -2713,28 +2714,14 @@
             await animSet('custEmail', args.email, 'email');
             await animSet('custAddress', args.address, 'address');
 
-            // Ensure bd-locations.json is loaded & algorithmically resolve Division/District/Upazila from ANY Bangla/English address
+            // Zero client-side guessing: load bd-locations.json if needed, then select ONLY the exact
+            // division/district/upazila explicitly provided by Google's server (the AI).
             var inferDiv = args.division || '';
             var inferDist = args.district || '';
             var inferUpa = args.upazila || '';
-            var locationClarify = null;
-            if (inferDiv || inferDist || inferUpa || args.address) {
+            if (inferDiv || inferDist || inferUpa) {
                 try {
                     if (typeof w.loadBdLocationsData === 'function') await w.loadBdLocationsData();
-                } catch (e) {}
-                try {
-                    var bdMap = w.bdLocationsData || await fetch('/assets/data/bd-locations.json', { cache: 'force-cache' }).then(function (r) { return r.json(); });
-                    var combinedText = [inferDiv, inferDist, inferUpa, args.address].filter(Boolean).join(' ');
-                    if (bdMap && combinedText.trim()) {
-                        var locRes = resolveBdLocationFromText(bdMap, combinedText, inferDiv, inferDist);
-                        if (locRes.best) {
-                            if (!inferDiv) inferDiv = locRes.best.division;
-                            if (!inferDist) inferDist = locRes.best.district;
-                            if (!inferUpa) inferUpa = locRes.best.upazila;
-                        } else if (!inferDist && locRes.candidates && locRes.candidates.length) {
-                            locationClarify = locRes.candidates.slice(0, 5);
-                        }
-                    }
                 } catch (e) {}
             }
 
@@ -2793,10 +2780,6 @@
                 delivery: (d.getElementById('smDelivery') || {}).textContent || '',
                 total: (d.getElementById('smTotal') || {}).textContent || ''
             };
-            if (locationClarify && (!actualDist || !actualUpa)) {
-                outObj.location_needs_clarification = true;
-                outObj.candidates = locationClarify;
-            }
             return outObj;
         }
 
@@ -3691,9 +3674,9 @@
                                         automaticActivityDetection: {
                                             disabled: false,
                                             startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
-                                            endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
+                                            endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
                                             prefixPaddingMs: 120,
-                                            silenceDurationMs: 480
+                                            silenceDurationMs: 900
                                         }
                                     },
                                     sessionResumption: {},
@@ -3836,7 +3819,8 @@
             var rec = new SR();
             rec.lang = state.lang === 'bn' ? 'bn-BD' : 'en-US';
             rec.continuous = true;
-            rec.interimResults = true;
+            // Zero client-side interim guessing: only finalized speech results are inserted and sent.
+            rec.interimResults = false;
             state.recognition = rec;
             state.dictating = true;
             state.dictatedFinal = '';
@@ -3844,13 +3828,13 @@
             setStatus(t('stRecording'), 'busy');
 
             rec.onresult = function (e) {
-                var interim = '';
                 for (var i = e.resultIndex; i < e.results.length; i++) {
-                    var txt = e.results[i][0].transcript;
-                    if (e.results[i].isFinal) state.dictatedFinal += (state.dictatedFinal ? ' ' : '') + txt.trim();
-                    else interim += txt;
+                    if (e.results[i].isFinal) {
+                        var txt = e.results[i][0].transcript;
+                        state.dictatedFinal += (state.dictatedFinal ? ' ' : '') + txt.trim();
+                    }
                 }
-                if (inp) inp.value = (state.dictatedFinal + ' ' + interim).trim();
+                if (inp) inp.value = state.dictatedFinal.trim();
             };
             rec.onerror = function (ev) {
                 if (ev && ev.error === 'no-speech' && state.dictating) return;
