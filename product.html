@@ -2808,13 +2808,16 @@ document.addEventListener('scroll', function() {
 
 <script src="/assets/js/whatsapp-float.js?v=20261229c"></script>
 <script src="/assets/js/quick-variant-modal.js?v=20261229c"></script>
-<script src="/assets/js/futuristic-ux.js?v=20261229c" defer></script>
+<script src="/assets/js/futuristic-ux.js?v=20261229d" defer></script>
 <script>
 function openProductShareStudio() {
     if (!product || !window.RX_UX) return;
+    var mainImgEl = document.getElementById('mainImg');
+    var activeSrc = (mainImgEl && mainImgEl.currentSrc) || (mainImgEl && mainImgEl.src) || '';
     window.RX_UX.openShareStudio({
         mode: 'product',
         product: product,
+        activeImage: activeSrc,
         url: window.location.href
     });
 }

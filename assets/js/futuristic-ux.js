@@ -165,7 +165,10 @@
         } catch (e) {}
     }
 
-    // Load an image cleanly for Canvas export (tries CORS direct first, then R2 proxy fallback).
+    // Load an image cleanly for Canvas export:
+    // 1) Direct CORS load (0 proxy calls when R2/host sends ACAO)
+    // 2) wsrv.nl CORS proxy (0 Cloudflare Worker calls — keeps canvas untainted for PNG export)
+    // 3) Same-origin / non-CORS visual fallback so preview is never a blank box
     function loadImageForCanvas(url) {
         return new Promise(function (resolve) {
             var u = String(url || '').trim();
@@ -174,22 +177,25 @@
             if (!/^data:|^blob:|^https?:/i.test(u)) {
                 full = window.location.origin + (u.charAt(0) === '/' ? u : '/' + u);
             }
-            var triedProxy = false;
-            function attempt(src) {
+            var step = 0;
+            function attempt(src, useCors) {
                 var img = new Image();
-                if (!/^data:|^blob:/i.test(src)) img.crossOrigin = 'anonymous';
+                if (useCors && !/^data:|^blob:/i.test(src)) img.crossOrigin = 'anonymous';
                 img.onload = function () { resolve(img); };
                 img.onerror = function () {
-                    if (!triedProxy && /^https?:/i.test(full) && full.indexOf(window.location.origin) !== 0) {
-                        triedProxy = true;
-                        attempt('/api/r2-upload?proxy_url=' + encodeURIComponent(full));
+                    step++;
+                    if (step === 1 && /^https?:/i.test(full) && full.indexOf(window.location.origin) !== 0) {
+                        var proxied = 'https://wsrv.nl/?url=' + encodeURIComponent(full) + '&w=900&output=webp';
+                        attempt(proxied, true);
+                    } else if (step <= 2 && /^https?:/i.test(full)) {
+                        attempt(full, false);
                     } else {
                         resolve(null);
                     }
                 };
                 img.src = src;
             }
-            attempt(full);
+            attempt(full, true);
         });
     }
 
@@ -216,6 +222,11 @@
             '.rx-ux-preview-box canvas{max-width:100%;height:auto;border-radius:12px;background:#fff;box-shadow:0 10px 26px rgba(15,23,42,0.12)}',
             '.rx-ux-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}',
             '.rx-ux-row .rx-ux-btn{flex:1;min-width:110px}',
+            '.rx-ux-social-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-top:12px}',
+            '.rx-ux-soc-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:9px 4px;border-radius:12px;border:0;color:#fff;font-size:10.5px;font-weight:700;cursor:pointer;text-decoration:none;transition:transform .14s ease,filter .14s ease}',
+            '.rx-ux-soc-btn:active{transform:scale(0.95)}',
+            '.rx-ux-soc-btn:hover{filter:brightness(1.06)}',
+            '.rx-ux-soc-wa{background:#25D366}.rx-ux-soc-fb{background:#1877F2}.rx-ux-soc-tg{background:#229ED9}.rx-ux-soc-ig{background:linear-gradient(135deg,#f09433,#dc2743,#bc1888)}',
             '.rx-ux-toast{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);z-index:10120;background:#0f172a;color:#fff;padding:10px 18px;border-radius:999px;font-size:13px;font-weight:700;box-shadow:0 10px 28px rgba(0,0,0,0.28);animation:rxUxFade .16s ease;white-space:nowrap}',
             '.rx-ux-slider-wrap{margin:12px 0}',
             '.rx-ux-slider-lbl{display:flex;justify-content:space-between;font-size:13px;font-weight:700;color:#334155;margin-bottom:6px}',
@@ -523,10 +534,11 @@
             });
         }
 
-        // Single Product Poster
+        // Single Product Poster — prefer the currently selected color/active image if passed
         var p = opts.product || {};
         var pr = getProductPrice(p);
-        var prodImgP = loadImageForCanvas(getProductImage(p));
+        var heroUrl = String(opts.activeImage || '').trim() || getProductImage(p);
+        var prodImgP = loadImageForCanvas(heroUrl);
         return Promise.all([logoP, qrP, prodImgP]).then(function (results) {
             var logoImg = results[0];
             var prodImg = results[2];
@@ -611,6 +623,24 @@
         });
     }
 
+    function buildShareCaption(opts, shareUrl) {
+        var meta = getStoreMeta();
+        if (opts.mode === 'picks') {
+            var heading = String(opts.title || 'Recommended Picks');
+            return heading + ' — ' + meta.name + '\n' + shareUrl;
+        }
+        var p = opts.product || {};
+        var pr = getProductPrice(p);
+        var line = String(p.name || meta.name);
+        if (pr.final > 0) {
+            line += ' — ৳' + pr.final;
+            if (pr.flash > 0 && pr.base > pr.final) {
+                line += ' (৳' + pr.base + ', -' + pr.pct + '% OFF)';
+            }
+        }
+        return line + '\n' + meta.name + '\n' + shareUrl;
+    }
+
     function openShareStudio(opts) {
         opts = opts || {};
         ensureStyles();
@@ -618,7 +648,13 @@
         if (old) old.remove();
         var isBn = getLang() === 'bn';
         var shareUrl = String(opts.url || window.location.href);
+        var caption = buildShareCaption(opts, shareUrl);
+        var captionNoUrl = caption.replace('\n' + shareUrl, '');
         var activeTab = opts.initialTab === 'qr' ? 'qr' : 'poster';
+
+        var waHref = 'https://wa.me/?text=' + encodeURIComponent(caption);
+        var fbHref = 'https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(shareUrl) + '&quote=' + encodeURIComponent(captionNoUrl);
+        var tgHref = 'https://t.me/share/url?url=' + encodeURIComponent(shareUrl) + '&text=' + encodeURIComponent(captionNoUrl);
 
         var bd = document.createElement('div');
         bd.id = 'rxUxShareModal';
@@ -634,12 +670,30 @@
                     '<button type="button" class="rx-ux-tab' + (activeTab === 'qr' ? ' active' : '') + '" data-t="qr">' + (isBn ? 'শুধু QR কোড' : 'QR Only') + '</button>' +
                 '</div>' +
                 '<div class="rx-ux-preview-box">' +
-                    '<canvas id="rxUxPosterCanvas" style="max-height:400px;' + (activeTab === 'poster' ? '' : 'display:none;') + '"></canvas>' +
-                    '<canvas id="rxUxShareQrCanvas" style="max-width:270px;' + (activeTab === 'qr' ? '' : 'display:none;') + '"></canvas>' +
+                    '<canvas id="rxUxPosterCanvas" style="max-height:360px;' + (activeTab === 'poster' ? '' : 'display:none;') + '"></canvas>' +
+                    '<canvas id="rxUxShareQrCanvas" style="max-width:260px;' + (activeTab === 'qr' ? '' : 'display:none;') + '"></canvas>' +
+                '</div>' +
+                '<div class="rx-ux-social-row">' +
+                    '<a class="rx-ux-soc-btn rx-ux-soc-wa" href="' + esc(waHref) + '" target="_blank" rel="noopener noreferrer">' +
+                        '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>' +
+                        '<span>WhatsApp</span>' +
+                    '</a>' +
+                    '<a class="rx-ux-soc-btn rx-ux-soc-fb" href="' + esc(fbHref) + '" target="_blank" rel="noopener noreferrer">' +
+                        '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-2.857-.14C11.928 2 10 3.657 10 6.7v2.8H7v4h3V22h4v-8.5Z"/></svg>' +
+                        '<span>Facebook</span>' +
+                    '</a>' +
+                    '<a class="rx-ux-soc-btn rx-ux-soc-tg" href="' + esc(tgHref) + '" target="_blank" rel="noopener noreferrer">' +
+                        '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>' +
+                        '<span>Telegram</span>' +
+                    '</a>' +
+                    '<button type="button" class="rx-ux-soc-btn rx-ux-soc-ig" id="rxUxIgStoryBtn">' +
+                        '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect width="20" height="20" x="2" y="2" rx="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" x2="17.51" y1="6.5" y2="6.5"/></svg>' +
+                        '<span>IG Story</span>' +
+                    '</button>' +
                 '</div>' +
                 '<div class="rx-ux-row">' +
                     '<button type="button" class="rx-ux-btn" id="rxUxCopyShareBtn">' + (isBn ? 'কপি লিংক' : 'Copy Link') + '</button>' +
-                    '<button type="button" class="rx-ux-btn rx-ux-btn-brand" id="rxUxNativeShareBtn">' + (isBn ? 'শেয়ার' : 'Share') + '</button>' +
+                    '<button type="button" class="rx-ux-btn rx-ux-btn-brand" id="rxUxNativeShareBtn">' + (isBn ? 'শেয়ার' : 'More') + '</button>' +
                     '<button type="button" class="rx-ux-btn rx-ux-btn-pri" id="rxUxDlShareBtn">' + (isBn ? 'ডাউনলোড PNG' : 'Download PNG') + '</button>' +
                 '</div>' +
             '</div>';
@@ -673,6 +727,39 @@
             b.addEventListener('click', function () { syncTab(b.getAttribute('data-t')); haptic('tap'); });
         });
         bd.querySelector('#rxUxCopyShareBtn').addEventListener('click', function () { copyText(shareUrl); });
+        bd.querySelector('#rxUxIgStoryBtn').addEventListener('click', function () {
+            var igMsg = isBn
+                ? 'লিংক কপি হয়েছে — Instagram Story-র Link Sticker-এ পেস্ট করুন!'
+                : 'Link copied — paste into Instagram Story Link Sticker!';
+            copyText(shareUrl, igMsg);
+            syncTab('poster');
+            setTimeout(function () {
+                if (navigator.share && posterCv.toBlob && navigator.canShare) {
+                    try {
+                        posterCv.toBlob(function (blob) {
+                            var file = blob ? new File([blob], 'story-poster.png', { type: 'image/png' }) : null;
+                            if (file && navigator.canShare({ files: [file] })) {
+                                navigator.share({ title: opts.title || 'Story', text: caption, url: shareUrl, files: [file] }).catch(function () {});
+                            } else {
+                                try {
+                                    var dl = document.createElement('a');
+                                    dl.download = 'story-poster.png';
+                                    dl.href = posterCv.toDataURL('image/png');
+                                    dl.click();
+                                } catch (err) {}
+                            }
+                        }, 'image/png');
+                        return;
+                    } catch (err) {}
+                }
+                try {
+                    var dl2 = document.createElement('a');
+                    dl2.download = 'story-poster.png';
+                    dl2.href = posterCv.toDataURL('image/png');
+                    dl2.click();
+                } catch (err) {}
+            }, 180);
+        });
         bd.querySelector('#rxUxDlShareBtn').addEventListener('click', function () {
             var cv = activeTab === 'qr' ? qrCv : posterCv;
             try {
