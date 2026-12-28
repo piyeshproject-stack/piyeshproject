@@ -730,46 +730,73 @@
     align-items: flex-end;
     gap: 8px;
 }
-/* Permanent 1-tap Direct AI Voice Call button (mobile / small screens only, connects straight to gemini-3.8-live) */
-.rx-ai-direct-call-btn {
-    height: 40px;
-    padding: 0 13px;
-    border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    background: #0f172a;
-    color: #ffffff;
+/* Upward Call / Chat popup above the blinking 2-eyes AI Orb */
+.rx-ai-orb-menu {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 7px;
+    margin-bottom: 2px;
+    animation: rxAiFadeUp 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.rx-ai-orb-menu.hidden { display: none; }
+.rx-ai-orb-opt {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
+    padding: 9px 14px;
+    border-radius: 999px;
     font-family: inherit;
     font-size: 12.5px;
     font-weight: 700;
     letter-spacing: -0.01em;
     cursor: pointer;
-    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.24), 0 2px 6px rgba(15, 23, 42, 0.1);
-    transition: transform 0.18s ease, background 0.2s ease, box-shadow 0.2s ease;
     white-space: nowrap;
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
+    transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
-.rx-ai-direct-call-btn:hover { background: #1e293b; transform: scale(1.03); }
-.rx-ai-direct-call-btn:active { transform: scale(0.94); }
-.rx-ai-direct-call-btn .rx-ai-dc-ic { display: grid; place-items: center; }
-.rx-ai-direct-call-btn.active {
+.rx-ai-orb-opt:hover { transform: translateY(-1px) scale(1.02); }
+.rx-ai-orb-opt:active { transform: scale(0.95); }
+.rx-ai-orb-opt.call {
+    background: #16a34a;
+    color: #ffffff;
+    border: 1px solid #15803d;
+}
+.rx-ai-orb-opt.call:hover { background: #15803d; }
+.rx-ai-orb-opt.chat {
+    background: #0f172a;
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.rx-ai-orb-opt.chat:hover { background: #1e293b; }
+
+/* Floating red End Call pill above the orb ONLY while a voice call is active */
+.rx-ai-orb-end-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 13px;
+    border-radius: 999px;
+    border: 1px solid #ef4444;
     background: #dc2626;
-    border-color: #ef4444;
-    box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.24), 0 10px 24px rgba(220, 38, 38, 0.34);
-    animation: rxAiPulse 1.3s ease-in-out infinite;
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    box-shadow: 0 10px 24px rgba(220, 38, 38, 0.34);
+    animation: rxAiFadeUp 0.2s ease;
 }
-/* Closed state shows strictly 2 controls (NOVA Call + Support Headset FAB);
-   the Eye-Orb AI Chat lives inside the Support Menu by default. */
+.rx-ai-orb-end-btn:hover { background: #b91c1c; }
+.rx-ai-orb-end-btn.hidden { display: none; }
+
+/* Always display the blinking 2-eyes AI Orb whenever the panel is minimized/closed */
 .rx-ai-orb-shell {
     position: relative;
-    display: none;
+    display: grid;
     place-items: center;
     overflow: visible;
-}
-body.rx-ai-minimized .rx-ai-orb-shell,
-.rx-ai-bubble-wrap.has-active-session .rx-ai-orb-shell {
-    display: grid;
 }
 .rx-ai-wave-canvas {
     position: absolute;

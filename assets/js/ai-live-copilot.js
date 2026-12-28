@@ -31,6 +31,7 @@
         close: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
         min: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>',
         phone: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
+        chat: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
         mic: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>',
         stop: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
         send: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
@@ -1223,11 +1224,20 @@
         }
         if (btcEnd) btcEnd.textContent = t('endCall');
 
-        // Sync permanent mobile/small-screen Direct Call button (connects straight to gemini-3.8-live with no popup).
-        var dcBtn = document.getElementById('rxAiDirectCallBtn');
-        var dcLbl = document.getElementById('rxAiDirectCallLbl');
-        if (dcBtn) dcBtn.classList.toggle('active', Boolean(state.callActive));
-        if (dcLbl) dcLbl.textContent = state.callActive ? (state.lang === 'bn' ? 'কল বন্ধ' : 'End') : 'NOVA';
+        // Sync blinking 2-eyes Orb upward Call/Chat popup and floating End Call pill.
+        var orbEndBtn = document.getElementById('rxAiOrbEndCallBtn');
+        var orbEndLbl = document.getElementById('rxAiOrbEndCallLbl');
+        var orbMenuEl = document.getElementById('rxAiOrbMenu');
+        var orbCallLbl = document.getElementById('rxAiOrbCallLbl');
+        var orbChatLbl = document.getElementById('rxAiOrbChatLbl');
+        if (orbEndBtn) orbEndBtn.classList.toggle('hidden', !state.callActive || state.open);
+        if (orbEndLbl) orbEndLbl.textContent = state.lang === 'bn' ? 'কল কাটুন' : 'End Call';
+        if (orbCallLbl) orbCallLbl.textContent = state.lang === 'bn' ? 'কল নাও' : 'Call Now';
+        if (orbChatLbl) orbChatLbl.textContent = state.lang === 'bn' ? 'চ্যাট' : 'Chat';
+        if (orbMenuEl && (state.callActive || state.open)) {
+            state.orbMenuOpen = false;
+            orbMenuEl.classList.add('hidden');
+        }
         if (typeof window.RX_SYNC_DOCK_NUDGE === 'function') window.RX_SYNC_DOCK_NUDGE();
 
         syncOrbStageVisibility();
@@ -1336,19 +1346,35 @@
         bubbleWrap.innerHTML =
             '<div class="rx-ai-bubble-status hidden" id="rxAiBubbleStatus"></div>' +
             '<div class="rx-ai-dock-controls">' +
-                '<button type="button" class="rx-ai-direct-call-btn" id="rxAiDirectCallBtn" aria-label="Direct NOVA Voice Call">' +
-                    '<span class="rx-ai-dc-ic">' + ICONS.phone + '</span>' +
-                    '<span class="rx-ai-dc-lbl" id="rxAiDirectCallLbl">NOVA</span>' +
+                '<button type="button" class="rx-ai-orb-end-btn hidden" id="rxAiOrbEndCallBtn" aria-label="End Call">' +
+                    ICONS.phone +
+                    '<span id="rxAiOrbEndCallLbl">কল কাটুন</span>' +
                 '</button>' +
+                '<div class="rx-ai-orb-menu hidden" id="rxAiOrbMenu" role="menu">' +
+                    '<button type="button" class="rx-ai-orb-opt call" id="rxAiOrbCallOpt" role="menuitem">' +
+                        ICONS.phone +
+                        '<span id="rxAiOrbCallLbl">কল নাও</span>' +
+                    '</button>' +
+                    '<button type="button" class="rx-ai-orb-opt chat" id="rxAiOrbChatOpt" role="menuitem">' +
+                        ICONS.chat +
+                        '<span id="rxAiOrbChatLbl">চ্যাট</span>' +
+                    '</button>' +
+                '</div>' +
                 '<div class="rx-ai-orb-shell">' +
                     '<canvas id="rxAiWaveCanvas" class="rx-ai-wave-canvas" aria-hidden="true"></canvas>' +
-                    '<button type="button" class="rx-ai-bubble-btn" id="rxAiBubbleBtn" aria-label="Open NOVA Chat"><canvas id="rxAiBubbleOrbCanvas"></canvas></button>' +
+                    '<button type="button" class="rx-ai-bubble-btn" id="rxAiBubbleBtn" aria-label="NOVA AI Options"><canvas id="rxAiBubbleOrbCanvas"></canvas></button>' +
                 '</div>' +
             '</div>';
         document.body.appendChild(bubbleWrap);
         mountBubbleIntoDock();
         loadTasks();
         renderTaskBar();
+
+        function setOrbMenuOpen(next) {
+            state.orbMenuOpen = Boolean(next) && !state.callActive && !state.open;
+            var menu = document.getElementById('rxAiOrbMenu');
+            if (menu) menu.classList.toggle('hidden', !state.orbMenuOpen);
+        }
 
         panel.querySelectorAll('.rx-ai-lang-btn').forEach(function (b) {
             b.addEventListener('click', function () {
@@ -1360,16 +1386,47 @@
 
         document.getElementById('rxAiMinBtn').addEventListener('click', minimize);
         document.getElementById('rxAiCloseBtn').addEventListener('click', closeSession);
-        document.getElementById('rxAiBubbleBtn').addEventListener('click', open);
-        var directCallBtn = document.getElementById('rxAiDirectCallBtn');
-        if (directCallBtn) {
-            directCallBtn.addEventListener('click', function (e) {
+        document.getElementById('rxAiBubbleBtn').addEventListener('click', function (e) {
+            e.stopPropagation();
+            // Active call -> tapping the orb ends the call immediately; idle -> toggles upward Call/Chat menu.
+            if (state.callActive) {
+                stopLiveCall();
+                return;
+            }
+            setOrbMenuOpen(!state.orbMenuOpen);
+        });
+        var orbCallOpt = document.getElementById('rxAiOrbCallOpt');
+        if (orbCallOpt) {
+            orbCallOpt.addEventListener('click', function (e) {
                 e.stopPropagation();
-                // 1-tap direct gemini-3.8-live voice call — zero popup, zero panel, zero redirect.
+                setOrbMenuOpen(false);
                 state.active = true;
                 toggleLiveCall();
             });
         }
+        var orbChatOpt = document.getElementById('rxAiOrbChatOpt');
+        if (orbChatOpt) {
+            orbChatOpt.addEventListener('click', function (e) {
+                e.stopPropagation();
+                setOrbMenuOpen(false);
+                open();
+            });
+        }
+        var orbEndCallBtn = document.getElementById('rxAiOrbEndCallBtn');
+        if (orbEndCallBtn) {
+            orbEndCallBtn.addEventListener('click', function (e) {
+                e.stopPropagation();
+                stopLiveCall();
+            });
+        }
+        document.addEventListener('click', function (e) {
+            if (!state.orbMenuOpen) return;
+            var bw = document.getElementById('rxAiBubbleWrap');
+            if (bw && !bw.contains(e.target)) setOrbMenuOpen(false);
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && state.orbMenuOpen) setOrbMenuOpen(false);
+        });
         document.getElementById('rxAiCallBtn').addEventListener('click', toggleLiveCall);
         document.getElementById('rxAiVoiceBtn').addEventListener('click', toggleManualVoiceRecord);
         document.getElementById('rxAiEndCallBtn').addEventListener('click', stopLiveCall);

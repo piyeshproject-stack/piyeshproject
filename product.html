@@ -172,6 +172,19 @@
         }
         .rx-3d-pill-btn:hover { background: var(--primary, #8B1A1A); transform: translateY(-1px); }
         .rx-3d-pill-btn.active { background: var(--primary, #8B1A1A); }
+        .rx-zoom-pill-btn {
+            position: absolute; bottom: 12px; left: 12px; z-index: 30;
+            display: none; align-items: center; gap: 5px;
+            padding: 6px 11px; border-radius: 999px;
+            background: rgba(15, 23, 42, 0.72); color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.24);
+            font-size: 11.5px; font-weight: 700; cursor: pointer;
+            backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+            transition: transform 0.15s ease, background 0.15s ease;
+        }
+        .rx-zoom-pill-btn:hover { background: rgba(15, 23, 42, 0.92); transform: translateY(-1px); }
+        .rx-zoom-pill-btn:active { transform: scale(0.95); }
         .rx-3d-loader {
             position: absolute; inset: 0; z-index: 22;
             display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
@@ -277,6 +290,10 @@
                 <button type="button" class="rx-3d-pill-btn" id="toggle3DBtn" onclick="toggle3DMedia()">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"></path><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"></path></svg>
                     <span id="toggle3DBtnLabel">3D / AR View</span>
+                </button>
+                <button type="button" class="rx-zoom-pill-btn" id="rxZoomTriggerBtn" onclick="openZoomModal()" aria-label="Zoom photo">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                    <span id="rxZoomTriggerLabel">জুম</span>
                 </button>
                 <div id="mediaContainer" style="width:100%;height:100%;">
                     <img id="mainImg" src="" alt="">
@@ -1703,6 +1720,17 @@ function setMedia(index, isAuto) {
         t3dBtn.classList.toggle('active', on3d);
         t3dLbl.textContent = on3d ? 'Back to Photos' : '3D / AR View';
     }
+    var zoomPillBtn = document.getElementById('rxZoomTriggerBtn');
+    var zoomPillLbl = document.getElementById('rxZoomTriggerLabel');
+    if (zoomPillBtn) {
+        var canZoom = (m.type === 'image') && (typeof window.hasFeature !== 'function' || window.hasFeature('zoom'));
+        zoomPillBtn.style.display = canZoom ? 'inline-flex' : 'none';
+        if (zoomPillLbl) {
+            var zBn = true;
+            try { zBn = !(window.RX_I18N && window.RX_I18N.getLang && window.RX_I18N.getLang() === 'en'); } catch (e) {}
+            zoomPillLbl.textContent = zBn ? 'জুম' : 'Zoom';
+        }
+    }
 
     document.querySelectorAll('.gallery-thumb-wrap').forEach(function(wrap, i) {
         wrap.classList.toggle('active', i === index);
@@ -1740,7 +1768,7 @@ function initGalleryGestures() {
     galleryMain.addEventListener('mousemove', function(e) {
         if (typeof window.hasFeature === 'function' && !window.hasFeature('zoom')) return;
         if (!hasFineHover || window.innerWidth <= 768 || isDragging) return;
-        if (e.target.closest && e.target.closest('.gallery-btn, #toggle3DBtn, .rx-ar-cta-btn')) return;
+        if (e.target.closest && e.target.closest('.gallery-btn, #toggle3DBtn, #rxZoomTriggerBtn, .rx-ar-cta-btn')) return;
         var cur = window.productMedia && window.productMedia[window.currentMediaIndex || 0];
         if (!cur || cur.type !== 'image') return;
         var img = document.getElementById('mainImg');
@@ -1764,15 +1792,16 @@ function initGalleryGestures() {
         }
     });
 
-    // 2. Touch & Pointer Drag / Swipe
-    var startX = 0, startY = 0, deltaX = 0;
+    // 2. Touch & Pointer Drag / Swipe (zero accidental zoom open while scrolling!)
+    var startX = 0, startY = 0, deltaX = 0, maxMove = 0, startScrollY = 0;
     var startTime = 0;
     var isHorizontal = null;
+    var wasCancelled = false;
 
     galleryMain.style.touchAction = 'pan-y';
 
     function onStart(e) {
-        if (e.target.closest && e.target.closest('.gallery-btn, #toggle3DBtn, model-viewer, .rx-ar-cta-btn')) return;
+        if (e.target.closest && e.target.closest('.gallery-btn, #toggle3DBtn, #rxZoomTriggerBtn, model-viewer, .rx-ar-cta-btn')) return;
         var curM = window.productMedia && window.productMedia[window.currentMediaIndex || 0];
         if (curM && curM.type === '3d') return;
         if (e.button && e.button !== 0) return;
@@ -1783,9 +1812,12 @@ function initGalleryGestures() {
         }
         var p = e.touches ? e.touches[0] : e;
         isDragging = true;
+        wasCancelled = false;
         startX = p.clientX;
         startY = p.clientY;
+        startScrollY = window.scrollY || window.pageYOffset || 0;
         deltaX = 0;
+        maxMove = 0;
         startTime = Date.now();
         isHorizontal = null;
         mediaContainer.style.transition = 'none';
@@ -1796,6 +1828,8 @@ function initGalleryGestures() {
         var p = e.touches ? e.touches[0] : e;
         var dx = p.clientX - startX;
         var dy = p.clientY - startY;
+        var dist = Math.hypot(dx, dy);
+        if (dist > maxMove) maxMove = dist;
 
         if (isHorizontal === null) {
             if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
@@ -1816,6 +1850,13 @@ function initGalleryGestures() {
         mediaContainer.style.transform = 'translateX(' + dx + 'px)';
     }
 
+    function onCancel() {
+        wasCancelled = true;
+        isDragging = false;
+        mediaContainer.style.transition = 'transform 0.25s ease-out';
+        mediaContainer.style.transform = 'translateX(0)';
+    }
+
     function onEnd() {
         if (!isDragging) return;
         isDragging = false;
@@ -1823,6 +1864,7 @@ function initGalleryGestures() {
         var len = (window.productMedia || []).length;
         var elapsed = Math.max(1, Date.now() - startTime);
         var velocity = deltaX / elapsed;
+        var scrolledDist = Math.abs((window.scrollY || window.pageYOffset || 0) - startScrollY);
 
         if (isHorizontal && len > 1) {
             if (deltaX < -45 || velocity < -0.3) {
@@ -1846,8 +1888,8 @@ function initGalleryGestures() {
             }
         }
 
-        // Tap detected (movement < 8px)
-        if (Math.abs(deltaX) < 8) {
+        // Open zoom ONLY on a crisp, intentional quick tap (never after scroll, drag, hold, or cancel)
+        if (!wasCancelled && isHorizontal === null && maxMove < 6 && scrolledDist <= 2 && elapsed < 260) {
             var curMedia = window.productMedia && window.productMedia[window.currentMediaIndex];
             if (curMedia && curMedia.type === 'image') {
                 var mainImgEl = document.getElementById('mainImg');
@@ -1868,7 +1910,7 @@ function initGalleryGestures() {
     galleryMain.addEventListener('touchstart', onStart, { passive: true });
     galleryMain.addEventListener('touchmove', onMove, { passive: false });
     galleryMain.addEventListener('touchend', onEnd);
-    galleryMain.addEventListener('touchcancel', onEnd);
+    galleryMain.addEventListener('touchcancel', onCancel);
 
     galleryMain.addEventListener('mousedown', onStart);
     window.addEventListener('mousemove', function(e) { if (isDragging) onMove(e); });
@@ -2781,8 +2823,8 @@ document.addEventListener('scroll', function() {
     </div>
 </div>
 
-<script src="/assets/js/whatsapp-float.js?v=20261229h"></script>
-<script src="/assets/js/quick-variant-modal.js?v=20261229g"></script>
+<script src="/assets/js/whatsapp-float.js?v=20261229i"></script>
+<script src="/assets/js/quick-variant-modal.js?v=20261229i"></script>
 <script src="/assets/js/futuristic-ux.js?v=20261229f" defer></script>
 <script>
 function openProductShareStudio() {

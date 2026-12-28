@@ -15,8 +15,8 @@
     var path = (window.location.pathname || '').toLowerCase();
     if (path.indexOf('/admin') !== -1) return;
 
-    var AI_CSS_URL = '/assets/css/ai-live-copilot.css?v=20261229h';
-    var AI_JS_URL = '/assets/js/ai-live-copilot.js?v=20261229h';
+    var AI_CSS_URL = '/assets/css/ai-live-copilot.css?v=20261229i';
+    var AI_JS_URL = '/assets/js/ai-live-copilot.js?v=20261229i';
     var AI_CLOSED_KEY = '__rx_ai_closed';
     var aiLoading = false;
     var dockOpen = false;
@@ -148,16 +148,8 @@
     function buildChannels(cfg) {
         var isBn = getUiLang() === 'bn';
         var list = [];
-        // Closed dock shows only 2 buttons: NOVA Direct Call + Support Headset FAB.
-        // Opening Support reveals AI Chat (eye-orb icon) plus WhatsApp, Telegram, IMO & Direct Call.
-        if (cfg.aiEnabled) {
-            list.push({
-                id: 'ai',
-                kind: 'ai',
-                label: isBn ? 'AI চ্যাট (নোভা)' : 'AI Chat (NOVA)',
-                icon: ICONS.aiEye
-            });
-        }
+        // Blinking 2-eyes AI Orb sits permanently above the Support FAB with upward Call/Chat popup;
+        // Support FAB cleanly expands WhatsApp, Telegram, IMO & Direct Call without duplicate AI entry.
         if (cfg.whatsapp) {
             list.push({
                 id: 'whatsapp',
