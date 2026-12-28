@@ -322,6 +322,9 @@
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/></svg>
                         <span>Size / Variant Guide</span>
                     </button>
+                    <button type="button" id="sizeFitFinderBtn" onclick="openProductSizeFit()" style="display:none;align-items:center;gap:5px;border:1px solid var(--primary,#8b1a1a);background:rgba(139,26,26,0.06);color:var(--primary,#8b1a1a);border-radius:8px;padding:4px 10px;font-size:11.5px;font-weight:700;cursor:pointer;white-space:nowrap;">
+                        <span>📏 Fit Finder</span>
+                    </button>
                 </div>
                 <div class="size-btns" id="sizeBtns"></div>
             </div>
@@ -342,6 +345,12 @@
                     <button class="btn btn-primary btn-full btn-lg" id="addToCartBtn" style="flex:1;" onclick="addToCart()"><i data-lucide="shopping-cart" class="lucide-icon icon-bounce"></i> Add to Cart</button>
                     <button class="btn" id="favBtn" style="width:52px;min-width:52px;height:52px;padding:0;display:flex;align-items:center;justify-content:center;border:2px solid var(--border-light);border-radius:12px;background:#fff;color:#888;" onclick="toggleFavoriteCurrent(event)">
                         <i data-lucide="heart" id="favIcon"></i>
+                    </button>
+                    <button type="button" class="btn" id="sharePosterBtn" title="Share Poster & QR" onclick="openProductShareStudio()" style="width:52px;min-width:52px;height:52px;padding:0;display:flex;align-items:center;justify-content:center;border:2px solid var(--border-light);border-radius:12px;background:#fff;color:#0f172a;cursor:pointer;">
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                    </button>
+                    <button type="button" class="btn" id="productQrBtn" title="QR Code" onclick="openProductQrModal()" style="width:52px;min-width:52px;height:52px;padding:0;display:flex;align-items:center;justify-content:center;border:2px solid var(--border-light);border-radius:12px;background:#fff;color:#0f172a;cursor:pointer;">
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM18 14h3M14 18v3"/></svg>
                     </button>
                 </div>
                 <button class="btn btn-outline btn-full" id="buyNowBtn" onclick="directOrder()">⚡ Buy Now</button>
@@ -1510,6 +1519,8 @@ function renderSizes(sizes) {
             s.size + (outOfStock ? ' <span style="font-size:10px;"><i data-lucide="x-circle" class="lucide-icon icon-danger"></i></span>' : '') + '</button>';
     }).join('');
     document.getElementById('sizeBtns').innerHTML = html;
+    var fitBtn = document.getElementById('sizeFitFinderBtn');
+    if (fitBtn) fitBtn.style.display = normalized.length > 0 ? 'inline-flex' : 'none';
     if (normalized.length > 0 && normalized[0].stock > 0) selectSize(0);
 }
 
@@ -2253,6 +2264,10 @@ function addToCart() {
     saveCart(cart);
     updateCartBadge();
     showCartToast(product.name);
+    if (window.RX_UX) {
+        window.RX_UX.flyToCart(document.getElementById('addToCartBtn'), img);
+        window.RX_UX.haptic('success');
+    }
 
     // Tracking: AddToCart
     if (typeof window.fireTrackingEvent === 'function') {
@@ -2791,8 +2806,33 @@ document.addEventListener('scroll', function() {
     </div>
 </div>
 
-<script src="/assets/js/whatsapp-float.js?v=20261229b"></script>
-<script src="/assets/js/quick-variant-modal.js?v=20261227o"></script>
+<script src="/assets/js/whatsapp-float.js?v=20261229c"></script>
+<script src="/assets/js/quick-variant-modal.js?v=20261229c"></script>
+<script src="/assets/js/futuristic-ux.js?v=20261229c" defer></script>
+<script>
+function openProductShareStudio() {
+    if (!product || !window.RX_UX) return;
+    window.RX_UX.openShareStudio({
+        mode: 'product',
+        product: product,
+        url: window.location.href
+    });
+}
+function openProductQrModal() {
+    if (!product || !window.RX_UX) return;
+    window.RX_UX.openQrOnlyModal(window.location.href, product.name || 'Product QR');
+}
+function openProductSizeFit() {
+    if (!product || !window.RX_UX) return;
+    window.RX_UX.openSizeFitModal(product, function(sizeName) {
+        var sizes = selectedColor ? (selectedColor._normalizedSizes || selectedColor.sizes || []) : [];
+        if (Array.isArray(sizes)) {
+            var idx = sizes.findIndex(function(s) { return String(s && s.size || '').trim().toLowerCase() === String(sizeName).trim().toLowerCase(); });
+            if (idx >= 0) selectSize(idx);
+        }
+    });
+}
+</script>
 </body>
 </html>
 

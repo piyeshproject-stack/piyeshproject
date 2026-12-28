@@ -378,11 +378,16 @@
             });
         }
 
-        backdrop.querySelector('#rxVmConfirm').addEventListener('click', function () {
+        var confirmBtn = backdrop.querySelector('#rxVmConfirm');
+        confirmBtn.addEventListener('click', function () {
             var v = variants[vIdx];
             var sz = (v && v.sizes && v.sizes[sIdx]) ? v.sizes[sIdx] : null;
             var chosenImg = (v && v.imageUrl) || images[0] || '';
             var thumb = (typeof window.getImgThumb === 'function') ? window.getImgThumb(chosenImg) : chosenImg;
+            if (window.RX_UX) {
+                window.RX_UX.flyToCart(confirmBtn, thumb);
+                window.RX_UX.haptic('success');
+            }
             closeModal();
             onConfirm({
                 product: product,

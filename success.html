@@ -381,6 +381,14 @@ function downloadPDF() {
     <!-- Shared Custom Right Click / Long-Press Menu -->
     <script src="/assets/js/context-menu.js"></script>
     <script src="/assets/js/tracking.js"></script>
+    <script src="/assets/js/futuristic-ux.js?v=20261229c" defer></script>
+    <script>
+        window.addEventListener('load', function() {
+            setTimeout(function() {
+                if (window.RX_UX) { window.RX_UX.confetti(); window.RX_UX.haptic('success'); }
+            }, 350);
+        });
+    </script>
 </body>
 </html>
 

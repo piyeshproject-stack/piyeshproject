@@ -532,6 +532,7 @@
             { scrollVideos: true, icon: IC.video, label: tr('customer_videos', 'Customer Reviews'), cls: 'v3-oc-tile-video' },
             { tab: 'flash', icon: IC.flame, label: tr('flash_deals', 'Flash Deals'), live: flashEnabled },
             { tab: 'best-price', icon: IC.tag, label: tr('best_price', 'Best Price') },
+            { finderQuiz: true, icon: IC.sparkles, label: tr('find_match', 'Find Match') },
             { tab: 'new', icon: IC.sparkles, label: tr('new_arrivals', 'New Arrivals') },
             { href: '/shop', icon: IC.grid, label: tr('categories', 'Categories') },
             { href: '/return-policy', icon: IC.refresh, label: tr('return_policy', 'Return Policy') },
@@ -541,6 +542,10 @@
             var extraCls = tl.cls ? (' ' + tl.cls) : '';
             if (tl.scrollVideos) {
                 offerStripHtml += '<button type="button" class="v3-oc-tile' + extraCls + '" onclick="window.__v3ScrollToVideos()">' +
+                    '<span class="v3-oc-tile-ic">' + tl.icon + '</span>' +
+                    '<small>' + esc(tl.label) + '</small></button>';
+            } else if (tl.finderQuiz) {
+                offerStripHtml += '<button type="button" class="v3-oc-tile' + extraCls + '" onclick="if(window.RX_UX)window.RX_UX.openProductFinderModal()">' +
                     '<span class="v3-oc-tile-ic">' + tl.icon + '</span>' +
                     '<small>' + esc(tl.label) + '</small></button>';
             } else if (tl.tab) {

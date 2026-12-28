@@ -2026,7 +2026,8 @@
             '15. CALM PRIVATE AI BARGAINING (NO PERCENTAGE, NO ৳10/৳20 HYPE): Maximum private AI discount is ৳' + getAiMaxDiscount() + ' on PRODUCT SUBTOTAL ONLY (multiple products combined allowed, NEVER delivery charge or addons). Eligibility: product subtotal MUST be at least ৳800, and each phone number can use an AI discount ONCE per 30 days. Respond calmly and professionally — politely hold the price first during initial bargaining without sounding overly dramatic. Once the customer genuinely bargains and persists for a discount, calmly offer the full ৳' + getAiMaxDiscount() + ' discount directly via apply_ai_bargain_discount(' + getAiMaxDiscount() + ') instead of silly ৳10/৳20 steps! NEVER mention percentages or reveal the code pattern! It applies automatically in the separate AI Discount Code box (#aiPromoInput), so the customer can still use a regular store coupon in the main Promo Code box.\n' +
             '16. VISUAL MINI CARDS & BUDGET/SIZE: When on /checkout or when a quick visual preview helps, call show_mini_cards so customer sees photo/price/+Cart/Full View inside chat without leaving Checkout! Help pick sizes/budgets thoughtfully.\n' +
             '17. STRICT HONESTY — NO UNRELATED SUBSTITUTION: If a customer asks for a specific product (e.g. AirPods) and search_products/show_products returns not_found=true or 0 items, tell them honestly that we do NOT have that exact product right now. NEVER substitute or display an unrelated product (like a Watch) as if it were what they asked for!\n' +
-            '18. STRICT URL & PAGE-CHANGE CONTEXT VERIFICATION: ALWAYS check STATE.path and STATE.product BEFORE answering any question! If PAGE_JUST_CHANGED is present (customer switched URL/product recently) and the user question could refer to either the previous page or the newly opened page (e.g. "এটার দাম কত?", "এটা নিবো", "details?"), politely ASK first whether they mean the currently open product (STATE.product.name) or the previous one (PAGE_JUST_CHANGED.fromLabel) before answering or acting.\n\n' +
+            '18. STRICT URL & PAGE-CHANGE CONTEXT VERIFICATION: ALWAYS check STATE.path and STATE.product BEFORE answering any question! If PAGE_JUST_CHANGED is present (customer switched URL/product recently) and the user question could refer to either the previous page or the newly opened page (e.g. "এটার দাম কত?", "এটা নিবো", "details?"), politely ASK first whether they mean the currently open product (STATE.product.name) or the previous one (PAGE_JUST_CHANGED.fromLabel) before answering or acting.\n' +
+            '19. LOCAL SIZE FIT & SMART PRODUCT FINDER TOOLS: When a customer shares their height/weight/fit preference asking which size fits best, call calculate_size_fit (uses the same local engine as the Fit Finder slider and matches the active product sizes). When a customer asks for gift suggestions or budget/category/priority recommendations, call run_product_finder (scores the local catalog with % Match — 0 server calls).\n\n' +
             'STATE: ' + JSON.stringify(pm) + '\n' +
             ((state.lastUrlChange && (Date.now() - state.lastUrlChange.ts < 300000)) ? ('PAGE_JUST_CHANGED: ' + JSON.stringify(state.lastUrlChange) + '\n') : '') +
             ((state.tasks && state.tasks.length && state.tasks[0].status !== 'done') ? ('ACTIVE_TASK: ' + JSON.stringify(state.tasks[0]) + '\n') : '') +
@@ -2060,6 +2061,8 @@
         { name: 'create_task_checklist', description: 'Create a visible step-by-step guided task checklist in the View Tasks taskbar before starting a multi-step goal (e.g. buying a product).', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, steps: { type: 'ARRAY', items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, label: { type: 'STRING' }, status: { type: 'STRING', description: 'pending | in_progress | waiting_user | done | skipped | failed' }, detail: { type: 'STRING' } }, required: ['id', 'label'] } } }, required: ['title', 'steps'] } },
         { name: 'update_task_step', description: 'Update the status/detail of a step in the active View Tasks checklist.', parameters: { type: 'OBJECT', properties: { task_id: { type: 'STRING' }, step_id: { type: 'STRING' }, status: { type: 'STRING', description: 'pending | in_progress | waiting_user | done | skipped | failed' }, detail: { type: 'STRING' } }, required: ['step_id', 'status'] } },
         { name: 'run_task_plan', description: 'Execute a multi-step ordered workflow silently in the background with a clean Task Box progress bar + tick and verified Website->AI ACK per step (payment step hard-blocked).', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, steps: { type: 'ARRAY', items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, label: { type: 'STRING' }, action: { type: 'STRING', description: 'fill_personal_info | fill_delivery_address | advance_step | apply_coupon | add_to_cart | open_product | navigate | show_products' }, args_json: { type: 'STRING', description: 'JSON object string of arguments for this step' } }, required: ['label', 'action'] } } }, required: ['title', 'steps'] } },
+        { name: 'calculate_size_fit', description: 'Calculate best apparel size using height, weight, and fit preference via local RX_UX engine and match active product sizes.', parameters: { type: 'OBJECT', properties: { height_ft: { type: 'NUMBER' }, height_in: { type: 'NUMBER' }, height_cm: { type: 'NUMBER' }, weight_kg: { type: 'NUMBER' }, fit_preference: { type: 'STRING', description: 'slim | regular | loose' } } } },
+        { name: 'run_product_finder', description: 'Score local product catalog for gift/budget/category/priority recommendations with % Match (0 Worker/DB calls).', parameters: { type: 'OBJECT', properties: { category: { type: 'STRING' }, min_budget: { type: 'NUMBER' }, max_budget: { type: 'NUMBER' }, priority: { type: 'STRING', description: 'discount | popular | newest | budget' }, limit: { type: 'NUMBER' } } } },
         { name: 'navigate_page', description: 'Navigate to /shop, /cart, /checkout, /track, /about, /about-website, /policies, /return-policy, or / inside persistent stage. On /checkout, MUST pass confirm_leave_checkout=true only after asking user.', parameters: { type: 'OBJECT', properties: { path: { type: 'STRING' }, confirm_leave_checkout: { type: 'BOOLEAN' } }, required: ['path'] } }
     ];
 
@@ -3117,6 +3120,40 @@
                     remaining_count: Math.max(0, totalS - doneS),
                     all_done: doneS === totalS
                 }
+            };
+        }
+
+        if (name === 'calculate_size_fit') {
+            if (!w.RX_UX || typeof w.RX_UX.calculateSizeFit !== 'function') {
+                return { ok: false, reason: 'Local Size Fit engine not loaded yet' };
+            }
+            var availSz = [];
+            try {
+                var actProd = w.product || null;
+                if (actProd && actProd.variants) {
+                    var pv = typeof actProd.variants === 'string' ? JSON.parse(actProd.variants) : actProd.variants;
+                    if (Array.isArray(pv)) {
+                        pv.forEach(function (v) {
+                            if (Array.isArray(v && v.sizes)) v.sizes.forEach(function (s) { if (s && s.size && availSz.indexOf(s.size) === -1) availSz.push(s.size); });
+                            else if (v && v.sizes && typeof v.sizes === 'object') Object.keys(v.sizes).forEach(function (k) { if (availSz.indexOf(k) === -1) availSz.push(k); });
+                        });
+                    }
+                }
+            } catch (e) {}
+            return w.RX_UX.calculateSizeFit(Object.assign({}, args, { available_sizes: availSz }));
+        }
+
+        if (name === 'run_product_finder') {
+            if (!w.RX_UX || typeof w.RX_UX.scoreProductFinder !== 'function') {
+                return { ok: false, reason: 'Local Product Finder engine not loaded yet' };
+            }
+            var matches = w.RX_UX.scoreProductFinder(args);
+            return {
+                ok: true,
+                count: matches.length,
+                matches: matches.map(function (m) {
+                    return { id: String(m.id), name: m.name, price: m.price, old_price: m.old_price, discount_pct: m.discount_pct, match_pct: m.match_pct };
+                })
             };
         }
 

@@ -480,6 +480,7 @@
                     <button type="button" class="shop-qpill active" data-qtab="all" onclick="selectShopQuickTab('all',this)">All</button>
                     <button type="button" class="shop-qpill" data-qtab="flash" onclick="selectShopQuickTab('flash',this)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg> Flash Deals</button>
                     <button type="button" class="shop-qpill" data-qtab="new" onclick="selectShopQuickTab('new',this)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"></path></svg> New Arrivals</button>
+                    <button type="button" class="shop-qpill" onclick="if(window.RX_UX)window.RX_UX.openProductFinderModal();" style="border-color:var(--primary,#8b1a1a);color:var(--primary,#8b1a1a);">🎯 Find My Match</button>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;margin-left:auto;">
                     <button class="shop-filter-btn" id="mobileFilterBtn" onclick="openMobileFilters()">
@@ -503,9 +504,9 @@
                 </div>
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                     <button type="button" id="aiPicksMoreBtn" onclick="expandAiPicksAll()" style="display:none;border:1px solid #38bdf8;background:rgba(56,189,248,0.16);color:#e0f2fe;padding:7px 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;">আমাদের আরও পণ্য আছে — সব দেখুন</button>
-                    <button type="button" id="aiPicksCopyBtn" onclick="copyAiShareLink()" style="display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(255,255,255,0.28);background:rgba(255,255,255,0.12);color:#fff;padding:7px 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                        <span id="aiPicksCopyLbl">Copy Link</span>
+                    <button type="button" id="aiPicksShareBtn" onclick="openAiShareStudio()" style="display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(255,255,255,0.34);background:rgba(255,255,255,0.16);color:#fff;padding:7px 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                        <span>Share Card</span>
                     </button>
                     <button type="button" onclick="openAiQrModal()" style="display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(255,255,255,0.28);background:rgba(255,255,255,0.12);color:#fff;padding:7px 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM18 14h3M14 18v3"/></svg>
@@ -1510,7 +1511,36 @@ function renderBrandedQrCanvas(urlText) {
     }, 20);
 }
 
+function openAiShareStudio() {
+    var shareUrl = getAiShareUrl();
+    var pickList = [];
+    if (Array.isArray(window.__aiPickIds) && window.__aiPickIds.length) {
+        pickList = window.__aiPickIds.map(function(id) {
+            return allProducts.find(function(x) { return String(x.id) === String(id); });
+        }).filter(Boolean);
+    }
+    if (!pickList.length) pickList = allProducts.slice(0, 4);
+    var titleEl = document.getElementById('aiPicksTitle');
+    var heading = titleEl ? titleEl.textContent : 'AI Recommended Picks';
+    if (window.RX_UX && typeof window.RX_UX.openShareStudio === 'function') {
+        window.RX_UX.openShareStudio({
+            mode: 'picks',
+            title: heading,
+            products: pickList,
+            url: shareUrl
+        });
+    } else {
+        copyAiShareLink();
+    }
+}
+
 function openAiQrModal() {
+    var shareUrl = getAiShareUrl();
+    // Delegate to unified dynamic-logo QR modal (live store logo in center, Copy Link & PNG export)
+    if (window.RX_UX && typeof window.RX_UX.openQrOnlyModal === 'function') {
+        window.RX_UX.openQrOnlyModal(shareUrl, 'Share Picks QR');
+        return;
+    }
     var modal = document.getElementById('aiQrModal');
     if (!modal) return;
     var shareUrl = getAiShareUrl();
@@ -1785,6 +1815,10 @@ function quickAdd(e, id) {
         if (ex) ex.quantity += qty;
         else cart.push({ key: key, productId: p.id, productName: p.name, price: choice.price, color: choice.color || '', size: choice.size || '', quantity: qty, image: choice.image || '' });
         saveCart(cart); updateCartBadge();
+        if (window.RX_UX) {
+            window.RX_UX.flyToCart(triggerBtn, choice.image || '');
+            window.RX_UX.haptic('success');
+        }
         if (triggerBtn) {
             triggerBtn.innerHTML = '<i data-lucide="check-circle-2" class="lucide-icon icon-success icon-pulse"></i> Added!';
             if (typeof lucide !== 'undefined') lucide.createIcons();
@@ -1901,8 +1935,9 @@ function resetFilters() {
 </nav>
 
 <script src="/assets/js/tracking.js"></script>
-<script src="/assets/js/whatsapp-float.js?v=20261229b"></script>
-<script src="/assets/js/quick-variant-modal.js?v=20261227o"></script>
+<script src="/assets/js/whatsapp-float.js?v=20261229c"></script>
+<script src="/assets/js/quick-variant-modal.js?v=20261229c"></script>
+<script src="/assets/js/futuristic-ux.js?v=20261229c" defer></script>
 <script src="/assets/js/search-ticker.js" defer></script>
 <script>
     // Compute exact mobile split-scroll height from actual navbar + floating bottom nav heights
