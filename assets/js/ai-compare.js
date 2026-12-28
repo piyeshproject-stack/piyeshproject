@@ -375,19 +375,9 @@
             };
         }
 
-        // Long press for touch devices
-        document.addEventListener('touchstart', function (e) {
-            var card = findProductCard(e.target);
-            if (!card) return;
-
-            pressTimer = setTimeout(function () {
-                var prod = extractProductFromCard(card);
-                AiCompare.selectProduct(prod);
-            }, 550);
-        }, { passive: true });
-
-        document.addEventListener('touchend', function () { clearTimeout(pressTimer); }, { passive: true });
-        document.addEventListener('touchmove', function () { clearTimeout(pressTimer); }, { passive: true });
+        // Long-press (touch hold) comparison disabled so it never overlaps with the
+        // Daraz-style scrollable product preview popup in quick-variant-modal.js.
+        // Desktop right-click ("Compare with AI") remains available below.
 
         // Right-click enhancement for desktop: check if right-click was on product card
         document.addEventListener('contextmenu', function (e) {

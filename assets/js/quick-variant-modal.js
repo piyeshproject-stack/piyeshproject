@@ -532,7 +532,422 @@
         return '';
     }
 
-    // Global 450ms Long-Press on any product card across Home/Shop/Product/Cart opens the Quick Variant Popup.
+    // ─── Daraz-Style Scrollable Category Product Preview Popup (0 DB / 0 Function calls) ───
+    function readMasterCachePool() {
+        var prods = Array.isArray(window.allProducts) ? window.allProducts : [];
+        var cats = Array.isArray(window.allCategories) ? window.allCategories : [];
+        try {
+            var slug = (window.BRAND && window.BRAND.slug) ? window.BRAND.slug : 'main';
+            var keys = ['__fbr_master_json_5m_' + slug, '__fbr_master_json_5m_main'];
+            for (var i = 0; i < keys.length; i++) {
+                var raw = sessionStorage.getItem(keys[i]) || localStorage.getItem(keys[i]);
+                if (raw) {
+                    var parsed = JSON.parse(raw);
+                    var d = parsed && parsed.data;
+                    if (d) {
+                        if (!prods.length && Array.isArray(d.products)) prods = d.products;
+                        if (!cats.length && Array.isArray(d.categories)) cats = d.categories;
+                        break;
+                    }
+                }
+            }
+        } catch (e) {}
+        return { products: prods, categories: cats };
+    }
+
+    function getProductCatIds(p) {
+        var set = {};
+        if (!p) return set;
+        if (p.category_id !== undefined && p.category_id !== null && String(p.category_id).trim() !== '') {
+            set[String(p.category_id).trim()] = true;
+        }
+        var arr = safeJson(p.category_ids, p.category_ids);
+        if (Array.isArray(arr)) {
+            arr.forEach(function (cid) {
+                if (cid !== undefined && cid !== null && String(cid).trim() !== '') set[String(cid).trim()] = true;
+            });
+        }
+        return set;
+    }
+
+    function getSameCategoryProducts(targetProd) {
+        var pool = readMasterCachePool();
+        var all = Array.isArray(pool.products) ? pool.products : [];
+        var cats = Array.isArray(pool.categories) ? pool.categories : [];
+        var tId = String(targetProd.id);
+        var tCats = getProductCatIds(targetProd);
+        var tCatKeys = Object.keys(tCats);
+
+        var catName = '';
+        if (tCatKeys.length && cats.length) {
+            for (var ci = 0; ci < cats.length; ci++) {
+                if (tCats[String(cats[ci].id)]) {
+                    catName = String(cats[ci].name || '').trim();
+                    break;
+                }
+            }
+        }
+
+        var siblings = [];
+        var others = [];
+        all.forEach(function (p) {
+            if (!p || !p.id || String(p.id) === tId) return;
+            if (p.is_active === 0 || p.is_active === false) return;
+            var pCats = getProductCatIds(p);
+            var shares = tCatKeys.some(function (k) { return pCats[k]; });
+            if (shares) siblings.push(p);
+            else others.push(p);
+        });
+
+        var combined = [targetProd].concat(siblings.length ? siblings : others).slice(0, 30);
+        return {
+            items: combined,
+            categoryName: catName || (siblings.length ? 'Same Category' : 'Explore More')
+        };
+    }
+
+    function stripHtmlExcerpt(raw, maxLen) {
+        var s = String(raw || '')
+            .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+            .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/&nbsp;/gi, ' ')
+            .replace(/&amp;/gi, '&')
+            .replace(/\s+/g, ' ')
+            .trim();
+        if (s.length > maxLen) return s.slice(0, maxLen).trim() + '…';
+        return s;
+    }
+
+    function ensureDarazStyles() {
+        if (document.getElementById('rxDarazPreviewStyles')) return;
+        var st = document.createElement('style');
+        st.id = 'rxDarazPreviewStyles';
+        st.textContent = [
+            '.rx-dz-backdrop{position:fixed;inset:0;z-index:10055;background:rgba(15,23,42,0.68);backdrop-filter:blur(6px);display:flex;align-items:flex-end;justify-content:center;animation:rxVmFade .18s ease}',
+            '@media(min-width:700px){.rx-dz-backdrop{align-items:center;padding:18px}}',
+            '.rx-dz-shell{width:100%;max-width:520px;height:94dvh;max-height:920px;background:#f8fafc;color:#0f172a;border-radius:20px 20px 0 0;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 28px 72px rgba(0,0,0,0.38);font-family:"DM Sans","Hind Siliguri",system-ui,sans-serif}',
+            '@media(min-width:700px){.rx-dz-shell{height:88dvh;border-radius:22px}}',
+            '.rx-dz-header{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 14px;background:#fff;border-bottom:1px solid #e2e8f0;z-index:5}',
+            '.rx-dz-cat{font-size:12px;font-weight:800;color:var(--primary,#8b1a1a);background:rgba(139,26,26,0.08);padding:4px 10px;border-radius:999px;max-width:52%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+            '.rx-dz-nav{display:flex;align-items:center;gap:6px}',
+            '.rx-dz-counter{font-size:12px;font-weight:800;color:#334155;padding:0 4px;min-width:44px;text-align:center}',
+            '.rx-dz-ibtn{width:30px;height:30px;border-radius:9px;border:1px solid #e2e8f0;background:#f8fafc;color:#0f172a;font-size:13px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0}',
+            '.rx-dz-ibtn:disabled{opacity:.35;cursor:not-allowed}',
+            '.rx-dz-feed{flex:1 1 auto;overflow-y:auto;scroll-snap-type:y proximity;-webkit-overflow-scrolling:touch;padding:12px;display:flex;flex-direction:column;gap:16px}',
+            '.rx-dz-slide{scroll-snap-align:start;background:#fff;border:1px solid #e2e8f0;border-radius:18px;overflow:hidden;box-shadow:0 6px 20px rgba(15,23,42,0.06);flex-shrink:0}',
+            '.rx-dz-hero{position:relative;width:100%;aspect-ratio:4/3;max-height:330px;background:#f1f5f9;overflow:hidden}',
+            '.rx-dz-hero img{width:100%;height:100%;object-fit:cover;display:block;transition:opacity .2s ease}',
+            '.rx-dz-badge{position:absolute;top:12px;left:12px;background:#dc2626;color:#fff;font-size:11.5px;font-weight:800;padding:4px 10px;border-radius:999px;box-shadow:0 4px 12px rgba(220,38,38,0.32)}',
+            '.rx-dz-thumbs{display:flex;gap:7px;overflow-x:auto;padding:10px 14px 2px;scrollbar-width:none}',
+            '.rx-dz-thumbs::-webkit-scrollbar{display:none}',
+            '.rx-dz-thumbs img{width:48px;height:48px;border-radius:9px;object-fit:cover;border:2px solid #e2e8f0;cursor:pointer;flex-shrink:0}',
+            '.rx-dz-thumbs img.active{border-color:var(--primary,#8b1a1a)}',
+            '.rx-dz-body{padding:12px 14px 14px}',
+            '.rx-dz-title{font-size:16px;font-weight:800;line-height:1.32;color:#0f172a;margin:0 0 6px}',
+            '.rx-dz-price-row{display:flex;align-items:baseline;gap:8px;margin-bottom:8px}',
+            '.rx-dz-price{font-size:21px;font-weight:900;color:var(--primary,#8b1a1a)}',
+            '.rx-dz-old{font-size:13px;color:#94a3b8;text-decoration:line-through;font-weight:600}',
+            '.rx-dz-desc{font-size:12.5px;line-height:1.5;color:#475569;margin:0 0 10px}',
+            '.rx-dz-lbl{font-size:11.5px;font-weight:700;color:#334155;margin:8px 0 5px;display:flex;justify-content:space-between}',
+            '.rx-dz-chips{display:flex;flex-wrap:wrap;gap:6px}',
+            '.rx-dz-chip{display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;border:1.5px solid #e2e8f0;background:#f8fafc;color:#1e293b;font-size:12px;font-weight:600;cursor:pointer}',
+            '.rx-dz-chip.active{border-color:var(--primary,#8b1a1a);background:rgba(139,26,26,0.08);color:var(--primary,#8b1a1a)}',
+            '.rx-dz-chip:disabled{opacity:.38;text-decoration:line-through;cursor:not-allowed}',
+            '.rx-dz-cthumb{width:22px;height:22px;border-radius:5px;object-fit:cover;flex-shrink:0}',
+            '.rx-dz-dot{width:11px;height:11px;border-radius:999px;border:1px solid rgba(0,0,0,.2);flex-shrink:0}',
+            '.rx-dz-qty-bar{display:flex;align-items:center;justify-content:space-between;margin-top:10px;padding-top:10px;border-top:1px solid #f1f5f9}',
+            '.rx-dz-actions{display:flex;gap:7px;margin-top:12px;align-items:stretch}',
+            '.rx-dz-btn{flex:1;padding:10px 10px;border-radius:11px;font-size:12.5px;font-weight:800;cursor:pointer;border:0;display:inline-flex;align-items:center;justify-content:center;gap:5px;text-decoration:none;white-space:nowrap}',
+            '.rx-dz-btn-cart{background:var(--primary,#8b1a1a);color:#fff}',
+            '.rx-dz-btn-buy{background:#0f172a;color:#fff}',
+            '.rx-dz-btn-icon{flex:0 0 auto;width:40px;padding:0;background:#f8fafc;color:#0f172a;border:1px solid #cbd5e1}',
+            '.rx-dz-hint{text-align:center;font-size:11.5px;font-weight:700;color:#64748b;padding:4px 8px 2px}'
+        ].join('\n');
+        document.head.appendChild(st);
+    }
+
+    function escHtmlDz(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]);
+        });
+    }
+
+    window.RX_OPEN_DARAZ_PREVIEW = function (targetProd) {
+        if (!targetProd) return;
+        ensureStyles();
+        ensureDarazStyles();
+        var old = document.getElementById('rxDarazPreviewModal');
+        if (old) old.remove();
+
+        var isBn = false;
+        try { isBn = String(localStorage.getItem('rx_lang') || '').toLowerCase().indexOf('bn') === 0; } catch (e) {}
+
+        var pack = getSameCategoryProducts(targetProd);
+        var items = pack.items;
+        var total = items.length;
+        var currentIdx = 0;
+
+        var bd = document.createElement('div');
+        bd.id = 'rxDarazPreviewModal';
+        bd.className = 'rx-dz-backdrop';
+        bd.innerHTML =
+            '<div class="rx-dz-shell" onclick="event.stopPropagation()">' +
+                '<div class="rx-dz-header">' +
+                    '<div class="rx-dz-cat">' + escHtmlDz(pack.categoryName) + '</div>' +
+                    '<div class="rx-dz-nav">' +
+                        '<button type="button" class="rx-dz-ibtn" id="rxDzPrev" title="Previous">▲</button>' +
+                        '<span class="rx-dz-counter" id="rxDzCount">1 / ' + total + '</span>' +
+                        '<button type="button" class="rx-dz-ibtn" id="rxDzNext" title="Next">▼</button>' +
+                        '<button type="button" class="rx-dz-ibtn" id="rxDzClose" aria-label="Close">&times;</button>' +
+                    '</div>' +
+                '</div>' +
+                '<div class="rx-dz-feed" id="rxDzFeed"></div>' +
+            '</div>';
+
+        var prevBodyOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+
+        var feed = bd.querySelector('#rxDzFeed');
+        var countEl = bd.querySelector('#rxDzCount');
+        var prevBtn = bd.querySelector('#rxDzPrev');
+        var nextBtn = bd.querySelector('#rxDzNext');
+        var slideEls = [];
+
+        function closeModal() {
+            document.removeEventListener('keydown', onKey);
+            document.body.style.overflow = prevBodyOverflow;
+            if (bd.parentNode) bd.remove();
+        }
+
+        function setCounter(i) {
+            currentIdx = Math.max(0, Math.min(total - 1, i));
+            countEl.textContent = (currentIdx + 1) + ' / ' + total;
+            prevBtn.disabled = currentIdx === 0;
+            nextBtn.disabled = currentIdx >= total - 1;
+        }
+
+        function jumpTo(i) {
+            var idx = Math.max(0, Math.min(total - 1, i));
+            if (slideEls[idx] && slideEls[idx].scrollIntoView) {
+                slideEls[idx].scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+            setCounter(idx);
+        }
+
+        function onKey(ev) {
+            if (ev.key === 'Escape') closeModal();
+            else if (ev.key === 'ArrowDown' && currentIdx < total - 1) { ev.preventDefault(); jumpTo(currentIdx + 1); }
+            else if (ev.key === 'ArrowUp' && currentIdx > 0) { ev.preventDefault(); jumpTo(currentIdx - 1); }
+        }
+
+        bd.addEventListener('click', closeModal);
+        bd.querySelector('#rxDzClose').addEventListener('click', closeModal);
+        prevBtn.addEventListener('click', function () { jumpTo(currentIdx - 1); });
+        nextBtn.addEventListener('click', function () { jumpTo(currentIdx + 1); });
+        document.addEventListener('keydown', onKey);
+
+        items.forEach(function (prod, idx) {
+            var variants = normalizeVariants(prod.variants);
+            var images = window.RX_GET_PRODUCT_IMAGES(prod);
+            var basePrice = Number(prod.base_price || prod.price || 0);
+            var flashDisc = Number(prod.flash_sale_price || 0);
+            var saleBase = flashDisc > 0 ? Math.max(0, basePrice - flashDisc) : basePrice;
+            var discPct = (flashDisc > 0 && basePrice > 0) ? Math.round((flashDisc / basePrice) * 100) : 0;
+            var vIdx = 0;
+            var sIdx = 0;
+            var qty = 1;
+
+            if (variants.length && Array.isArray(variants[0].sizes)) {
+                var fi = variants[0].sizes.findIndex(function (s) { return s.stock > 0; });
+                if (fi >= 0) sIdx = fi;
+            }
+
+            var excerpt = stripHtmlExcerpt(prod.description || prod.short_description || '', 170);
+            var firstImg = images[0] || (variants[0] && variants[0].imageUrl) || '';
+            var prodUrl = (window.BRAND && window.BRAND.productUrl) ? window.BRAND.productUrl(prod) : ('/product?id=' + encodeURIComponent(prod.id));
+
+            var slide = document.createElement('article');
+            slide.className = 'rx-dz-slide';
+            slide.setAttribute('data-dz-idx', String(idx));
+            slide.innerHTML =
+                '<div class="rx-dz-hero">' +
+                    (firstImg ? '<img class="dz-main-img" src="' + escHtmlDz(firstImg) + '" alt="' + escHtmlDz(prod.name) + '" loading="' + (idx < 2 ? 'eager' : 'lazy') + '">' : '') +
+                    (discPct > 0 ? '<span class="rx-dz-badge">-' + discPct + '% OFF</span>' : '') +
+                '</div>' +
+                (images.length > 1 ? '<div class="rx-dz-thumbs">' + images.slice(0, 7).map(function (u, i) {
+                    return '<img src="' + escHtmlDz(u) + '" class="' + (i === 0 ? 'active' : '') + '" data-ti="' + i + '" loading="lazy" alt="">';
+                }).join('') + '</div>' : '') +
+                '<div class="rx-dz-body">' +
+                    '<h3 class="rx-dz-title">' + escHtmlDz(prod.name || 'Product') + '</h3>' +
+                    '<div class="rx-dz-price-row">' +
+                        '<span class="rx-dz-price dz-price">৳' + saleBase + '</span>' +
+                        (flashDisc > 0 ? '<span class="rx-dz-old">৳' + basePrice + '</span>' : '') +
+                    '</div>' +
+                    (excerpt ? '<p class="rx-dz-desc">' + escHtmlDz(excerpt) + '</p>' : '') +
+                    '<div class="dz-variants"></div>' +
+                    '<div class="rx-dz-qty-bar">' +
+                        '<span style="font-size:12px;font-weight:700;color:#334155;">' + (isBn ? 'পরিমাণ' : 'Quantity') + '</span>' +
+                        '<div class="rx-vm-qty">' +
+                            '<button type="button" class="dz-qdec">−</button>' +
+                            '<span class="dz-qval">1</span>' +
+                            '<button type="button" class="dz-qinc">+</button>' +
+                        '</div>' +
+                    '</div>' +
+                    '<div class="rx-dz-actions">' +
+                        '<button type="button" class="rx-dz-btn rx-dz-btn-cart dz-add">' + (isBn ? '+ কার্টে যোগ' : '+ Add to Cart') + '</button>' +
+                        '<button type="button" class="rx-dz-btn rx-dz-btn-buy dz-buy">' + (isBn ? '⚡ এখনই কিনুন' : '⚡ Buy Now') + '</button>' +
+                        '<button type="button" class="rx-dz-btn rx-dz-btn-icon dz-share" title="Share Card">' +
+                            '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>' +
+                        '</button>' +
+                        '<a class="rx-dz-btn rx-dz-btn-icon" href="' + escHtmlDz(prodUrl) + '" title="Full Page">↗</a>' +
+                    '</div>' +
+                '</div>';
+
+            var mainImgEl = slide.querySelector('.dz-main-img');
+            var priceEl = slide.querySelector('.dz-price');
+            var varWrap = slide.querySelector('.dz-variants');
+            var qValEl = slide.querySelector('.dz-qval');
+
+            function currentPrice() {
+                var v = variants[vIdx];
+                var sz = (v && v.sizes && v.sizes[sIdx]) ? v.sizes[sIdx] : null;
+                return saleBase + (sz ? Number(sz.extraPrice || 0) : 0);
+            }
+
+            function renderVariants() {
+                var html = '';
+                var showColors = variants.length > 1 || (variants.length === 1 && variants[0].colorName && variants[0].colorName.toLowerCase() !== 'default');
+                if (showColors) {
+                    html += '<div class="rx-dz-lbl"><span>' + (isBn ? 'কালার' : 'Color') + '</span><span>' + escHtmlDz(variants[vIdx].colorName) + '</span></div><div class="rx-dz-chips">';
+                    variants.forEach(function (v, i) {
+                        var icon = v.imageUrl
+                            ? '<img class="rx-dz-cthumb" src="' + escHtmlDz(v.imageUrl) + '" alt="">'
+                            : '<span class="rx-dz-dot" style="background:' + escHtmlDz(v.colorHex || '#334155') + '"></span>';
+                        html += '<button type="button" class="rx-dz-chip' + (i === vIdx ? ' active' : '') + '" data-vi="' + i + '">' + icon + '<span>' + escHtmlDz(v.colorName) + '</span></button>';
+                    });
+                    html += '</div>';
+                }
+                var sizes = (variants[vIdx] && Array.isArray(variants[vIdx].sizes)) ? variants[vIdx].sizes : [];
+                var showSizes = sizes.length > 1 || (sizes.length === 1 && sizes[0].size && sizes[0].size.toLowerCase() !== 'std');
+                if (showSizes) {
+                    html += '<div class="rx-dz-lbl"><span>' + (isBn ? 'সাইজ' : 'Size') + '</span><span>' + escHtmlDz(sizes[sIdx] ? sizes[sIdx].size : '') + '</span></div><div class="rx-dz-chips">';
+                    sizes.forEach(function (s, i) {
+                        html += '<button type="button" class="rx-dz-chip' + (i === sIdx ? ' active' : '') + '" data-si="' + i + '"' + (s.stock <= 0 ? ' disabled' : '') + '>' + escHtmlDz(s.size) + '</button>';
+                    });
+                    html += '</div>';
+                }
+                varWrap.innerHTML = html;
+                priceEl.textContent = '৳' + currentPrice();
+
+                varWrap.querySelectorAll('[data-vi]').forEach(function (b) {
+                    b.addEventListener('click', function () {
+                        vIdx = Number(b.getAttribute('data-vi'));
+                        var nextSz = (variants[vIdx] && variants[vIdx].sizes) || [];
+                        var nfi = nextSz.findIndex(function (s) { return s.stock > 0; });
+                        sIdx = nfi >= 0 ? nfi : 0;
+                        if (mainImgEl && variants[vIdx].imageUrl) mainImgEl.src = variants[vIdx].imageUrl;
+                        if (window.RX_UX) window.RX_UX.haptic('tap');
+                        renderVariants();
+                    });
+                });
+                varWrap.querySelectorAll('[data-si]').forEach(function (b) {
+                    b.addEventListener('click', function () {
+                        sIdx = Number(b.getAttribute('data-si'));
+                        if (window.RX_UX) window.RX_UX.haptic('tap');
+                        renderVariants();
+                    });
+                });
+            }
+
+            if (images.length > 1) {
+                slide.querySelectorAll('.rx-dz-thumbs img').forEach(function (im) {
+                    im.addEventListener('click', function () {
+                        var ti = Number(im.getAttribute('data-ti'));
+                        if (mainImgEl && images[ti]) mainImgEl.src = images[ti];
+                        slide.querySelectorAll('.rx-dz-thumbs img').forEach(function (x) { x.classList.toggle('active', x === im); });
+                    });
+                });
+            }
+
+            slide.querySelector('.dz-qdec').addEventListener('click', function () { if (qty > 1) { qty--; qValEl.textContent = String(qty); } });
+            slide.querySelector('.dz-qinc').addEventListener('click', function () { qty++; qValEl.textContent = String(qty); });
+
+            function buildChoice() {
+                var v = variants[vIdx];
+                var sz = (v && v.sizes && v.sizes[sIdx]) ? v.sizes[sIdx] : null;
+                var img = (v && v.imageUrl) || images[0] || '';
+                return {
+                    product: prod,
+                    color: v ? v.colorName : '',
+                    size: sz ? sz.size : '',
+                    price: currentPrice(),
+                    quantity: qty,
+                    image: (typeof window.getImgThumb === 'function') ? window.getImgThumb(img) : img
+                };
+            }
+
+            var addBtn = slide.querySelector('.dz-add');
+            addBtn.addEventListener('click', function () {
+                var ch = buildChoice();
+                defaultCommitToCart(ch);
+                if (window.RX_UX) {
+                    window.RX_UX.flyToCart(addBtn, ch.image);
+                    window.RX_UX.haptic('success');
+                }
+                var orig = addBtn.textContent;
+                addBtn.textContent = isBn ? '✓ যোগ হয়েছে!' : '✓ Added!';
+                setTimeout(function () { addBtn.textContent = orig; }, 1300);
+            });
+
+            slide.querySelector('.dz-buy').addEventListener('click', function () {
+                var ch = buildChoice();
+                defaultCommitToCart(ch);
+                if (window.RX_UX) window.RX_UX.haptic('success');
+                window.location.href = (window.BRAND && window.BRAND.url) ? window.BRAND.url('/checkout') : '/checkout';
+            });
+
+            slide.querySelector('.dz-share').addEventListener('click', function () {
+                if (window.RX_UX && typeof window.RX_UX.openShareStudio === 'function') {
+                    window.RX_UX.openShareStudio({
+                        mode: 'product',
+                        product: prod,
+                        activeImage: (mainImgEl && (mainImgEl.currentSrc || mainImgEl.src)) || firstImg,
+                        url: window.location.origin + prodUrl
+                    });
+                }
+            });
+
+            renderVariants();
+            feed.appendChild(slide);
+            slideEls.push(slide);
+
+            if (idx === 0 && total > 1) {
+                var hint = document.createElement('div');
+                hint.className = 'rx-dz-hint';
+                hint.textContent = isBn ? '↓ একই ক্যাটাগরির আরও পণ্য দেখতে নিচে স্ক্রল করুন' : '↓ Scroll down for more in this category';
+                feed.appendChild(hint);
+            }
+        });
+
+        // Keep top counter synced while scrolling through category feed
+        if (typeof IntersectionObserver !== 'undefined') {
+            var io = new IntersectionObserver(function (entries) {
+                entries.forEach(function (entry) {
+                    if (entry.isIntersecting && entry.intersectionRatio >= 0.45) {
+                        var di = Number(entry.target.getAttribute('data-dz-idx') || 0);
+                        setCounter(di);
+                    }
+                });
+            }, { root: feed, threshold: [0.45, 0.7] });
+            slideEls.forEach(function (el) { io.observe(el); });
+        }
+
+        setCounter(0);
+        document.body.appendChild(bd);
+    };
+
+    // Global 450ms Long-Press on any product card across Home/Shop/Product/Cart opens the Daraz-style category feed.
     function initCardLongPress() {
         if (window.__rxCardLpBound) return;
         window.__rxCardLpBound = true;
@@ -549,7 +964,7 @@
             if (ev.button !== undefined && ev.button !== 0) return;
             var target = ev.target;
             if (!target || !target.closest) return;
-            if (target.closest('#rxVariantModal, #rxAiPanel, #rxSupportDockRoot, button, input, select, textarea')) return;
+            if (target.closest('#rxVariantModal, #rxDarazPreviewModal, #rxAiPanel, #rxSupportDockRoot, button, input, select, textarea')) return;
             var card = target.closest('.product-card, .v3-card, .v3-mega-card, a[href*="/product?id="], a[href*="product.html?id="]');
             if (!card) return;
             var pid = extractProductIdFromCard(card);
@@ -564,7 +979,11 @@
                 if (!prod) return;
                 firedLongPress = true;
                 try { if (navigator.vibrate) navigator.vibrate(18); } catch (e) {}
-                window.RX_OPEN_VARIANT_PICKER(prod, { mode: 'cart', forceModal: true, onConfirm: defaultCommitToCart });
+                if (typeof window.RX_OPEN_DARAZ_PREVIEW === 'function') {
+                    window.RX_OPEN_DARAZ_PREVIEW(prod);
+                } else {
+                    window.RX_OPEN_VARIANT_PICKER(prod, { mode: 'cart', forceModal: true, onConfirm: defaultCommitToCart });
+                }
             }, 450);
         }
 
