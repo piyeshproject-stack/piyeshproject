@@ -168,5 +168,14 @@ func TestPaymentStatusAndSecurityGuards(t *testing.T) {
 	if !IsSafePublicOrderLookup("SELECT o.*, b.name as brand_name FROM orders o LEFT JOIN brands b ON b.id = o.brand_id WHERE (o.id = ? OR o.order_group_id = ?) AND o.customer_phone = ?", []any{"ORD1", "ORD1", "017"}) {
 		t.Fatalf("must allow valid parameterized public order tracking lookup")
 	}
+
+	// 5. PHP-compatible PBKDF2-SHA256 hash & verify roundtrip (master_admin.json / staff.json)
+	pb := hashSecretPbkdf2("TestPass123!")
+	if !verifyPasswordNative("TestPass123!", pb) {
+		t.Fatalf("expected valid PBKDF2 password verification")
+	}
+	if verifyPasswordNative("WrongPass", pb) {
+		t.Fatalf("expected wrong PBKDF2 password rejection")
+	}
 	_ = os2
 }

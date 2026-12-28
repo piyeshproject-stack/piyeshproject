@@ -173,54 +173,84 @@ func HandleAdminLoginNative(ctx context.Context, d1 *D1Client, r *http.Request, 
 		user = strings.TrimSpace(strVal(body["email"]))
 	}
 	pass := strVal(body["password"])
+	securityPin := strings.TrimSpace(strVal(body["security_pin"]))
+	if securityPin == "" {
+		securityPin = strings.TrimSpace(strVal(body["pin"]))
+	}
 	ip := clientIPFromRequest(r)
-
-	envUser := strings.TrimSpace(os.Getenv("ADMIN_USERNAME"))
-	envPass := os.Getenv("ADMIN_PASSWORD")
 
 	authed := false
 	role := "admin"
 	sub := user
 	var perms any = []string{"*"}
 
-	if envUser != "" && envPass != "" && strings.EqualFold(user, envUser) && subtle.ConstantTimeCompare([]byte(pass), []byte(envPass)) == 1 {
-		authed = true
-		role = "master_admin"
-	} else if d1 != nil && d1.Enabled() && user != "" && pass != "" {
-		// D1 admins schema uses (id, email, password_hash, created_at) — never a `username` column.
-		rows, qErr := d1.Query(ctx, "SELECT id, email, password_hash FROM admins WHERE lower(email) = ? LIMIT 1", []any{strings.ToLower(user)})
-		if qErr == nil && len(rows) > 0 {
-			storedHash := strVal(rows[0]["password_hash"])
-			if storedHash != "" && verifyPasswordNative(pass, storedHash) {
-				authed = true
-				role = "master_admin"
-				if idStr := strVal(rows[0]["id"]); idStr != "" {
-					sub = idStr
+	// 1. Check locked private-storage master_admin.json FIRST (strictly 1 Master Admin per site).
+	//    When master_admin.json exists, bootstrap NEVER runs again until explicitly deleted!
+	masterRec := readMasterAdminFile()
+	if masterRec != nil {
+		if strings.EqualFold(user, strings.TrimSpace(masterRec.Username)) && verifyPasswordNative(pass, masterRec.PasswordHash) {
+			if strings.TrimSpace(masterRec.PinHash) != "" {
+				if securityPin == "" {
+					return http.StatusUnauthorized, "application/json", []byte(`{"success":false,"require_pin":true,"error":"🔐 ২য় ধাপ: আপনার Master Security PIN দিন।"}`)
 				}
+				if verifyPasswordNative(securityPin, masterRec.PinHash) {
+					authed = true
+				}
+			} else {
+				authed = true
+			}
+			if authed {
+				role = "master_admin"
+				sub = "master_admin"
+				user = masterRec.Username
 			}
 		}
-
-		// First-Time Master Admin Bootstrap: if admins table is empty or only holds the default
-		// seeded placeholder (admin@example.com / admin_1), promote the first login (>=4 chars) to Master Admin.
-		if !authed && len(pass) >= 4 {
-			allRows, bErr := d1.Query(ctx, "SELECT id, email FROM admins LIMIT 5", nil)
-			if bErr == nil {
-				needsBootstrap := len(allRows) == 0
-				if !needsBootstrap {
-					needsBootstrap = true
-					for _, row := range allRows {
-						rowEmail := strings.ToLower(strings.TrimSpace(strVal(row["email"])))
-						rowID := strings.TrimSpace(strVal(row["id"]))
-						if rowEmail != "admin@example.com" && rowID != "admin_1" {
-							needsBootstrap = false
-							break
-						}
+	} else {
+		// 2. No master_admin.json yet: check OS env / D1 admins / 1-time bootstrap
+		envUser := strings.TrimSpace(os.Getenv("ADMIN_USERNAME"))
+		envPass := os.Getenv("ADMIN_PASSWORD")
+		if envUser != "" && envPass != "" && strings.EqualFold(user, envUser) && subtle.ConstantTimeCompare([]byte(pass), []byte(envPass)) == 1 {
+			authed = true
+			role = "master_admin"
+			sub = "master_admin"
+		} else if d1 != nil && d1.Enabled() && user != "" && pass != "" {
+			rows, qErr := d1.Query(ctx, "SELECT id, email, password_hash FROM admins WHERE lower(email) = ? LIMIT 1", []any{strings.ToLower(user)})
+			if qErr == nil && len(rows) > 0 {
+				storedHash := strVal(rows[0]["password_hash"])
+				if storedHash != "" && verifyPasswordNative(pass, storedHash) {
+					authed = true
+					role = "master_admin"
+					if idStr := strVal(rows[0]["id"]); idStr != "" {
+						sub = idStr
 					}
 				}
-				if needsBootstrap {
-					_, _ = d1.Query(ctx, "DELETE FROM admins WHERE lower(email) = 'admin@example.com' OR id = 'admin_1'", nil)
-					_, insErr := d1.Query(ctx, "INSERT OR REPLACE INTO admins (id, email, password_hash) VALUES ('master_admin', ?, ?)", []any{strings.ToLower(user), pass})
-					if insErr == nil {
+			}
+			// 1-time Master Admin Bootstrap ONLY when NO Master Admin exists in master_admin.json or D1
+			if !authed && len(pass) >= 4 {
+				allRows, bErr := d1.Query(ctx, "SELECT id, email FROM admins LIMIT 5", nil)
+				if bErr == nil {
+					needsBootstrap := len(allRows) == 0
+					if !needsBootstrap {
+						needsBootstrap = true
+						for _, row := range allRows {
+							rowEmail := strings.ToLower(strings.TrimSpace(strVal(row["email"])))
+							rowID := strings.TrimSpace(strVal(row["id"]))
+							if rowEmail != "admin@example.com" && rowID != "admin_1" {
+								needsBootstrap = false
+								break
+							}
+						}
+					}
+					if needsBootstrap {
+						pwHash := hashSecretPbkdf2(pass)
+						_, _ = d1.Query(ctx, "DELETE FROM admins WHERE lower(email) = 'admin@example.com' OR id = 'admin_1'", nil)
+						_, _ = d1.Query(ctx, "INSERT OR REPLACE INTO admins (id, email, password_hash) VALUES ('master_admin', ?, ?)", []any{strings.ToLower(user), pwHash})
+						_ = writeMasterAdminFile(&MasterAdminRecord{
+							Username:     strings.ToLower(user),
+							PasswordHash: pwHash,
+							TokenVersion: 1,
+							CreatedAt:    time.Now().UTC().Format(time.RFC3339),
+						})
 						authed = true
 						role = "master_admin"
 						sub = "master_admin"

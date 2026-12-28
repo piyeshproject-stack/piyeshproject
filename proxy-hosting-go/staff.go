@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -124,6 +125,65 @@ func randomHex(nBytes int) string {
 	return hex.EncodeToString(b)
 }
 
+// MasterAdminRecord stores the single locked Master Admin account in master_admin.json
+// (compatible with the PHP proxy engine's PBKDF2-SHA256 format).
+type MasterAdminRecord struct {
+	Username       string `json:"username"`
+	PasswordHash   string `json:"password_hash"`
+	PinHash        string `json:"pin_hash,omitempty"`
+	TelegramChatID string `json:"telegram_chat_id,omitempty"`
+	TokenVersion   int    `json:"token_version,omitempty"`
+	CreatedAt      string `json:"created_at,omitempty"`
+}
+
+func readMasterAdminFile() *MasterAdminRecord {
+	privateStoreMu.Lock()
+	defer privateStoreMu.Unlock()
+	var rec MasterAdminRecord
+	if err := readPrivateJSONLocked("master_admin.json", &rec); err != nil {
+		return nil
+	}
+	if strings.TrimSpace(rec.Username) == "" || strings.TrimSpace(rec.PasswordHash) == "" {
+		return nil
+	}
+	return &rec
+}
+
+func writeMasterAdminFile(rec *MasterAdminRecord) error {
+	privateStoreMu.Lock()
+	defer privateStoreMu.Unlock()
+	return writePrivateJSONLocked("master_admin.json", rec)
+}
+
+// hashSecretPbkdf2 emits PHP-compatible "saltHex:hashHex" (SHA-256, 100k iters, 32-byte key = 64 hex chars).
+func hashSecretPbkdf2(plain string) string {
+	salt := make([]byte, 16)
+	_, _ = rand.Read(salt)
+	key, err := pbkdf2.Key(sha256.New, plain, salt, 100000, 32)
+	if err != nil {
+		return hashPasswordNative(plain)
+	}
+	return hex.EncodeToString(salt) + ":" + hex.EncodeToString(key)
+}
+
+func verifySecretPbkdf2(plain, stored string) bool {
+	parts := strings.SplitN(stored, ":", 2)
+	if len(parts) != 2 {
+		return false
+	}
+	saltBin, err := hex.DecodeString(strings.TrimSpace(parts[0]))
+	if err != nil || len(saltBin) == 0 {
+		return false
+	}
+	wantHex := strings.ToLower(strings.TrimSpace(parts[1]))
+	calc, err := pbkdf2.Key(sha256.New, plain, saltBin, 100000, len(wantHex)/2)
+	if err != nil {
+		return false
+	}
+	gotHex := hex.EncodeToString(calc)
+	return subtle.ConstantTimeCompare([]byte(gotHex), []byte(wantHex)) == 1
+}
+
 func hashPasswordNative(plain string) string {
 	salt := randomHex(16)
 	sum := sha256.Sum256([]byte(salt + ":" + plain))
@@ -142,6 +202,10 @@ func verifyPasswordNative(plain, stored string) bool {
 		sum := sha256.Sum256([]byte(parts[1] + ":" + plain))
 		got := hex.EncodeToString(sum[:])
 		return subtle.ConstantTimeCompare([]byte(got), []byte(parts[2])) == 1
+	}
+	// PHP hash_pbkdf2('sha256', ..., 100000, 64, false) format: "<saltHex>:<hashHex>"
+	if strings.Contains(stored, ":") {
+		return verifySecretPbkdf2(plain, stored)
 	}
 	return subtle.ConstantTimeCompare([]byte(plain), []byte(stored)) == 1
 }
