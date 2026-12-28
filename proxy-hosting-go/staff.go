@@ -63,8 +63,16 @@ type AdminSessionRecord struct {
 	Role      string `json:"role"`
 	IP        string `json:"ip"`
 	UALabel   string `json:"ua_label"`
+	UAHash    string `json:"ua_hash,omitempty"`
 	CreatedAt string `json:"created_at"`
 	ExpiresAt int64  `json:"expires_at"`
+}
+
+// LoginRateLimitEntry tracks brute-force failed login counts per IP (login_rl.json).
+type LoginRateLimitEntry struct {
+	Fails     int   `json:"fails"`
+	ResetAt   int64 `json:"reset_at"`
+	LockUntil int64 `json:"lock_until"`
 }
 
 // TelegramConfigRecord persists Telegram 2FA bot configuration (telegram_config.json).
@@ -283,7 +291,120 @@ func appendAuditLogLocked(actor, role, action, target, details, ip string) {
 	_ = writePrivateJSONLocked("staff_logs.json", logs)
 }
 
-func recordAdminSession(jti, sub, role, ip, ua string, expiresAt int64) {
+func clientUaHashFromRequest(r *http.Request) string {
+	ua := "unknown"
+	if r != nil {
+		if trimmed := strings.TrimSpace(r.UserAgent()); trimmed != "" {
+			ua = trimmed
+		}
+	}
+	sum := sha256.Sum256([]byte(ua))
+	// Match PHP getClientUaHash(): first 24 hex chars of sha256(trimmed User-Agent).
+	return hex.EncodeToString(sum[:])[:24]
+}
+
+// readOrCreateSigningSecret mirrors PHP getServerSigningSecret() using secret.key.
+func readOrCreateSigningSecret() string {
+	privateStoreMu.Lock()
+	defer privateStoreMu.Unlock()
+	keyPath := filepath.Join(privateDataDir(), "secret.key")
+	if b, err := os.ReadFile(keyPath); err == nil {
+		if k := strings.TrimSpace(string(b)); len(k) >= 32 {
+			return k
+		}
+	}
+	newKey := randomHex(32)
+	tmp := keyPath + ".tmp"
+	if err := os.WriteFile(tmp, []byte(newKey), 0600); err == nil {
+		_ = os.Rename(tmp, keyPath)
+	}
+	return newKey
+}
+
+func rotateSigningSecretLocked() string {
+	keyPath := filepath.Join(privateDataDir(), "secret.key")
+	newKey := randomHex(32)
+	tmp := keyPath + ".tmp"
+	if err := os.WriteFile(tmp, []byte(newKey), 0600); err == nil {
+		_ = os.Rename(tmp, keyPath)
+	}
+	return newKey
+}
+
+func appendAuditLogNative(actor, role, action, target, details, ip string) {
+	privateStoreMu.Lock()
+	defer privateStoreMu.Unlock()
+	appendAuditLogLocked(actor, role, action, target, details, ip)
+}
+
+func checkLoginRateLimit(ip string) (bool, int64) {
+	privateStoreMu.Lock()
+	defer privateStoreMu.Unlock()
+	var rlMap map[string]LoginRateLimitEntry
+	_ = readPrivateJSONLocked("login_rl.json", &rlMap)
+	if rlMap == nil {
+		return false, 0
+	}
+	nowSec := time.Now().Unix()
+	changed := false
+	for k, e := range rlMap {
+		if e.ResetAt < nowSec && e.LockUntil < nowSec {
+			delete(rlMap, k)
+			changed = true
+		}
+	}
+	if changed {
+		_ = writePrivateJSONLocked("login_rl.json", rlMap)
+	}
+	if rec, ok := rlMap[ip]; ok && rec.LockUntil > nowSec {
+		return true, rec.LockUntil - nowSec
+	}
+	return false, 0
+}
+
+func recordLoginFailure(ip, actor string) {
+	privateStoreMu.Lock()
+	defer privateStoreMu.Unlock()
+	var rlMap map[string]LoginRateLimitEntry
+	_ = readPrivateJSONLocked("login_rl.json", &rlMap)
+	if rlMap == nil {
+		rlMap = make(map[string]LoginRateLimitEntry)
+	}
+	nowSec := time.Now().Unix()
+	rec := rlMap[ip]
+	fails := 1
+	if rec.ResetAt > nowSec {
+		fails = rec.Fails + 1
+	}
+	var lockUntil int64
+	if fails >= 5 {
+		// Mirror PHP brute-force rule: 5 failures within 300s lock the IP for 300s.
+		lockUntil = nowSec + 300
+		fails = 0
+	}
+	rlMap[ip] = LoginRateLimitEntry{
+		Fails:     fails,
+		ResetAt:   nowSec + 300,
+		LockUntil: lockUntil,
+	}
+	_ = writePrivateJSONLocked("login_rl.json", rlMap)
+	appendAuditLogLocked(actor, "anonymous", "LOGIN_FAILED", "admin-login", fmt.Sprintf("Failed attempts: %d", fails), ip)
+}
+
+func clearLoginRateLimit(ip string) {
+	privateStoreMu.Lock()
+	defer privateStoreMu.Unlock()
+	var rlMap map[string]LoginRateLimitEntry
+	if err := readPrivateJSONLocked("login_rl.json", &rlMap); err != nil || rlMap == nil {
+		return
+	}
+	if _, ok := rlMap[ip]; ok {
+		delete(rlMap, ip)
+		_ = writePrivateJSONLocked("login_rl.json", rlMap)
+	}
+}
+
+func recordAdminSession(jti, sub, role, ip, ua, uaHash string, expiresAt int64) {
 	privateStoreMu.Lock()
 	defer privateStoreMu.Unlock()
 	var sessions []AdminSessionRecord
@@ -301,6 +422,7 @@ func recordAdminSession(jti, sub, role, ip, ua string, expiresAt int64) {
 		Role:      role,
 		IP:        ip,
 		UALabel:   ua,
+		UAHash:    uaHash,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 		ExpiresAt: expiresAt,
 	}}, kept...)
@@ -308,6 +430,81 @@ func recordAdminSession(jti, sub, role, ip, ua string, expiresAt int64) {
 		kept = kept[:100]
 	}
 	_ = writePrivateJSONLocked("admin_sessions.json", kept)
+}
+
+// verifySessionAndVersion mirrors PHP verifyAdminToken()'s server-side checks:
+// active jti in admin_sessions.json, optional UA hash binding, and live token_version.
+func verifySessionAndVersion(claims map[string]any, r *http.Request) bool {
+	jti := strings.TrimSpace(strVal(claims["jti"]))
+	if jti == "" {
+		return false
+	}
+	privateStoreMu.Lock()
+	defer privateStoreMu.Unlock()
+	var sessions []AdminSessionRecord
+	if err := readPrivateJSONLocked("admin_sessions.json", &sessions); err != nil {
+		return false
+	}
+	nowMs := time.Now().UnixMilli()
+	var matched *AdminSessionRecord
+	for i := range sessions {
+		if sessions[i].JTI == jti && sessions[i].ExpiresAt > nowMs {
+			matched = &sessions[i]
+			break
+		}
+	}
+	if matched == nil {
+		return false
+	}
+	if matched.UAHash != "" && r != nil {
+		want := clientUaHashFromRequest(r)
+		if subtle.ConstantTimeCompare([]byte(matched.UAHash), []byte(want)) != 1 {
+			return false
+		}
+	}
+	role := strings.ToLower(strings.TrimSpace(strVal(claims["role"])))
+	tv := 1
+	if f, ok := toFloat(claims["tv"]); ok && int(f) > 0 {
+		tv = int(f)
+	}
+	sid := strings.TrimSpace(strVal(claims["sid"]))
+	if role == "staff" && sid != "" {
+		var staffList []StaffRecord
+		if err := readPrivateJSONLocked("staff.json", &staffList); err != nil {
+			return false
+		}
+		var st *StaffRecord
+		for i := range staffList {
+			if staffList[i].ID == sid {
+				st = &staffList[i]
+				break
+			}
+		}
+		if st == nil || !st.IsActive {
+			return false
+		}
+		curTV := st.TokenVersion
+		if curTV <= 0 {
+			curTV = 1
+		}
+		if curTV != tv {
+			return false
+		}
+		// Refresh live staff permissions so Admin edits take effect without re-login.
+		claims["permissions"] = st.Permissions
+		return true
+	}
+	var master MasterAdminRecord
+	if err := readPrivateJSONLocked("master_admin.json", &master); err == nil && strings.TrimSpace(master.Username) != "" {
+		curTV := master.TokenVersion
+		if curTV <= 0 {
+			curTV = 1
+		}
+		if curTV != tv {
+			return false
+		}
+	}
+	return true
 }
 
 func authenticateStaffAccount(email, pass, ip string) (*StaffRecord, bool) {
@@ -724,9 +921,10 @@ func createOtpChallengeNative(meta OtpChallengeRecord) (challengeID, otp string,
 	return challengeID, otp, expiresIn, nil
 }
 
-func verifyOtpChallengeNative(challengeID, otpCode string) (*OtpChallengeRecord, string) {
+func verifyOtpChallengeNative(challengeID, otpCode, expectedPurpose string) (*OtpChallengeRecord, string) {
 	challengeID = strings.TrimSpace(challengeID)
 	otpCode = strings.TrimSpace(otpCode)
+	expectedPurpose = strings.TrimSpace(expectedPurpose)
 	if challengeID == "" || otpCode == "" {
 		return nil, "OTP কোড প্রদান করুন।"
 	}
@@ -746,6 +944,12 @@ func verifyOtpChallengeNative(challengeID, otpCode string) (*OtpChallengeRecord,
 		if c.ChallengeID == challengeID {
 			if c.Attempts >= 5 {
 				errMsg = "অনেকবার ভুল OTP দেওয়া হয়েছে। আবার লগইন করুন।"
+				continue
+			}
+			// Isolate sensitive action OTPs (e.g. delete_master) from login verification.
+			if (expectedPurpose != "" && c.Purpose != expectedPurpose) || (expectedPurpose == "" && c.Purpose == "delete_master") {
+				errMsg = "এই OTP কোডটি এই কাজের জন্য প্রযোজ্য নয়।"
+				remaining = append(remaining, c)
 				continue
 			}
 			if verifyPasswordNative(otpCode, c.OTPHash) {
@@ -968,10 +1172,71 @@ func HandleMasterSecurityNative(ctx context.Context, d1 *D1Client, client *http.
 
 	case "revoke_all":
 		privateStoreMu.Lock()
+		var master MasterAdminRecord
+		if err := readPrivateJSONLocked("master_admin.json", &master); err == nil && strings.TrimSpace(master.Username) != "" {
+			if master.TokenVersion <= 0 {
+				master.TokenVersion = 1
+			}
+			master.TokenVersion++
+			master.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+			_ = writePrivateJSONLocked("master_admin.json", &master)
+		}
 		_ = writePrivateJSONLocked("admin_sessions.json", []AdminSessionRecord{})
-		appendAuditLogLocked(actor, "master_admin", "REVOKE_ALL_SESSIONS", "admin_sessions.json", "Cleared active sessions", ip)
+		// Rotate signing key too so all previously issued tokens die immediately (PHP parity).
+		_ = rotateSigningSecretLocked()
+		appendAuditLogLocked(actor, "master_admin", "REVOKE_ALL_SESSIONS", "admin_sessions.json", "Cleared sessions, rotated secret & bumped token_version", ip)
 		privateStoreMu.Unlock()
-		return jsonOut(http.StatusOK, map[string]any{"success": true, "message": "All devices signed out"})
+		return jsonOut(http.StatusOK, map[string]any{"success": true, "message": "সকল ডিভাইস থেকে লগআউট সম্পন্ন হয়েছে!"})
+
+	case "request_delete_otp":
+		curPass := strVal(body["current_password"])
+		if !verifyMasterPassword(ctx, d1, claims, curPass) {
+			return jsonOut(http.StatusUnauthorized, map[string]any{"success": false, "error": "বর্তমান Master পাসওয়ার্ড সঠিক নয়।"})
+		}
+		botTok, masterChatID, _ := getTelegram2FaConfigNative(ctx, d1)
+		if botTok == "" || masterChatID == "" {
+			return jsonOut(http.StatusServiceUnavailable, map[string]any{"success": false, "error": "Master Telegram 2FA কনফিগার করা নেই!"})
+		}
+		master := readMasterAdminFile()
+		targetUser := actor
+		if master != nil && strings.TrimSpace(master.Username) != "" {
+			targetUser = master.Username
+		}
+		chID, otp, _, err := createOtpChallengeNative(OtpChallengeRecord{
+			Purpose:  "delete_master",
+			Username: targetUser,
+			Role:     "master_admin",
+		})
+		if err != nil {
+			return jsonOut(http.StatusInternalServerError, map[string]any{"success": false, "error": "OTP চ্যালেঞ্জ তৈরি করা যায়নি।"})
+		}
+		siteLabel := strings.Split(envStr("ALLOWED_SITE_URL", "Admin Panel"), ",")[0]
+		if err := sendTelegramOtpNative(client, botTok, masterChatID, otp, "DELETE Master Admin ID", targetUser, ip, siteLabel); err != nil {
+			return jsonOut(http.StatusBadGateway, map[string]any{"success": false, "error": err.Error()})
+		}
+		return jsonOut(http.StatusOK, map[string]any{"success": true, "challenge_id": chID, "message": "Master ID ডিলিটের OTP আপনার Telegram-এ পাঠানো হয়েছে।"})
+
+	case "delete_master":
+		curPass := strVal(body["current_password"])
+		if !verifyMasterPassword(ctx, d1, claims, curPass) {
+			return jsonOut(http.StatusUnauthorized, map[string]any{"success": false, "error": "বর্তমান Master পাসওয়ার্ড সঠিক নয়।"})
+		}
+		chRec, errMsg := verifyOtpChallengeNative(strVal(body["challenge_id"]), strVal(body["otp_code"]), "delete_master")
+		if chRec == nil {
+			return jsonOut(http.StatusUnauthorized, map[string]any{"success": false, "error": errMsg})
+		}
+		privateStoreMu.Lock()
+		var master MasterAdminRecord
+		_ = readPrivateJSONLocked("master_admin.json", &master)
+		deletedUser := master.Username
+		if deletedUser == "" {
+			deletedUser = actor
+		}
+		_ = os.Remove(filepath.Join(privateDataDir(), "master_admin.json"))
+		_ = writePrivateJSONLocked("admin_sessions.json", []AdminSessionRecord{})
+		appendAuditLogLocked(actor, "master_admin", "MASTER_DELETED", deletedUser, "Master Admin ID deleted — 1-time bootstrap unlocked", ip)
+		privateStoreMu.Unlock()
+		return jsonOut(http.StatusOK, map[string]any{"success": true, "message": "Master Admin ID ডিলিট করা হয়েছে। এখন ১ বার নতুন Master Admin সেট করা যাবে।"})
 
 	case "save_telegram":
 		curPass := strVal(body["current_password"])
@@ -1104,7 +1369,7 @@ func HandleMasterSecurityNative(ctx context.Context, d1 *D1Client, client *http.
 		_ = writePrivateJSONLocked("admin_sessions.json", []AdminSessionRecord{})
 		appendAuditLogLocked(actor, "master_admin", "UPDATE_MASTER_SECURITY", newUser, "Updated Master credentials", ip)
 		privateStoreMu.Unlock()
-		recordAdminSession(jti, newUser, "master_admin", ip, uaLabelFromRequest(r), exp)
+		recordAdminSession(jti, newUser, "master_admin", ip, uaLabelFromRequest(r), clientUaHashFromRequest(r), exp)
 
 		return jsonOut(http.StatusOK, map[string]any{
 			"success":    true,

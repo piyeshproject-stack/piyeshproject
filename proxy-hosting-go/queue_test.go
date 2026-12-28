@@ -178,21 +178,43 @@ func TestPaymentStatusAndSecurityGuards(t *testing.T) {
 		t.Fatalf("expected wrong PBKDF2 password rejection")
 	}
 
-	// 6. Single-use OTP challenge roundtrip
+	// 6. Single-use OTP challenge roundtrip + purpose isolation (delete_master rejected on login)
 	tmpDir := t.TempDir()
 	t.Setenv("PRIVATE_DATA_DIR", tmpDir)
 	chID, otp, _, err := createOtpChallengeNative(OtpChallengeRecord{Purpose: "login_master", Username: "m@example.com", Role: "master_admin"})
 	if err != nil || chID == "" || len(otp) != 6 {
 		t.Fatalf("expected 6-digit OTP challenge, got err=%v otp=%q", err, otp)
 	}
-	if rec, _ := verifyOtpChallengeNative(chID, "000000"); rec != nil && otp != "000000" {
+	if rec, _ := verifyOtpChallengeNative(chID, "000000", ""); rec != nil && otp != "000000" {
 		t.Fatalf("expected wrong OTP rejection")
 	}
-	if rec, msg := verifyOtpChallengeNative(chID, otp); rec == nil {
+	if rec, msg := verifyOtpChallengeNative(chID, otp, ""); rec == nil {
 		t.Fatalf("expected valid OTP acceptance, got msg=%s", msg)
 	}
-	if rec, _ := verifyOtpChallengeNative(chID, otp); rec != nil {
+	if rec, _ := verifyOtpChallengeNative(chID, otp, ""); rec != nil {
 		t.Fatalf("expected consumed OTP reuse rejection")
+	}
+	delID, delOTP, _, err := createOtpChallengeNative(OtpChallengeRecord{Purpose: "delete_master", Username: "m@example.com", Role: "master_admin"})
+	if err != nil {
+		t.Fatalf("expected delete_master challenge, got err=%v", err)
+	}
+	if rec, _ := verifyOtpChallengeNative(delID, delOTP, ""); rec != nil {
+		t.Fatalf("expected delete_master OTP to be rejected on login path")
+	}
+	if rec, msg := verifyOtpChallengeNative(delID, delOTP, "delete_master"); rec == nil {
+		t.Fatalf("expected delete_master OTP acceptance for delete_master purpose, got msg=%s", msg)
+	}
+
+	// 7. Brute-force login rate limit (5 fails -> 300s lockout)
+	for i := 0; i < 5; i++ {
+		recordLoginFailure("203.0.113.9", "tester")
+	}
+	if locked, waitSec := checkLoginRateLimit("203.0.113.9"); !locked || waitSec <= 0 {
+		t.Fatalf("expected IP lockout after 5 fails, got locked=%v waitSec=%d", locked, waitSec)
+	}
+	clearLoginRateLimit("203.0.113.9")
+	if locked, _ := checkLoginRateLimit("203.0.113.9"); locked {
+		t.Fatalf("expected IP unlock after clearLoginRateLimit")
 	}
 	_ = os2
 }

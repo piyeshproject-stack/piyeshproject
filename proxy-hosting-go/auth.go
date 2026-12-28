@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -39,12 +40,13 @@ func getEnvMasterAiKey() string {
 }
 
 func getAdminSecret() string {
+	// Mirror PHP getServerSigningSecret(): Env -> private secret.key -> generate random 64-hex key.
 	for _, k := range []string{"ADMIN_SECRET_TOKEN", "JWT_SECRET"} {
-		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		if v := strings.TrimSpace(os.Getenv(k)); len(v) >= 16 {
 			return v
 		}
 	}
-	return "fbr-secure-ecommerce-secret-key-2026"
+	return readOrCreateSigningSecret()
 }
 
 // SignAdminToken emits a stateless HMAC-SHA256 token compatible with Cloudflare _auth-helper.js.
@@ -160,7 +162,15 @@ func VerifyAdminHTTPRequest(r *http.Request, body map[string]any) map[string]any
 	if tok == "" {
 		return nil
 	}
-	return VerifyAdminToken(tok, getAdminSecret())
+	claims := VerifyAdminToken(tok, getAdminSecret())
+	if claims == nil {
+		return nil
+	}
+	// Enforce PHP-parity server-side session lookup, UA binding, and live token_version check.
+	if !verifySessionAndVersion(claims, r) {
+		return nil
+	}
+	return claims
 }
 
 func HandleAdminLoginNative(ctx context.Context, d1 *D1Client, httpClient *http.Client, r *http.Request, bodyBytes []byte) (int, string, []byte) {
@@ -169,14 +179,23 @@ func HandleAdminLoginNative(ctx context.Context, d1 *D1Client, httpClient *http.
 		return http.StatusBadRequest, "application/json", []byte(`{"success":false,"error":"invalid JSON"}`)
 	}
 	ip := clientIPFromRequest(r)
+	// Enforce PHP-parity brute-force lockout (5 fails / 300s -> 300s lock in login_rl.json).
+	if locked, waitSec := checkLoginRateLimit(ip); locked {
+		out, _ := json.Marshal(map[string]any{
+			"success": false,
+			"error":   "অনেকবার ভুল চেষ্টা করা হয়েছে! নিরাপত্তার জন্য " + strconv.FormatInt(waitSec, 10) + " সেকেন্ড অপেক্ষা করুন।",
+		})
+		return http.StatusTooManyRequests, "application/json; charset=utf-8", out
+	}
 	challengeID := strings.TrimSpace(strVal(body["challenge_id"]))
 	otpCode := strings.TrimSpace(strVal(body["otp_code"]))
 	isVerifyEndpoint := strings.Contains(strings.ToLower(r.URL.Path), "verify-admin-otp")
 
 	// ── PHASE 2: Verify 6-digit Telegram OTP & Issue Session Token ──
 	if challengeID != "" || isVerifyEndpoint {
-		chRec, errMsg := verifyOtpChallengeNative(challengeID, otpCode)
+		chRec, errMsg := verifyOtpChallengeNative(challengeID, otpCode, "")
 		if chRec == nil {
+			recordLoginFailure(ip, "otp-verify")
 			out, _ := json.Marshal(map[string]any{"success": false, "error": errMsg})
 			return http.StatusUnauthorized, "application/json; charset=utf-8", out
 		}
@@ -201,6 +220,10 @@ func HandleAdminLoginNative(ctx context.Context, d1 *D1Client, httpClient *http.
 			sub = chRec.SID
 			perms = chRec.Permissions
 		}
+		tv := chRec.TokenVersion
+		if tv <= 0 {
+			tv = 1
+		}
 		jti := "sess_" + randomHex(8)
 		exp := time.Now().Add(24 * time.Hour).UnixMilli()
 		claims := map[string]any{
@@ -209,14 +232,20 @@ func HandleAdminLoginNative(ctx context.Context, d1 *D1Client, httpClient *http.
 			"username":    chRec.Username,
 			"email":       chRec.Username,
 			"role":        chRec.Role,
+			"tv":          tv,
 			"permissions": perms,
 			"exp":         exp,
+		}
+		if chRec.Role == "staff" && chRec.SID != "" {
+			claims["sid"] = chRec.SID
 		}
 		tok, err := SignAdminToken(claims, getAdminSecret())
 		if err != nil {
 			return http.StatusInternalServerError, "application/json", []byte(`{"success":false,"error":"token sign failed"}`)
 		}
-		recordAdminSession(jti, chRec.Username, chRec.Role, ip, uaLabelFromRequest(r), exp)
+		recordAdminSession(jti, chRec.Username, chRec.Role, ip, uaLabelFromRequest(r), clientUaHashFromRequest(r), exp)
+		clearLoginRateLimit(ip)
+		appendAuditLogNative(chRec.Username, chRec.Role, "LOGIN_SUCCESS", chRec.Purpose, "Verified Telegram 2FA", ip)
 		out, _ := json.Marshal(map[string]any{
 			"success":       true,
 			"source":        "go_d1",
@@ -279,7 +308,10 @@ func HandleAdminLoginNative(ctx context.Context, d1 *D1Client, httpClient *http.
 			role = "staff"
 			sid = st.ID
 			perms = st.Permissions
-			tokenVersion = 1
+			tokenVersion = st.TokenVersion
+			if tokenVersion <= 0 {
+				tokenVersion = 1
+			}
 			targetChatID = strings.TrimSpace(st.TelegramChatID)
 			otpPurpose = "login_staff"
 		}
@@ -294,7 +326,8 @@ func HandleAdminLoginNative(ctx context.Context, d1 *D1Client, httpClient *http.
 	}
 
 	if !authed {
-		return http.StatusUnauthorized, "application/json", []byte(`{"success":false,"error":"Invalid credentials"}`)
+		recordLoginFailure(ip, user)
+		return http.StatusUnauthorized, "application/json", []byte(`{"success":false,"error":"ভুল ইউজারনেম, পাসওয়ার্ড বা PIN প্রদান করা হয়েছে!"}`)
 	}
 
 	// Credentials (and PIN if set) matched -> MANDATORY 6-digit Telegram OTP!
