@@ -4,12 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Policies & Terms</title>
-    <link rel="canonical" href="https://ranonex.shop/policies" />
     <meta name="description" content="Read our Privacy Policy, User Policy, Payment Policy, Refund Policy, and Terms & Conditions.">
-    <!-- Favicon & Brand Touch Icons for Google Search & Browsers -->
-    <link rel="icon" type="image/x-icon" href="/favicon.ico">
-    <link rel="icon" type="image/png" sizes="192x192" href="/assets/images/favicon-192x192.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="/assets/images/favicon-192x192.png">
     <link rel="stylesheet" href="/assets/css/style.css">
     <link rel="stylesheet" href="/assets/css/tailwind.css?v=1791100000005">
     <script>document.write('<link rel="stylesheet" href="/assets/css/theme.css?v=' + Date.now() + '">');</script>
@@ -473,7 +468,36 @@ document.addEventListener('DOMContentLoaded', function() {
     if (CONFIG.DB_PROVIDER === 'supabase') {
         p1 = supabaseClient.from('settings').select('*').eq('id', 1).single().then(function(r) { return r.data || {}; });
     } else {
-        p1 = fetch((CONFIG.HF_API_BASE||"")+"/api/public-data").then(function(r){ return r.json(); }).then(function(r){ return (r.data && r.data.settings) ? r.data.settings : {}; }).catch(function(){ return {}; });
+        // Static policy page: reuse local 1-hour Chunk 0 cache first (0 Function calls when warm).
+        var polBrandKey = (window.BRAND && window.BRAND.slug) ? window.BRAND.slug : 'main';
+        var polCacheKey = '__fbr_master_json_5m_' + polBrandKey;
+        var cachedPolSettings = null;
+        try {
+            var rawPolCache = sessionStorage.getItem(polCacheKey) || localStorage.getItem(polCacheKey);
+            if (rawPolCache) {
+                var parsedPolCache = JSON.parse(rawPolCache);
+                if (parsedPolCache && parsedPolCache.ts && (Date.now() - parsedPolCache.ts < 3600000) && parsedPolCache.data && parsedPolCache.data.settings) {
+                    cachedPolSettings = parsedPolCache.data.settings;
+                }
+            }
+        } catch (e) {}
+        if (cachedPolSettings) {
+            p1 = Promise.resolve(cachedPolSettings);
+        } else {
+            var polPubUrl = window.BRAND ? window.BRAND.api('/api/public-data') : ((CONFIG.HF_API_BASE || '') + '/api/public-data');
+            p1 = fetch(polPubUrl)
+                .then(function(r) { return r.json(); })
+                .then(function(r) {
+                    if (r && r.success && r.data) {
+                        try {
+                            var pPayload = JSON.stringify({ ts: Date.now(), data: r.data });
+                            sessionStorage.setItem(polCacheKey, pPayload);
+                            localStorage.setItem(polCacheKey, pPayload);
+                        } catch (e) {}
+                    }
+                    return (r && r.data && r.data.settings) ? r.data.settings : {};
+                }).catch(function() { return {}; });
+        }
     }
     p1.then(function(s) {
         var name = s.store_name || CONFIG.STORE_NAME || 'Store';

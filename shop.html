@@ -703,6 +703,9 @@ function scheduleShopRemoteSearch() {
 }
 
 function fetchAlwaysDataSearch(rawQuery, immediate) {
+    // Live search strategy: filter local cached Chunk 0/catalog data immediately,
+    // query AlwaysData proxy (/search-products, 0 CF Function calls) as enhancement,
+    // and silently retain local cached results on any proxy failure.
     var qStr = String(rawQuery || '').trim();
     var qLower = qStr.toLowerCase();
     if (!qStr || (typeof window.hasFeature === 'function' && !window.hasFeature('lsrc'))) {
@@ -986,6 +989,8 @@ document.addEventListener('DOMContentLoaded', function() {
         var pl = document.getElementById('pageLoader');
         if (pl) pl.style.display = 'none';
 
+        // TODO(reviews-cache): Customer-submitted product reviews intentionally stay as one dedicated
+        // cached Function call (?chunk=reviews), separate from Chunk 0 video reviews — planned follow-up.
         function warmCustomerReviewsCache() {
             if (window.__fbrReviewsWarmed) return;
             window.__fbrReviewsWarmed = true;

@@ -2301,11 +2301,23 @@
                         }
                     }
                     if (!aboutSettings) {
-                        var freshResp = await fetch('/api/public-data?chunk=1', { headers: { Accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; });
+                        // Fetch Chunk 0 (/api/public-data), NOT ?chunk=1 (which omits settings/brands), and cache it for 1 hour.
+                        var aiAboutUrl = (window.BRAND && window.BRAND.api) ? window.BRAND.api('/api/public-data') : '/api/public-data';
+                        var freshResp = await fetch(aiAboutUrl, { headers: { Accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; });
                         if (freshResp) {
-                            aboutSettings = freshResp.settings || (freshResp.data && freshResp.data.settings) || {};
-                            aboutBrands = freshResp.brands || (freshResp.data && freshResp.data.brands) || [];
-                            aboutDock = (freshResp.site_config && freshResp.site_config.support_dock) || {};
+                            var freshData = freshResp.data || freshResp;
+                            if (freshResp.success !== false && freshData && freshData.settings) {
+                                try {
+                                    var aiBKey = (window.BRAND && window.BRAND.slug) ? window.BRAND.slug : 'main';
+                                    var aiCKey = '__fbr_master_json_5m_' + aiBKey;
+                                    var aiCPayload = JSON.stringify({ ts: Date.now(), data: freshData });
+                                    sessionStorage.setItem(aiCKey, aiCPayload);
+                                    localStorage.setItem(aiCKey, aiCPayload);
+                                } catch (e) {}
+                            }
+                            aboutSettings = freshData.settings || {};
+                            aboutBrands = freshData.brands || [];
+                            aboutDock = (freshData.site_config && freshData.site_config.support_dock) || {};
                         }
                     }
                     aboutSettings = aboutSettings || {};

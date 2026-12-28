@@ -574,6 +574,8 @@ document.addEventListener('DOMContentLoaded', function() {
         p6 = appwriteDatabases.listDocuments(APP_DB, 'reviews', [AppwriteQuery.equal('product_id', id), AppwriteQuery.equal('is_approved', true), AppwriteQuery.orderDesc('$createdAt'), AppwriteQuery.limit(REVIEWS_PAGE_SIZE)]).then(function(res) { return { data: res.documents }; }).catch(function() { return { data: [] }; });
     } else if (CONFIG.DB_PROVIDER === 'cf_db') {
         // ── Non-blocking Reviews Engine with Cloudflare Edge CDN & 1-Hour Local Storage Cache ──
+        // TODO(reviews-cache): Customer-submitted product reviews stay in a dedicated single cached
+        // Function call (separate from Chunk 0 video reviews) — follow-up review caching work planned here.
         const REVIEW_CACHE_PREFIX = '__fbr_rev_v2_';
         const REVIEW_CACHE_TTL = 60 * 60 * 1000; // 1 hour local cache (matches edge cache)
         const forceNoCacheReviews = (function() {

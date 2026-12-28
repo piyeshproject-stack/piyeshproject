@@ -4,11 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Return &amp; Exchange Policy</title>
-    <link rel="canonical" href="https://ranonex.shop/return-policy" />
     <meta name="description" content="Read our simple and transparent Return, Replacement, and Exchange Policy.">
-    <link rel="icon" type="image/x-icon" href="/favicon.ico">
-    <link rel="icon" type="image/png" sizes="192x192" href="/assets/images/favicon-192x192.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="/assets/images/favicon-192x192.png">
     <link rel="stylesheet" href="/assets/css/style.css?v=1796704203501">
     <link rel="stylesheet" href="/assets/css/theme.css">
     <link rel="stylesheet" href="/assets/css/premium-icons.css">
@@ -238,28 +234,55 @@
     }
 
     document.addEventListener('DOMContentLoaded', function() {
-        var pubUrl = window.BRAND ? window.BRAND.api('/api/public-data') : '/api/public-data';
-        fetch(pubUrl).then(function(r) { return r.json(); }).then(function(res) {
-            var s = (res && res.data && res.data.settings) ? res.data.settings : null;
-            if (s) {
-                STORE_NAME = s.store_name || STORE_NAME;
-                WA_NUM = s.whatsapp_number || '';
-                window.siteSettings = s;
-                if (window.RX_MOUNT_WHATSAPP) window.RX_MOUNT_WHATSAPP(s.whatsapp_number);
-                try { window.dispatchEvent(new CustomEvent('rx:settings-ready', { detail: s })); } catch (e) {}
-                document.getElementById('navBrand').textContent = STORE_NAME;
-                if (s.logo_url) {
-                    document.getElementById('navLogo').innerHTML = '<img src="' + s.logo_url + '" style="height:36px;max-width:120px;object-fit:contain;border-radius:6px;">';
+        // Static return-policy page: reuse local 1-hour Chunk 0 cache first (0 Function calls when warm).
+        var rpBrandKey = (window.BRAND && window.BRAND.slug) ? window.BRAND.slug : 'main';
+        var rpCacheKey = '__fbr_master_json_5m_' + rpBrandKey;
+        var applyRpSettings = function(s) {
+            if (!s) return;
+            STORE_NAME = s.store_name || STORE_NAME;
+            WA_NUM = s.whatsapp_number || '';
+            window.siteSettings = s;
+            if (window.RX_MOUNT_WHATSAPP) window.RX_MOUNT_WHATSAPP(s.whatsapp_number);
+            try { window.dispatchEvent(new CustomEvent('rx:settings-ready', { detail: s })); } catch (e) {}
+            document.getElementById('navBrand').textContent = STORE_NAME;
+            if (s.logo_url) {
+                document.getElementById('navLogo').innerHTML = '<img src="' + s.logo_url + '" style="height:36px;max-width:120px;object-fit:contain;border-radius:6px;">';
+            }
+        };
+        var cachedRpSettings = null;
+        try {
+            var rawRpCache = sessionStorage.getItem(rpCacheKey) || localStorage.getItem(rpCacheKey);
+            if (rawRpCache) {
+                var parsedRpCache = JSON.parse(rawRpCache);
+                if (parsedRpCache && parsedRpCache.ts && (Date.now() - parsedRpCache.ts < 3600000) && parsedRpCache.data && parsedRpCache.data.settings) {
+                    cachedRpSettings = parsedRpCache.data.settings;
                 }
             }
+        } catch (e) {}
+        if (cachedRpSettings) {
+            applyRpSettings(cachedRpSettings);
+            renderPolicy();
+            return;
+        }
+        renderPolicy();
+        var pubUrl = window.BRAND ? window.BRAND.api('/api/public-data') : '/api/public-data';
+        fetch(pubUrl).then(function(r) { return r.json(); }).then(function(res) {
+            if (res && res.success && res.data) {
+                try {
+                    var rpPayload = JSON.stringify({ ts: Date.now(), data: res.data });
+                    sessionStorage.setItem(rpCacheKey, rpPayload);
+                    localStorage.setItem(rpCacheKey, rpPayload);
+                } catch (e) {}
+            }
+            var s = (res && res.data && res.data.settings) ? res.data.settings : null;
+            applyRpSettings(s);
             renderPolicy();
         }).catch(renderPolicy);
-        renderPolicy();
     });
 
     window.addEventListener('rx:langchange', renderPolicy);
 })();
 </script>
-<script src="/assets/js/whatsapp-float.js?v=20261228a"></script>
+<script src="/assets/js/whatsapp-float.js?v=20261229a"></script>
 </body>
 </html>

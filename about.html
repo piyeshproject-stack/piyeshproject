@@ -1056,9 +1056,9 @@
             }
 
             function readCachedStoreData() {
-                var found = { settings: null, brands: [] };
+                var found = { settings: null, brands: [], isFresh: false };
                 try {
-                    // Check master JSON cache first for instant 0ms paint
+                    // Check master JSON Chunk 0 cache first (1-hour TTL) for 0ms paint & 0 Function calls
                     for (var i = 0; i < localStorage.length; i++) {
                         var k = localStorage.key(i);
                         if (k && k.indexOf('__fbr_master_json_5m_') === 0) {
@@ -1070,6 +1070,9 @@
                                 if (Array.isArray(payload.brands)) found.brands = payload.brands;
                                 if (found.settings && payload.site_config && payload.site_config.support_dock) {
                                     found.settings.support_dock = payload.site_config.support_dock;
+                                }
+                                if (parsed && parsed.ts && (Date.now() - parsed.ts < 3600000) && payload.settings) {
+                                    found.isFresh = true;
                                 }
                                 break;
                             }
@@ -1086,13 +1089,25 @@
             }
 
             function fetchFreshSettings() {
-                fetch('/api/public-data?chunk=1', { headers: { Accept: 'application/json' } })
+                // Fetch Chunk 0 (/api/public-data), NOT ?chunk=1 (chunk=1 only returns products and omits settings).
+                var abBrandKey = (window.BRAND && window.BRAND.slug) ? window.BRAND.slug : 'main';
+                var abPubUrl = window.BRAND ? window.BRAND.api('/api/public-data') : '/api/public-data';
+                fetch(abPubUrl, { headers: { Accept: 'application/json' } })
                     .then(function(r) { return r.ok ? r.json() : null; })
                     .then(function(data) {
                         if (!data) return;
-                        var s = data.settings || (data.data && data.data.settings) || null;
-                        var brands = data.brands || (data.data && data.data.brands) || [];
-                        var siteCfg = data.site_config || (data.data && data.data.site_config) || {};
+                        var payload = data.data || data;
+                        if (data.success !== false && payload && payload.settings) {
+                            try {
+                                var abCacheKey = '__fbr_master_json_5m_' + abBrandKey;
+                                var abPayload = JSON.stringify({ ts: Date.now(), data: payload });
+                                sessionStorage.setItem(abCacheKey, abPayload);
+                                localStorage.setItem(abCacheKey, abPayload);
+                            } catch (e) {}
+                        }
+                        var s = payload.settings || null;
+                        var brands = payload.brands || [];
+                        var siteCfg = payload.site_config || {};
                         if (s) {
                             if (siteCfg.support_dock && !s.support_dock) s.support_dock = siteCfg.support_dock;
                             latestSettings = Object.assign({}, latestSettings, s);
@@ -1111,7 +1126,11 @@
             if (cached.settings) latestSettings = cached.settings;
             if (cached.brands && cached.brands.length) latestBrands = cached.brands;
             applyI18n();
-            fetchFreshSettings();
+            if (cached.isFresh) {
+                renderAll(latestSettings, latestBrands);
+            } else {
+                fetchFreshSettings();
+            }
         })();
     </script>
     <script src="/assets/js/whatsapp-float.js?v=20261228a"></script>

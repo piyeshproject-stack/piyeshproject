@@ -195,6 +195,8 @@ export async function onRequestGet(context) {
 
         // ── 1c. ⚡ বাল্ক কাস্টমার রিভিউ চাঙ্ক (?chunk=reviews) — ১ ঘণ্টা এজ + ডোমেইন ক্যাশ ──
         // /api/public-data এর আওতায় রাখায় বিদ্যমান Cloudflare Domain Cache Rule অটো-ক্যাশ করে।
+        // TODO(reviews-cache): Customer-submitted product reviews stay in this dedicated single cached
+        // Function call (separate from Chunk 0 video reviews) — follow-up review caching work planned here.
         if (chunkParam === "reviews") {
             if (envFeatures.rev === false) {
                 return respondWithEdgeCache(context, edgeCache, cacheKey, noCache, JSON.stringify({
