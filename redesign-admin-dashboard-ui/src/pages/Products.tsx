@@ -12,6 +12,7 @@ import { hasFeature } from "../lib/features";
 import { compressAndReplaceR2ImageInPlace, generatePermanentSku, getImgMain, getImgThumb, inspectR2Images, type R2ImageInspectItem, upload3DModelFile, uploadDualProductImage, uploadSingleOptimizedImage } from "../lib/api";
 import { ADMIN_DEEP_MODEL, buildAdminBrainPrompt, extractJsonFromText, runGemini4LiveTask } from "../lib/adminAi";
 import { BUILTIN_SIZE_GUIDE_PRESETS, deleteCustomSizePreset, loadCustomSizePresets, saveCustomSizePreset, type SizeGuidePreset } from "../data/sizeGuides";
+import { runVisualTypeField } from "../lib/adminVisualActions";
 import { cn } from "../utils/cn";
 import type { Product, SizeGuide, Variant } from "../types";
 
@@ -589,8 +590,10 @@ function ProductForm({ initial, onClose, onSave }: { initial: Product; onClose: 
 
   // Real Gemini 4 Live Rich Description Generator (accepts optional ideaBrief from Gemini 3.8 Live handoff)
   const generateAIDesc = async (extraBrief?: string) => {
-    if (!p.name.trim()) {
-      toast("Please enter a product name first", "err");
+    const hintParts = Array.from(new Set([String(extraBrief || "").trim(), String(aiStudioHint || "").trim()].filter(Boolean)));
+    const combinedHint = hintParts.join(" | ");
+    if (!p.name.trim() && !combinedHint) {
+      toast("Please enter a product name or rough description idea first", "err");
       return;
     }
     setAiDescBusy(true);
@@ -600,12 +603,11 @@ function ProductForm({ initial, onClose, onSave }: { initial: Product; onClose: 
       const finalPrice = Math.max(0, Number(p.price || 0) - Number(p.flash || 0));
       const colorList = p.variants.map((v) => v.color).filter(Boolean).join(", ");
       const sizeList = Array.from(new Set(p.variants.flatMap((v) => Object.keys(v.sizes || {})))).join(", ");
-      const combinedHint = [String(extraBrief || "").trim(), String(aiStudioHint || "").trim()].filter(Boolean).join(" | ");
       const sys = buildAdminBrainPrompt(settings, { pagePath: "/products", pageTitle: "Product Description Studio", template: activeTpl });
       const res = await runGemini4LiveTask({
         systemInstruction: sys,
         prompt: `Write a clean, mobile-responsive premium HTML product description (ONLY the HTML snippet inside a wrapper <div>, with inline <style> scoped to .rx-pdesc, NO <html>/<body>/<script> tags, NO markdown fences).
-Product: ${p.name}
+Product: ${p.name || "(Draft product)"}
 Regular Price: ৳${p.price} | Offer Price: ৳${finalPrice} | Discount: ৳${p.flash}
 Colors: ${colorList || "Standard"}
 Sizes: ${sizeList || "Std"}
@@ -624,14 +626,30 @@ Language mode: ${aiLang}. Include: Offer Hero summary, Key Highlights grid, Spec
     }
   };
 
-  // Allow Gemini 3.8 Live voice assistant to visually trigger 4 Live Description / SEO inside the open modal
+  // Allow Gemini 3.8 Live voice assistant to visually switch to Tab 2, type rough idea, highlight & click ✨ AI Write -> Gemini 4 Live
   useEffect(() => {
     const onEditorAction = (ev: Event) => {
       const ce = ev as CustomEvent<{ actionId?: string; payload?: Record<string, any> }>;
       if (ce.detail?.actionId === "trigger_ai_description") {
         ev.preventDefault();
-        setActiveTab("2. Description & Media");
-        void generateAIDesc(String(ce.detail?.payload?.idea_brief || ""));
+        const ideaBrief = String(ce.detail?.payload?.idea_brief || "").trim();
+        setActiveTab("2. Rich Description");
+        void (async () => {
+          // Wait one frame so Tab 2 ("2. Rich Description") mounts its input & button in the DOM
+          await new Promise((r) => setTimeout(r, 120));
+          if (ideaBrief) {
+            await runVisualTypeField("ai_desc_hint", ideaBrief);
+            setAiStudioHint(ideaBrief);
+          }
+          const btn = document.querySelector<HTMLElement>('[data-ai-action="trigger_ai_description"]');
+          if (btn) {
+            try { btn.scrollIntoView({ behavior: "smooth", block: "center" }); } catch {}
+            btn.classList.add("ring-2", "ring-amber-400", "scale-[1.03]");
+            await new Promise((r) => setTimeout(r, 220));
+            btn.classList.remove("ring-2", "ring-amber-400", "scale-[1.03]");
+          }
+          void generateAIDesc(ideaBrief);
+        })();
       } else if (ce.detail?.actionId === "trigger_ai_seo") {
         ev.preventDefault();
         void generateAISeo();
@@ -1449,7 +1467,7 @@ Required JSON:
       {/* ── TAB 2: Rich Description ── */}
       {activeTab === "2. Rich Description" && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="text-xs font-bold text-slate-700">📝 Rich Text Product Description</label>
             <div className="flex items-center gap-2">
               {hasFeature("aig") && (
@@ -1457,11 +1475,13 @@ Required JSON:
                 size="sm"
                 variant="soft"
                 data-ai-action="trigger_ai_description"
-                icon={<Sparkles size={13} className="text-amber-500" />}
+                disabled={aiDescBusy}
+                icon={<Sparkles size={13} className={cn("text-amber-500", aiDescBusy && "animate-spin")} />}
                 onClick={() => void generateAIDesc()}
-                title="Generate rich HTML product description with Gemini AI"
+                title="Generate rich HTML product description with Gemini 4 Live"
+                className="transition-all duration-150"
               >
-                ✨ AI Write
+                {aiDescBusy ? "Writing (4 Live)…" : "✨ AI Write"}
               </Button>
               )}
               <button
@@ -1474,6 +1494,32 @@ Required JSON:
               </button>
             </div>
           </div>
+
+          {/* Visible AI Description Idea Prompt (typed manually or by Gemini 3.8 Live handoff -> processed by Gemini 4 Live) */}
+          {hasFeature("aig") && (
+            <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-indigo-800">
+                <span>✨ AI Description Idea (Gemini 4 Live)</span>
+                <span className="text-[10px] font-medium text-indigo-600/80">3.8 Live এখানে লিখবে → ✨ AI Write চাপবে</span>
+              </div>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="text"
+                  data-ai-field="ai_desc_hint"
+                  value={aiStudioHint}
+                  onChange={(e) => setAiStudioHint(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void generateAIDesc();
+                    }
+                  }}
+                  placeholder="ডেসক্রিপশনের মোটামুটি ধারণা লিখুন (যেমন: প্রিমিয়াম কটন, সাইজ M-XXL, ক্যাশ অন ডেলিভারি) — তারপর ✨ AI Write ক্লিক করুন..."
+                  className="h-9 w-full flex-1 rounded-lg border border-indigo-200 bg-white px-3 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                />
+              </div>
+            </div>
+          )}
 
           {!htmlMode ? (
             <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100">

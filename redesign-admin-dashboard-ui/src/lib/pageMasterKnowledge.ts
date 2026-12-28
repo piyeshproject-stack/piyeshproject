@@ -62,10 +62,10 @@ export const PAGE_MASTER_BLUEPRINTS: Record<string, PageMasterBlueprint> = {
     tabsAndSections: ["Product List & Search", "Basic Info Tab (Name, SKU, Price, Cost, Flash Discount, Category, Brand)", "Variants Tab (Colors, Sizes, Stock, Extra Price)", "Photos & Videos Tab (WebP auto-compress + 1-Click R2 Compress)", "Description Tab (Rich HTML & AI Description Studio)", "SEO Tab (Meta Title, Description, Keywords with inherited store keyword preview)"],
     controlsAndButtons: ["Add Product (data-ai-action='open_add_product')", "Edit Product", "AI Description (data-ai-action='trigger_ai_description', runs gemini-4-live)", "AI SEO (data-ai-action='trigger_ai_seo', runs gemini-4-live)", "1-Click Compress to WebP"],
     visualActions: ["open_add_product", "trigger_ai_description", "trigger_ai_seo"],
-    visualFields: ["name", "sku", "price", "cost", "flash_discount", "description"],
+    visualFields: ["name", "sku", "price", "cost", "flash_discount", "ai_desc_hint", "description"],
     workflows: [
       "INTERACTIVE ADD PRODUCT: First call ui_click_action('open_add_product') so the Add Product modal opens visually. Then ask the admin one question at a time for Name, SKU, Price, Cost, Flash Discount, etc. — and use ui_fill_field_animated(field_id, value) so the admin watches each value type in live!",
-      "3.8 LIVE -> 4 LIVE DESCRIPTION HANDOFF: Discuss the product concept/key features with the admin in 3.8 Live voice, then call trigger_product_ai_description(idea_brief) so gemini-4-live writes and fills the polished rich HTML description & specs card automatically.",
+      "3.8 LIVE -> 4 LIVE DESCRIPTION HANDOFF: Discuss the product concept/key features with the admin in 3.8 Live voice, then send ONLY a short rough idea brief via trigger_product_ai_description(idea_brief). The website automatically switches to Tab '2. Rich Description', types idea_brief into ai_desc_hint, highlights & clicks ✨ AI Write, and runs gemini-4-live to write and insert the polished HTML description automatically.",
       "PHOTOS: Always tell the admin clearly that uploading/attaching product photos is their manual step (photos are automatically compressed to WebP 1280px @ 0.82 before R2 upload).",
       "Never delete any product — editing existing products is allowed with confirmation."
     ],
@@ -258,13 +258,33 @@ export const PAGE_MASTER_BLUEPRINTS: Record<string, PageMasterBlueprint> = {
     path: "/settings",
     titleEn: "Settings",
     titleBn: "সেটিংস",
-    summary: "Global store settings: Identity (Name, Logo, Favicon), Social & Contact (WhatsApp, Contact Email, FB, IG, YT, TikTok, Floating Support Dock), Payments, Telegram Bots, SEO, AI Brain & Rules.",
-    tabsAndSections: ["General/Identity", "Social & Contact", "Payments & Gateways", "Telegram Notifications", "SEO", "AI Brain & Rules"],
-    controlsAndButtons: ["Strictly read-only for AI except teaching AI rules via propose_teach_ai_rule."],
-    visualActions: [],
-    visualFields: [],
-    workflows: ["Explain where each setting lives and how it works, without editing general settings automatically."],
-    safetyNote: "STRICTLY READ-ONLY! Never modify store settings, payments, API keys, or Telegram tokens. Only `propose_teach_ai_rule` is permitted after explicit Approve."
+    summary: "Complete 8-tab global store configuration. AI masters HOW EVERY tab works, can EDIT ONLY Google & SEO, Pickup & Stock, and AI Brain SOP rules (via Approve card), while Telegram bots and all other tabs are strictly EXPLAIN-ONLY / READ-ONLY.",
+    tabsAndSections: [
+      "1. Store (store) [EXPLAIN-ONLY]: Store Name, Logo, Favicon, Footer text shown on header/footer/invoices.",
+      "2. Contact & social (social) [EXPLAIN-ONLY]: WhatsApp number, Contact Email, Facebook, Instagram, YouTube, TikTok, and Floating Support Dock toggles (WhatsApp/Telegram/Direct Call/IMO/AI).",
+      "3. Messaging apps (messaging) [EXPLAIN-ONLY]: 'Order via Message' buttons on Product Pages (WhatsApp, Telegram, Messenger, Viber, Signal, IMO, LINE, WeChat, etc.).",
+      "4. Google & SEO (seo) [AI-EDITABLE via Approve]: SEO Title, Meta Description (aim 120–160 chars), comma-separated Keywords (inherited by products), OG Share Image, live Google Preview, Canonical Site URL, GSC Verification Code, and downloadable XML sitemap.xml.",
+      "5. Payments & Crypto (payments) [EXPLAIN-ONLY]: Cash on Delivery (COD), fun promise checkboxes, WhatsApp direct order, Advance amount (0 / -1 = delivery charge / fixed BDT), manual bKash/Nagad/Binance UID, Custom Payment Methods, online payment gateway (v1/v2), Crypto/Binance Pay auto-verification & multi-network QR wallets.",
+      "6. Pickup & stock (orders) [AI-EDITABLE via Approve]: Allow Store Pickup toggle, Shop Address, Google Maps link, and Low-Stock Alert threshold.",
+      "7. Telegram bots (notify) [EXPLAIN-ONLY]: Main Order Bot Token & multiple Chat IDs (comma/chip list for team alerts), separate Draft/Abandoned Order Bot & Chat ID, and Store Pickup Bot & Chat ID. Used for instant phone alerts — test button sends a live Markdown check message.",
+      "8. AI & integrations (integrations) [EXPLAIN-ONLY except AI Brain rules]: Dual Live AI handshake test (Gemini 3.8 Live + Gemini 4 Live), Review ImgBB key, and AI Brain SOP / Learned Rules / Templates."
+    ],
+    controlsAndButtons: [
+      "Switch Tab (data-ai-action='open_settings_tab' with payload_json '{\"tab\":\"seo\"}' | '{\"tab\":\"orders\"}' | any tab to explain)",
+      "Read editable SEO & Pickup/Stock values (get_editable_settings)",
+      "Update Google & SEO (propose_update_seo_settings — Approve card)",
+      "Update Pickup & Stock (propose_update_pickup_stock_settings — Approve card)",
+      "Teach AI SOP Rule (propose_teach_ai_rule — Approve card)",
+      "Save changes button (manual save by admin after reviewing)"
+    ],
+    visualActions: ["open_settings_tab"],
+    visualFields: ["seo_title", "seo_desc", "seo_keywords", "seo_canonical", "seo_gsc", "pickup_address", "pickup_map", "low_stock_limit"],
+    workflows: [
+      "GOOGLE & SEO (AI-EDITABLE): Call get_editable_settings(), optionally switch to tab 'seo' via ui_click_action('open_settings_tab', '{\"tab\":\"seo\"}'), type suggestions live into seo_title/seo_desc/seo_keywords/seo_canonical/seo_gsc, and call propose_update_seo_settings(...) so admin clicks Approve to save.",
+      "PICKUP & STOCK (AI-EDITABLE): Call get_editable_settings(), optionally switch to tab 'orders' via ui_click_action('open_settings_tab', '{\"tab\":\"orders\"}'), type values live into pickup_address/pickup_map/low_stock_limit, and call propose_update_pickup_stock_settings(...) so admin clicks Approve to save.",
+      "TELEGRAM BOTS & ALL OTHER TABS (EXPLAIN-ONLY): Explain step-by-step how Telegram Bot Token + Chat IDs (Main Order, Draft/Abandoned, Pickup) work, how Floating Support Dock/Messaging Apps/Payments/Crypto/Store Identity work, and switch tabs if helpful to show the admin — NEVER claim you can edit Telegram tokens, payments, API keys, or store identity, and politely decline any edit request on those tabs."
+    ],
+    safetyNote: "AI may edit ONLY Google & SEO (propose_update_seo_settings), Pickup & Stock (propose_update_pickup_stock_settings), and AI Brain rules (propose_teach_ai_rule) via manual Approve card. Telegram bots, Store identity, Contact/Social, Messaging apps, Payments/Crypto, and API keys are strictly EXPLAIN-ONLY / READ-ONLY."
   }
 };
 

@@ -1,12 +1,25 @@
 /**
- * Visible UI Automation Helpers for Admin AI (Non-Destructive, Non-Settings).
+ * Visible UI Automation Helpers for Admin AI (Non-Destructive, Scoped Settings Allowlist).
  *
  * Lets the Admin AI visibly highlight & click approved UI controls (e.g. "Add Product",
- * "Configure Repeat Reward", "Generate AI Description") and type into form inputs with
- * a smooth animated effect so the admin can watch every step live.
+ * "Configure Repeat Reward", "Generate AI Description", or switching /settings tabs)
+ * and type into allowlisted form inputs so the admin can watch every step live.
+ * Sensitive /settings tabs (Telegram bots, Store identity, Payments/Crypto, API keys)
+ * remain strictly blocked from automated edits.
  */
 
-const BLOCKED_ACTION_RE = /(delete|remove|purge|destroy|wipe|reset|clear_all|revoke|logout|drop|truncate|settings)/i;
+const BLOCKED_ACTION_RE = /(delete|remove|purge|destroy|wipe|reset|clear_all|revoke|logout|drop|truncate)/i;
+const ALLOWED_SETTINGS_ACTIONS = new Set(["open_settings_tab", "open_repeat_reward_modal"]);
+const ALLOWED_SETTINGS_FIELDS = new Set([
+  "seo_title",
+  "seo_desc",
+  "seo_keywords",
+  "seo_canonical",
+  "seo_gsc",
+  "pickup_address",
+  "pickup_map",
+  "low_stock_limit",
+]);
 
 function isOnSettingsPage(): boolean {
   if (typeof window === "undefined") return false;
@@ -51,10 +64,10 @@ export interface VisualActionResult {
 export async function runVisualClick(actionId: string, payload?: Record<string, any>): Promise<VisualActionResult> {
   const id = String(actionId || "").trim();
   if (!id || BLOCKED_ACTION_RE.test(id)) {
-    return { ok: false, actionId: id, handledBy: "blocked", message: "Destructive or Settings action is strictly blocked." };
+    return { ok: false, actionId: id, handledBy: "blocked", message: "Destructive action is strictly blocked." };
   }
-  if (isOnSettingsPage() && !id.includes("repeat_reward")) {
-    return { ok: false, actionId: id, handledBy: "blocked", message: "Settings page UI automation is blocked by policy." };
+  if (isOnSettingsPage() && !ALLOWED_SETTINGS_ACTIONS.has(id)) {
+    return { ok: false, actionId: id, handledBy: "blocked", message: "Only tab switching (open_settings_tab) is allowed on Settings — Telegram/payments/other controls are explain-only." };
   }
 
   // Highlight DOM button first so the admin sees exactly what the AI is clicking
@@ -91,8 +104,11 @@ export interface VisualTypeResult {
 
 export async function runVisualTypeField(fieldId: string, value: string): Promise<VisualTypeResult> {
   const id = String(fieldId || "").trim();
-  if (!id || BLOCKED_ACTION_RE.test(id) || isOnSettingsPage()) {
+  if (!id || BLOCKED_ACTION_RE.test(id)) {
     return { ok: false, fieldId: id, message: "Editing this field is blocked by safety policy." };
+  }
+  if (isOnSettingsPage() && !ALLOWED_SETTINGS_FIELDS.has(id)) {
+    return { ok: false, fieldId: id, message: `Field '${id}' on Settings is read-only / explain-only. Only SEO and Pickup & Stock fields can be edited by AI.` };
   }
   const el = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-ai-field="${id}"]`);
   if (!el) {

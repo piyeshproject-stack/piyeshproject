@@ -102,6 +102,24 @@ export function Settings() {
 
   useEffect(() => { setDraft(settings); }, [settings]);
 
+  // Allow Admin AI to visually switch tabs inside /settings (e.g. SEO or Pickup & Stock) without exposing sensitive tabs to edits.
+  useEffect(() => {
+    const allowedTabs: Tab[] = ["store", "social", "messaging", "seo", "payments", "orders", "notify", "integrations"];
+    const onSettingsUiAction = (ev: Event) => {
+      const ce = ev as CustomEvent<{ actionId?: string; payload?: Record<string, any> }>;
+      if (ce.detail?.actionId === "open_settings_tab") {
+        const nextTab = String(ce.detail?.payload?.tab || "").trim().toLowerCase() as Tab;
+        if (allowedTabs.includes(nextTab)) {
+          ev.preventDefault();
+          setTab(nextTab);
+          setMobileMenuOpen(false);
+        }
+      }
+    };
+    window.addEventListener("rx-admin-ui-action", onSettingsUiAction);
+    return () => window.removeEventListener("rx-admin-ui-action", onSettingsUiAction);
+  }, []);
+
   const canEdit = hasPerm("settings", "edit");
   const dirty = JSON.stringify(draft) !== JSON.stringify(settings);
   const d = (p: Partial<typeof settings>) => setDraft((x) => ({ ...x, ...p }));
@@ -549,9 +567,9 @@ export function Settings() {
           {tab === "seo" && (
             <>
               <Section title="Google search appearance" sub="How your homepage looks on Google and Facebook share cards.">
-                <Field label="Title"><Input value={draft.seoTitle} onChange={(e) => d({ seoTitle: e.target.value })} /></Field>
-                <Field label="Description" hint={`${draft.seoDesc.length} characters — aim for 120–160`}><Textarea value={draft.seoDesc} onChange={(e) => d({ seoDesc: e.target.value })} rows={3} /></Field>
-                <Field label="Keywords" hint="Comma separated"><Input value={draft.seoKeywords} onChange={(e) => d({ seoKeywords: e.target.value })} /></Field>
+                <Field label="Title"><Input data-ai-field="seo_title" value={draft.seoTitle} onChange={(e) => d({ seoTitle: e.target.value })} /></Field>
+                <Field label="Description" hint={`${draft.seoDesc.length} characters — aim for 120–160`}><Textarea data-ai-field="seo_desc" value={draft.seoDesc} onChange={(e) => d({ seoDesc: e.target.value })} rows={3} /></Field>
+                <Field label="Keywords" hint="Comma separated"><Input data-ai-field="seo_keywords" value={draft.seoKeywords} onChange={(e) => d({ seoKeywords: e.target.value })} /></Field>
                 <Field label="Social Share Image (OG Image)">
                   <MediaPicker value={draft.seoOgImage} onChange={(v) => d({ seoOgImage: v })} placeholder="Upload default 1200×630 share image or paste URL…" />
                 </Field>
@@ -563,8 +581,8 @@ export function Settings() {
                 </div>
               </Section>
               <Section title="Advanced SEO">
-                <Field label="Main web address (Canonical Site URL)" hint="Leave empty to use the current domain automatically."><Input value={draft.canonical} onChange={(e) => d({ canonical: e.target.value })} placeholder="https://mystore.com" /></Field>
-                <Field label="Google Search Console Verification Code" hint="Leave empty if you verified using DNS."><Input value={draft.gsc} onChange={(e) => d({ gsc: e.target.value })} /></Field>
+                <Field label="Main web address (Canonical Site URL)" hint="Leave empty to use the current domain automatically."><Input data-ai-field="seo_canonical" value={draft.canonical} onChange={(e) => d({ canonical: e.target.value })} placeholder="https://mystore.com" /></Field>
+                <Field label="Google Search Console Verification Code" hint="Leave empty if you verified using DNS."><Input data-ai-field="seo_gsc" value={draft.gsc} onChange={(e) => d({ gsc: e.target.value })} /></Field>
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 p-4">
                   <div><div className="font-medium">XML sitemap</div><div className="text-sm text-slate-500">All active products and categories in one file for Google Search Console.</div></div>
                   <Button onClick={sitemap}>Download sitemap.xml</Button>
@@ -762,14 +780,14 @@ export function Settings() {
               {hasFeature("pkp") && (
               <Section title="🚶 Store pickup" sub="Let nearby customers collect from your shop.">
                 <Toggle checked={draft.pickup} onChange={(v) => d({ pickup: v })} label="Allow pickup from store" hint="Shows a “Pickup from store” button on product pages." />
-                <Field label="Shop address"><Input value={draft.pickupAddress} onChange={(e) => d({ pickupAddress: e.target.value })} placeholder="Shop #5, Mirpur 10, Dhaka" /></Field>
-                <Field label="Google Maps link"><Input value={draft.pickupMap} onChange={(e) => d({ pickupMap: e.target.value })} placeholder="https://maps.google.com/…" /></Field>
+                <Field label="Shop address"><Input data-ai-field="pickup_address" value={draft.pickupAddress} onChange={(e) => d({ pickupAddress: e.target.value })} placeholder="Shop #5, Mirpur 10, Dhaka" /></Field>
+                <Field label="Google Maps link"><Input data-ai-field="pickup_map" value={draft.pickupMap} onChange={(e) => d({ pickupMap: e.target.value })} placeholder="https://maps.google.com/…" /></Field>
               </Section>
               )}
               {hasFeature("low") && (
               <Section title="Stock alerts">
                 <Field label="Warn me when a variant has this many left or fewer">
-                  <Input type="number" min={0} value={draft.lowStockLimit} onChange={(e) => d({ lowStockLimit: Number(e.target.value) })} className="!w-32" />
+                  <Input data-ai-field="low_stock_limit" type="number" min={0} value={draft.lowStockLimit} onChange={(e) => d({ lowStockLimit: Number(e.target.value) })} className="!w-32" />
                 </Field>
               </Section>
               )}

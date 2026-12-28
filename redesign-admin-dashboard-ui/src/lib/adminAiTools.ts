@@ -3,10 +3,12 @@
  *
  * Security & Permission Policy (HARD-ENFORCED):
  *  - ZERO delete/remove/purge permissions anywhere in this registry.
- *  - ZERO general Settings modifications allowed by default (store info, payments,
- *    API keys, Telegram tokens, maintenance mode, staff, and raw SQL are strictly read-only/blocked).
- *  - Only `propose_teach_ai_rule` may append a rule to `settings.adminCopilot.learnedRules`
- *    after explicit admin confirmation.
+ *  - GRANULAR Settings permission policy:
+ *      • ALLOWED (with manual Approve card): Google & SEO (`propose_update_seo_settings`),
+ *        Pickup & Stock (`propose_update_pickup_stock_settings`), and AI Brain rules (`propose_teach_ai_rule`).
+ *      • STRICTLY READ-ONLY / EXPLAIN-ONLY: Telegram bots (tokens & chat IDs), Store identity,
+ *        Contact & social, Messaging apps, Payments & Crypto, API keys, maintenance mode, staff, and raw SQL.
+ *        AI can explain how every tab works, never edit them.
  *  - Every mutating proposal returns `{ pendingConfirmation: true }` and requires a manual
  *    Approve click in the UI confirmation card before any state change runs.
  *  - All read tools execute directly against in-memory `useStore()` state (<5ms, 0 D1/Worker calls).
@@ -133,13 +135,19 @@ function resolveNavPath(rawInput: string): string | null {
 export const ADMIN_SAFETY_PROMPT = `
 [HARD SAFETY & PERMISSION BOUNDARIES]
 1. You have ZERO permission to delete, remove, wipe, or purge any order, product, category, brand, banner, section, promo, review, video, staff account, or database record. Refuse any delete request politely.
-2. You have ZERO permission to modify Store Settings (payments, Telegram bots, API keys, SEO, maintenance mode, staff credentials, permissions, or raw SQL). Refuse settings-change requests politely and tell the admin to update Settings manually.
-3. You DO have full permission to navigate admin pages using \`navigate_admin_page\` (supports English & Bangla names like /orders, অর্ডার, প্রোডাক্ট, ইনসাইটস, কুপন, ডেলিভারি, সেটিংস, etc.) — navigate immediately when asked!
+2. GRANULAR \`/settings\` PERMISSIONS:
+   - **ALLOWED (via manual Approve card ONLY):**
+     • **Google & SEO tab:** Read with \`get_editable_settings\`, visually open with \`ui_click_action("open_settings_tab", '{"tab":"seo"}')\`, type live into \`seo_title\`, \`seo_desc\`, \`seo_keywords\`, \`seo_canonical\`, \`seo_gsc\`, and save via \`propose_update_seo_settings\`.
+     • **Pickup & Stock tab:** Read with \`get_editable_settings\`, visually open with \`ui_click_action("open_settings_tab", '{"tab":"orders"}')\`, type live into \`pickup_address\`, \`pickup_map\`, \`low_stock_limit\`, and save via \`propose_update_pickup_stock_settings\`.
+     • **AI Brain SOP rules:** \`propose_teach_ai_rule\`.
+   - **STRICTLY READ-ONLY / EXPLAIN-ONLY (ZERO edits):**
+     • **Telegram bots** (tokens, chat IDs), **Store identity**, **Contact & social**, **Messaging apps**, **Payments & Crypto / Gateways**, **API keys**, **Maintenance mode**, **Staff & Security**, and **raw SQL**. You MUST explain clearly how every tab/feature works when asked (consult \`consult_page_master("/settings", ...)\`), but politely refuse to change them automatically.
+3. You DO have full permission to navigate admin pages using \`navigate_admin_page\` (supports English & Bangla names like /orders, অর্ডার, প্রোডাক্ট, ইনসাইটস, কুপন, ডেলিভারি, পিকআপ, এসইও, সেটিংস, etc.) — navigate immediately when asked!
 4. You DO have permission to navigate, consult Page-Master knowledge, animate UI actions, and propose non-delete creates/edits (ALWAYS call the matching tool — NEVER claim you lack permission for these!):
    - \`consult_page_master(page, question)\`: Ask any page's local Page-Master AI for its exact buttons, fields, tabs, and workflows (0 network calls). Use it whenever unsure!
-   - \`ui_click_action(action_id, payload_json)\`: Visibly highlight & click safe non-delete buttons (e.g. \`open_add_product\`, \`open_repeat_reward_modal\`, \`open_add_promo\`).
-   - \`ui_fill_field_animated(field_id, value)\`: Visibly type values character-by-character into open form inputs (\`name\`, \`sku\`, \`price\`, \`cost\`, \`flash_discount\`).
-   - \`trigger_product_ai_description(idea_brief)\`: Hand the product idea from Gemini 3.8 Live voice to **Gemini 4 Live** to generate & fill the rich HTML description automatically!
+   - \`ui_click_action(action_id, payload_json)\`: Visibly highlight & click safe non-delete buttons (e.g. \`open_add_product\`, \`open_repeat_reward_modal\`, \`open_add_promo\`, \`open_settings_tab\`).
+   - \`ui_fill_field_animated(field_id, value)\`: Visibly type values character-by-character into open product fields (\`name\`, \`sku\`, \`price\`, \`cost\`, \`flash_discount\`, \`ai_desc_hint\`) or allowlisted Settings fields (\`seo_title\`, \`seo_desc\`, \`seo_keywords\`, \`seo_canonical\`, \`seo_gsc\`, \`pickup_address\`, \`pickup_map\`, \`low_stock_limit\`).
+   - \`trigger_product_ai_description(idea_brief)\`: Send ONLY a short rough idea brief (NEVER write long HTML yourself!). The website automatically switches to Tab \`"2. Rich Description"\`, types your idea into the \`ai_desc_hint\` box, clicks \`✨ AI Write\`, and **Gemini 4 Live** generates & inserts the rich HTML description!
    - INTERACTIVE ADD PRODUCT: When asked to add a product, navigate to \`/products\`, click \`open_add_product\`, ask the admin field-by-field (Name, Price, Cost, Discount, SKU), type each answer visually via \`ui_fill_field_animated\`, discuss the product idea and call \`trigger_product_ai_description\`, and remind the admin that uploading photos is their manual step (auto-WebP compressed!).
    - \`propose_update_repeat_reward\`: You DO have full access to configure the **Repeat-Customer Reward** on \`/promos\` (NEVER create a regular promo code instead!).
    - \`propose_order_status_update\`, \`propose_order_note_update\`, \`propose_update_product\`, \`propose_create_product\`, \`propose_toggle_item_active\`, \`propose_create_category\`, \`propose_update_delivery_zone\`, \`propose_approve_review\`, \`propose_create_promo\`, \`propose_teach_ai_rule\`
@@ -159,7 +167,9 @@ export interface PendingAiProposal {
     | "propose_toggle_item_active"
     | "propose_create_category"
     | "propose_update_delivery_zone"
-    | "propose_update_repeat_reward";
+    | "propose_update_repeat_reward"
+    | "propose_update_seo_settings"
+    | "propose_update_pickup_stock_settings";
   title: string;
   summary: string;
   warning?: string;
@@ -437,7 +447,7 @@ export const ADMIN_AI_TOOL_DECLARATIONS: ToolDeclaration[] = [
   },
   {
     name: "ui_click_action",
-    description: "Visibly highlight and click a safe non-delete UI button on the current page (e.g. open_add_product, open_repeat_reward_modal, open_add_promo).",
+    description: "Visibly highlight and click a safe non-delete UI button on the current page (e.g. open_add_product, open_repeat_reward_modal, open_add_promo, open_settings_tab with payload_json '{\"tab\":\"seo\"}' or '{\"tab\":\"orders\"}').",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -449,11 +459,11 @@ export const ADMIN_AI_TOOL_DECLARATIONS: ToolDeclaration[] = [
   },
   {
     name: "ui_fill_field_animated",
-    description: "Visibly type a value with live typing animation into an open product modal field (name, sku, price, cost, flash_discount). Never works on /settings.",
+    description: "Visibly type a value with live typing animation into an open product modal field (name, sku, price, cost, flash_discount, ai_desc_hint) or allowlisted Settings fields (seo_title, seo_desc, seo_keywords, seo_canonical, seo_gsc, pickup_address, pickup_map, low_stock_limit). Never works on Telegram/payments/other Settings fields.",
     parameters: {
       type: "OBJECT",
       properties: {
-        field_id: { type: "STRING", description: "name | sku | price | cost | flash_discount" },
+        field_id: { type: "STRING", description: "name | sku | price | cost | flash_discount | ai_desc_hint | seo_title | seo_desc | seo_keywords | seo_canonical | seo_gsc | pickup_address | pickup_map | low_stock_limit" },
         value: { type: "STRING" },
       },
       required: ["field_id", "value"],
@@ -461,11 +471,43 @@ export const ADMIN_AI_TOOL_DECLARATIONS: ToolDeclaration[] = [
   },
   {
     name: "trigger_product_ai_description",
-    description: "Hand the discussed product idea from Gemini 3.8 Live voice to Gemini 4 Live to generate & fill the rich HTML product description inside the open Product editor.",
+    description: "Send a SHORT rough product idea brief to the Product Editor. NEVER write HTML yourself — the website automatically switches to Tab '2. Rich Description', types idea_brief into ai_desc_hint, clicks ✨ AI Write, and runs Gemini 4 Live to format and insert the final HTML description.",
     parameters: {
       type: "OBJECT",
       properties: {
-        idea_brief: { type: "STRING", description: "Short brief/highlights discussed with the admin" },
+        idea_brief: { type: "STRING", description: "Concise rough product idea/highlights discussed with the admin (plain text, no HTML)" },
+      },
+    },
+  },
+  {
+    name: "get_editable_settings",
+    description: "Read current non-secret AI-editable settings: Google & SEO (seoTitle, seoDesc, seoKeywords, canonical, gsc) and Pickup & Stock (pickup, pickupAddress, pickupMap, lowStockLimit). Never returns Telegram tokens, API keys, or payment secrets.",
+    parameters: { type: "OBJECT", properties: {} },
+  },
+  {
+    name: "propose_update_seo_settings",
+    description: "Propose updating Google & SEO settings (seoTitle, seoDesc, seoKeywords, canonical, gsc). Requires manual admin approval card; never touches Telegram/payments/other settings.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        seoTitle: { type: "STRING" },
+        seoDesc: { type: "STRING" },
+        seoKeywords: { type: "STRING", description: "Comma-separated keywords" },
+        canonical: { type: "STRING", description: "Canonical site URL" },
+        gsc: { type: "STRING", description: "Google Search Console verification code" },
+      },
+    },
+  },
+  {
+    name: "propose_update_pickup_stock_settings",
+    description: "Propose updating Store Pickup & Stock Alert settings (pickup, pickupAddress, pickupMap, lowStockLimit). Requires manual admin approval card; never touches Telegram/payments/other settings.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        pickup: { type: "BOOLEAN", description: "Enable pickup from store" },
+        pickupAddress: { type: "STRING" },
+        pickupMap: { type: "STRING", description: "Google Maps link" },
+        lowStockLimit: { type: "NUMBER", description: "Low-stock alert threshold (>= 0)" },
       },
     },
   },
@@ -1096,6 +1138,70 @@ export function createAdminToolExecutor(
       return await runVisualClick("trigger_ai_description", { idea_brief: String(a.idea_brief || "") });
     }
 
+    if (name === "get_editable_settings") {
+      const s = store.settings;
+      return {
+        ok: true,
+        seo: {
+          seoTitle: s.seoTitle || "",
+          seoDesc: s.seoDesc || "",
+          seoKeywords: s.seoKeywords || "",
+          canonical: s.canonical || "",
+          gsc: s.gsc || "",
+        },
+        pickupStock: {
+          pickup: Boolean(s.pickup),
+          pickupAddress: s.pickupAddress || "",
+          pickupMap: s.pickupMap || "",
+          lowStockLimit: Number(s.lowStockLimit ?? 5),
+        },
+        note: "Telegram bots, API keys, Store identity, Contact/Social, Messaging apps, and Payments/Crypto are strictly explain-only (read-only).",
+      };
+    }
+
+    if (name === "propose_update_seo_settings") {
+      if (!store.hasPerm("settings", "edit")) return { ok: false, error: "Permission denied: cannot edit SEO settings." };
+      const patch: Record<string, string> = {};
+      if (a.seoTitle !== undefined) patch.seoTitle = String(a.seoTitle).trim();
+      if (a.seoDesc !== undefined) patch.seoDesc = String(a.seoDesc).trim();
+      if (a.seoKeywords !== undefined) patch.seoKeywords = String(a.seoKeywords).trim();
+      if (a.canonical !== undefined) patch.canonical = String(a.canonical).trim();
+      if (a.gsc !== undefined) patch.gsc = String(a.gsc).trim();
+      if (Object.keys(patch).length === 0) return { ok: false, error: "Provide at least one SEO field to update." };
+      const proposal: PendingAiProposal = {
+        id: `prop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        tool: "propose_update_seo_settings",
+        title: "Update Google & SEO Settings",
+        summary: Object.entries(patch).map(([k, v]) => `${k}: ${v.slice(0, 60)}${v.length > 60 ? "…" : ""}`).join(" • "),
+        payload: patch,
+        status: "pending",
+      };
+      onProposeAction(proposal);
+      return { ok: true, pendingConfirmation: true, proposalId: proposal.id };
+    }
+
+    if (name === "propose_update_pickup_stock_settings") {
+      if (!store.hasPerm("settings", "edit")) return { ok: false, error: "Permission denied: cannot edit Pickup & Stock settings." };
+      const patch: Record<string, string | number | boolean> = {};
+      if (a.pickup !== undefined) patch.pickup = Boolean(a.pickup);
+      if (a.pickupAddress !== undefined) patch.pickupAddress = String(a.pickupAddress).trim();
+      if (a.pickupMap !== undefined) patch.pickupMap = String(a.pickupMap).trim();
+      if (a.lowStockLimit !== undefined && Number.isFinite(Number(a.lowStockLimit))) {
+        patch.lowStockLimit = Math.max(0, Math.round(Number(a.lowStockLimit)));
+      }
+      if (Object.keys(patch).length === 0) return { ok: false, error: "Provide at least one Pickup or Stock field to update." };
+      const proposal: PendingAiProposal = {
+        id: `prop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        tool: "propose_update_pickup_stock_settings",
+        title: "Update Pickup & Stock Settings",
+        summary: Object.entries(patch).map(([k, v]) => `${k}: ${String(v).slice(0, 60)}`).join(" • "),
+        payload: patch,
+        status: "pending",
+      };
+      onProposeAction(proposal);
+      return { ok: true, pendingConfirmation: true, proposalId: proposal.id };
+    }
+
     if (name === "propose_update_repeat_reward") {
       if (!store.hasPerm("promos", "edit")) return { ok: false, error: "Permission denied: cannot edit promos/repeat reward." };
       const cur = store.settings;
@@ -1288,6 +1394,37 @@ export async function executeApprovedProposal(store: AdminStore, prop: PendingAi
       store.toast("Repeat-Customer Reward updated ✔");
     } else {
       store.toast(res.error || "Failed to update Repeat-Customer Reward", "err");
+    }
+    return;
+  }
+
+  if (prop.tool === "propose_update_seo_settings") {
+    const patch: Record<string, string> = {};
+    for (const k of ["seoTitle", "seoDesc", "seoKeywords", "canonical", "gsc"] as const) {
+      if (p[k] !== undefined) patch[k] = String(p[k]);
+    }
+    const res = await store.setSettings(patch);
+    if (res.ok) {
+      store.log("AI updated Google & SEO settings", "Settings");
+      store.toast("Google & SEO settings updated ✔");
+    } else {
+      store.toast(res.error || "Failed to update SEO settings", "err");
+    }
+    return;
+  }
+
+  if (prop.tool === "propose_update_pickup_stock_settings") {
+    const patch: Record<string, string | number | boolean> = {};
+    if (p.pickup !== undefined) patch.pickup = Boolean(p.pickup);
+    if (p.pickupAddress !== undefined) patch.pickupAddress = String(p.pickupAddress);
+    if (p.pickupMap !== undefined) patch.pickupMap = String(p.pickupMap);
+    if (p.lowStockLimit !== undefined) patch.lowStockLimit = Math.max(0, Math.round(Number(p.lowStockLimit)));
+    const res = await store.setSettings(patch);
+    if (res.ok) {
+      store.log("AI updated Pickup & Stock settings", "Settings");
+      store.toast("Pickup & Stock settings updated ✔");
+    } else {
+      store.toast(res.error || "Failed to update Pickup & Stock settings", "err");
     }
   }
 }
