@@ -102,33 +102,58 @@ func shouldInvalidateRAMCache(path string) bool {
 }
 
 func isAllowedOrigin(origin, referer, allowedSite string) (string, bool) {
-	uAllowed, _ := url.Parse(allowedSite)
-	allowedHost := strings.TrimPrefix(strings.ToLower(uAllowed.Hostname()), "www.")
+	// Support comma-separated domains (e.g. "https://lestronbd.shop,https://sofik.ranonex.shop")
+	parts := strings.Split(allowedSite, ",")
+	var allowedHosts []string
+	fallbackOrigin := ""
+	for _, raw := range parts {
+		entry := strings.TrimSpace(raw)
+		if entry == "" {
+			continue
+		}
+		if fallbackOrigin == "" {
+			fallbackOrigin = entry
+		}
+		if !strings.Contains(entry, "://") {
+			entry = "https://" + entry
+		}
+		if u, err := url.Parse(entry); err == nil {
+			if h := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www."); h != "" {
+				allowedHosts = append(allowedHosts, h)
+			}
+		}
+	}
+	if fallbackOrigin == "" {
+		fallbackOrigin = "*"
+	}
 
 	reqURL := origin
 	if reqURL == "" {
 		reqURL = referer
 	}
 	if reqURL == "" {
-		return allowedSite, true
+		return fallbackOrigin, true
 	}
 	uReq, err := url.Parse(reqURL)
 	if err != nil {
-		return allowedSite, false
+		return fallbackOrigin, false
 	}
 	reqHost := strings.TrimPrefix(strings.ToLower(uReq.Hostname()), "www.")
-	if allowedHost == "" || allowedHost == "your-domain.com" {
-		return originOr(origin, allowedSite), true
+	if len(allowedHosts) == 0 {
+		return originOr(origin, fallbackOrigin), true
 	}
-	if reqHost == allowedHost ||
-		strings.HasSuffix(reqHost, "."+allowedHost) ||
-		strings.Contains(reqHost, "alwaysdata.net") ||
+	for _, ah := range allowedHosts {
+		if ah == "your-domain.com" || reqHost == ah || strings.HasSuffix(reqHost, "."+ah) {
+			return originOr(origin, fallbackOrigin), true
+		}
+	}
+	if strings.Contains(reqHost, "alwaysdata.net") ||
 		strings.Contains(reqHost, "pages.dev") ||
 		reqHost == "localhost" ||
 		reqHost == "127.0.0.1" {
-		return originOr(origin, allowedSite), true
+		return originOr(origin, fallbackOrigin), true
 	}
-	return allowedSite, false
+	return fallbackOrigin, false
 }
 
 func originOr(origin, fallback string) string {
@@ -221,6 +246,7 @@ func main() {
 		corsOrigin, ok := isAllowedOrigin(origin, referer, allowedSite)
 
 		w.Header().Set("Access-Control-Allow-Origin", corsOrigin)
+		w.Header().Add("Vary", "Origin")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Admin-Token, X-Requested-With")
 		w.Header().Set("X-Proxy-Engine", "Ranonex-Go-Priority")
