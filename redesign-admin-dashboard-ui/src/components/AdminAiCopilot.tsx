@@ -19,6 +19,7 @@ import {
   executeApprovedProposal,
   type PendingAiProposal,
 } from "../lib/adminAiTools";
+import { getPageMasterBlueprint } from "../lib/pageMasterKnowledge";
 import { cn } from "../utils/cn";
 
 export interface OpenCopilotPayload {
@@ -74,6 +75,11 @@ const PAGE_PROMPTS: Record<string, string[]> = {
     "At risk কাস্টমার কারা? উইন-ব্যাক প্ল্যান দাও",
     "টপ ১০ VIP কাস্টমার দেখাও",
     "নতুন কাস্টমারের জন্য একটি WhatsApp মেসেজ ড্রাফট করো",
+  ],
+  "/promos": [
+    "Repeat-customer reward কনফিগারেশন খোলো ও বুঝিয়ে দাও",
+    "নতুন একটি প্রোমো কোড তৈরি করো",
+    "কুপন ব্যবহারে মোট কত ছাড় দেওয়া হয়েছে?",
   ],
 };
 
@@ -585,8 +591,12 @@ export function AdminPageAiDrawer({
   }, [updatePageState]);
 
   const abortByPageRef = useRef<Record<string, AbortController | null>>({});
+  const pageLiveRef = useRef<GeminiLiveSession | null>(null);
+  const [pageCallState, setPageCallState] = useState<"idle" | "connecting" | "connected" | "error">("idle");
+  const [pageCallMuted, setPageCallMuted] = useState(false);
   const endRef = useRef<HTMLDivElement | null>(null);
 
+  const pageMaster = useMemo(() => getPageMasterBlueprint(path), [path]);
   const templates = settings.adminCopilot?.templates || [];
   const activeTpl = templates.find((t) => t.id === tplId) || null;
   const quickChips = PAGE_PROMPTS[currentNav?.path || "/dashboard"] || PAGE_PROMPTS["/dashboard"];
@@ -602,12 +612,72 @@ export function AdminPageAiDrawer({
   );
 
   const systemPrompt = useMemo(() => {
+    const masterDoc = [
+      `[PAGE-MASTER BLUEPRINT: ${pageMaster.titleEn} (${pageMaster.titleBn}) — ${pageMaster.path}]`,
+      `Summary: ${pageMaster.summary}`,
+      `Tabs/Sections: ${pageMaster.tabsAndSections.join(" | ")}`,
+      `Buttons/Controls: ${pageMaster.controlsAndButtons.join(" | ")}`,
+      pageMaster.visualActions.length ? `Visual Action IDs: ${pageMaster.visualActions.join(", ")}` : "",
+      pageMaster.visualFields.length ? `Animated Field IDs: ${pageMaster.visualFields.join(", ")}` : "",
+      `Workflows:\n- ${pageMaster.workflows.join("\n- ")}`,
+      `Safety: ${pageMaster.safetyNote}`,
+    ].filter(Boolean).join("\n");
     return `${buildAdminBrainPrompt(settings, {
       pagePath: path,
       pageTitle: currentNav?.en || "Admin Panel",
       template: activeTpl,
-    })}\n\n${ADMIN_SAFETY_PROMPT}`;
-  }, [settings, path, currentNav, activeTpl]);
+    })}\n\n${masterDoc}\n\n${ADMIN_SAFETY_PROMPT}`;
+  }, [settings, path, currentNav, activeTpl, pageMaster]);
+
+  const stopPageCall = useCallback(() => {
+    if (pageLiveRef.current) {
+      pageLiveRef.current.disconnect();
+      pageLiveRef.current = null;
+    }
+    setPageCallState("idle");
+    setPageCallMuted(false);
+  }, []);
+
+  const togglePageCall = useCallback(async () => {
+    if (pageLiveRef.current) {
+      stopPageCall();
+      return;
+    }
+    const targetKey = pageKeyRef.current;
+    setPageCallState("connecting");
+    updatePageState(targetKey, (st) => ({
+      ...st,
+      messages: [...st.messages, { id: `pc-${Date.now()}`, role: "system", text: `📞 ${pageMaster.titleBn} ভয়েস কল সংযুক্ত হচ্ছে (${ADMIN_LIVE_MODEL})…` }],
+    }));
+    const sess = new GeminiLiveSession({
+      systemInstruction: systemPrompt,
+      tools: ADMIN_AI_TOOL_DECLARATIONS,
+      onToolCall: toolExecutor,
+      onStateChange: (s) => setPageCallState(s === "connected" ? "connected" : s === "connecting" ? "connecting" : s === "error" ? "error" : "idle"),
+      onTranscript: (role, text) => {
+        if (!text.trim()) return;
+        updatePageState(targetKey, (st) => ({
+          ...st,
+          messages: [...st.messages, { id: `pt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`, role: role === "user" ? "user" : "assistant", text: text.trim(), model: ADMIN_LIVE_MODEL }],
+        }));
+      },
+      onError: (msg) => {
+        updatePageState(targetKey, (st) => ({
+          ...st,
+          messages: [...st.messages, { id: `pe-${Date.now()}`, role: "system", text: msg }],
+        }));
+      },
+    });
+    pageLiveRef.current = sess;
+    await sess.connect();
+  }, [pageMaster.titleBn, stopPageCall, systemPrompt, toolExecutor, updatePageState]);
+
+  useEffect(() => {
+    // Isolate per-page voice call cleanly when navigating to another page
+    return () => {
+      stopPageCall();
+    };
+  }, [pageKey, stopPageCall]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -777,14 +847,44 @@ export function AdminPageAiDrawer({
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="rounded-lg p-1.5 text-slate-500 hover:bg-black/5 hover:text-slate-800 dark:hover:bg-white/10 dark:hover:text-white"
-              title="Close Page AI"
-            >
-              <X size={17} />
-            </button>
+            <div className="flex items-center gap-1">
+              {pageCallState === "connected" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !pageCallMuted;
+                    setPageCallMuted(next);
+                    pageLiveRef.current?.setMuted(next);
+                  }}
+                  className={cn("rounded-lg p-1.5", pageCallMuted ? "bg-amber-100 text-amber-700" : "bg-emerald-100 text-emerald-700")}
+                  title={pageCallMuted ? "Unmute Page Call" : "Mute Page Call"}
+                >
+                  {pageCallMuted ? <MicOff size={15} /> : <Mic size={15} />}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={togglePageCall}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition",
+                  pageCallState === "connected" || pageCallState === "connecting"
+                    ? "bg-rose-600 text-white hover:bg-rose-700"
+                    : "bg-indigo-600 text-white hover:bg-indigo-700"
+                )}
+                title={`Page Voice Call (${ADMIN_LIVE_MODEL})`}
+              >
+                {pageCallState === "connected" || pageCallState === "connecting" ? <PhoneOff size={13} /> : <Phone size={13} />}
+                <span>{pageCallState === "connecting" ? "…" : pageCallState === "connected" ? "End" : "Call"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { stopPageCall(); setOpen(false); }}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-black/5 hover:text-slate-800 dark:hover:bg-white/10 dark:hover:text-white"
+                title="Close Page AI"
+              >
+                <X size={17} />
+              </button>
+            </div>
           </div>
 
           {templates.length > 0 && (

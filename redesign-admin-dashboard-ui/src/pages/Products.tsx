@@ -76,6 +76,18 @@ export function Products() {
   });
   const lowCount = products.items.filter((p) => p.active && lowOf(p)).length;
 
+  useEffect(() => {
+    const onUiAction = (ev: Event) => {
+      const ce = ev as CustomEvent<{ actionId?: string; payload?: Record<string, any> }>;
+      if (ce.detail?.actionId === "open_add_product" && canCreate) {
+        ev.preventDefault();
+        setEdit(blank(defaultBrandId));
+      }
+    };
+    window.addEventListener("rx-admin-ui-action", onUiAction);
+    return () => window.removeEventListener("rx-admin-ui-action", onUiAction);
+  }, [canCreate, defaultBrandId]);
+
   const close = () => { setEdit(null); if (query.get("id") || query.get("new")) go("/products"); };
   const save = (p: Product) => {
     if (!p.name.trim()) return toast("Product name is required", "err");
@@ -122,7 +134,7 @@ export function Products() {
             {hasFeature("pcsv") && <Button icon={<Download size={15} />} onClick={() => downloadCSV("products.csv", ["SKU", "Name", "Brand", "Price", "Cost", "Stock", "Active"], list.map((p) => [p.sku, p.name, brandName(p.brandId), p.price, p.cost, stockOf(p), p.active ? "yes" : "no"]))}>Export</Button>}
             {canCreate && hasFeature("pblk") && <Button icon={<Layers size={15} />} onClick={() => setBulkOpen(true)}>Bulk Studio</Button>}
             {canCreate && hasFeature("pimp") && <Button icon={<Link2 size={15} />} onClick={() => setImportOpen(true)}>Import by URL</Button>}
-            {canCreate && <Button variant="primary" icon={<Plus size={16} />} onClick={() => setEdit(blank(defaultBrandId))}>Add product</Button>}
+            {canCreate && <Button variant="primary" icon={<Plus size={16} />} data-ai-action="open_add_product" onClick={() => setEdit(blank(defaultBrandId))}>Add product</Button>}
           </>
         }
       />
@@ -575,8 +587,8 @@ function ProductForm({ initial, onClose, onSave }: { initial: Product; onClose: 
     }
   }, [p.desc, htmlMode, activeTab]);
 
-  // Real Gemini 4 Live Rich Description Generator (replaces static template)
-  const generateAIDesc = async () => {
+  // Real Gemini 4 Live Rich Description Generator (accepts optional ideaBrief from Gemini 3.8 Live handoff)
+  const generateAIDesc = async (extraBrief?: string) => {
     if (!p.name.trim()) {
       toast("Please enter a product name first", "err");
       return;
@@ -588,6 +600,7 @@ function ProductForm({ initial, onClose, onSave }: { initial: Product; onClose: 
       const finalPrice = Math.max(0, Number(p.price || 0) - Number(p.flash || 0));
       const colorList = p.variants.map((v) => v.color).filter(Boolean).join(", ");
       const sizeList = Array.from(new Set(p.variants.flatMap((v) => Object.keys(v.sizes || {})))).join(", ");
+      const combinedHint = [String(extraBrief || "").trim(), String(aiStudioHint || "").trim()].filter(Boolean).join(" | ");
       const sys = buildAdminBrainPrompt(settings, { pagePath: "/products", pageTitle: "Product Description Studio", template: activeTpl });
       const res = await runGemini4LiveTask({
         systemInstruction: sys,
@@ -596,7 +609,7 @@ Product: ${p.name}
 Regular Price: ৳${p.price} | Offer Price: ৳${finalPrice} | Discount: ৳${p.flash}
 Colors: ${colorList || "Standard"}
 Sizes: ${sizeList || "Std"}
-Extra Hint: ${aiStudioHint || "Make it trustworthy, high-converting, and clear for Bangladesh e-commerce buyers."}
+Extra Hint: ${combinedHint || "Make it trustworthy, high-converting, and clear for Bangladesh e-commerce buyers."}
 Language mode: ${aiLang}. Include: Offer Hero summary, Key Highlights grid, Specifications Table, Available Colors/Sizes chips, and Delivery Charges note.`,
       });
       const html = res.text.replace(/^```(?:html)?\s*/i, "").replace(/\s*```$/i, "").trim();
@@ -610,6 +623,23 @@ Language mode: ${aiLang}. Include: Offer Hero summary, Key Highlights grid, Spec
       setAiDescBusy(false);
     }
   };
+
+  // Allow Gemini 3.8 Live voice assistant to visually trigger 4 Live Description / SEO inside the open modal
+  useEffect(() => {
+    const onEditorAction = (ev: Event) => {
+      const ce = ev as CustomEvent<{ actionId?: string; payload?: Record<string, any> }>;
+      if (ce.detail?.actionId === "trigger_ai_description") {
+        ev.preventDefault();
+        setActiveTab("2. Description & Media");
+        void generateAIDesc(String(ce.detail?.payload?.idea_brief || ""));
+      } else if (ce.detail?.actionId === "trigger_ai_seo") {
+        ev.preventDefault();
+        void generateAISeo();
+      }
+    };
+    window.addEventListener("rx-admin-ui-action", onEditorAction);
+    return () => window.removeEventListener("rx-admin-ui-action", onEditorAction);
+  });
 
   // Full Product Studio Auto-Fill using Gemini 4 Live (populates all product tabs for review — never deletes or saves automatically)
   const runFullAiProductStudio = async () => {
@@ -1261,6 +1291,7 @@ Required JSON:
         <div className="space-y-4">
           <Field label="Product Name" required>
             <Input
+              data-ai-field="name"
               value={p.name}
               onChange={(e) => set("name", e.target.value)}
               placeholder="e.g. Royal Embroidered Cotton Panjabi / Ultra Bass Earbuds"
@@ -1282,6 +1313,7 @@ Required JSON:
             <Field label="Product SKU (Auto 2-Letter Engine)">
               <div className="flex gap-2">
                 <Input
+                  data-ai-field="sku"
                   value={p.sku}
                   onChange={(e) => set("sku", e.target.value)}
                   placeholder="e.g. PJ-104"
@@ -1313,6 +1345,7 @@ Required JSON:
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Base Selling Price (৳)" required>
               <Input
+                data-ai-field="price"
                 type="number"
                 value={p.price || ""}
                 onChange={(e) => set("price", Number(e.target.value))}
@@ -1322,6 +1355,7 @@ Required JSON:
             {hasFeature("fls") && (
             <Field label="Flash Discount (৳)" hint="Final = Base Price − Discount">
               <Input
+                data-ai-field="flash_discount"
                 type="number"
                 value={p.flash || ""}
                 onChange={(e) => set("flash", Number(e.target.value))}
@@ -1331,6 +1365,7 @@ Required JSON:
             )}
             <Field label="Cost Price (৳)" hint="Private: for margin calculate">
               <Input
+                data-ai-field="cost"
                 type="number"
                 value={p.cost || ""}
                 onChange={(e) => set("cost", Number(e.target.value))}
@@ -1421,8 +1456,9 @@ Required JSON:
               <Button
                 size="sm"
                 variant="soft"
+                data-ai-action="trigger_ai_description"
                 icon={<Sparkles size={13} className="text-amber-500" />}
-                onClick={generateAIDesc}
+                onClick={() => void generateAIDesc()}
                 title="Generate rich HTML product description with Gemini AI"
               >
                 ✨ AI Write

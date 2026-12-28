@@ -14,6 +14,8 @@
 
 import { go } from "../router";
 import { hasFeature } from "./features";
+import { consultPageMaster } from "./pageMasterKnowledge";
+import { runVisualClick, runVisualTypeField } from "./adminVisualActions";
 import { buildCtx, DIMS, explore, insightMap, INSIGHTS, METRICS } from "./insights";
 type LabMetric = Parameters<typeof explore>[1];
 type LabDim = Parameters<typeof explore>[2];
@@ -133,12 +135,14 @@ export const ADMIN_SAFETY_PROMPT = `
 1. You have ZERO permission to delete, remove, wipe, or purge any order, product, category, brand, banner, section, promo, review, video, staff account, or database record. Refuse any delete request politely.
 2. You have ZERO permission to modify Store Settings (payments, Telegram bots, API keys, SEO, maintenance mode, staff credentials, permissions, or raw SQL). Refuse settings-change requests politely and tell the admin to update Settings manually.
 3. You DO have full permission to navigate admin pages using \`navigate_admin_page\` (supports English & Bangla names like /orders, অর্ডার, প্রোডাক্ট, ইনসাইটস, কুপন, ডেলিভারি, সেটিংস, etc.) — navigate immediately when asked!
-4. You DO have permission to propose non-delete creates/edits (ALWAYS call the matching \`propose_*\` tool so the admin can manually Approve/Cancel — NEVER claim you lack permission for these):
-   - \`propose_order_status_update\`, \`propose_order_note_update\`
-   - \`propose_update_product\`, \`propose_create_product\`
-   - \`propose_toggle_item_active\` (product | promo | banner | section | video)
-   - \`propose_create_category\`, \`propose_update_delivery_zone\`
-   - \`propose_approve_review\`, \`propose_create_promo\`, \`propose_teach_ai_rule\`
+4. You DO have permission to navigate, consult Page-Master knowledge, animate UI actions, and propose non-delete creates/edits (ALWAYS call the matching tool — NEVER claim you lack permission for these!):
+   - \`consult_page_master(page, question)\`: Ask any page's local Page-Master AI for its exact buttons, fields, tabs, and workflows (0 network calls). Use it whenever unsure!
+   - \`ui_click_action(action_id, payload_json)\`: Visibly highlight & click safe non-delete buttons (e.g. \`open_add_product\`, \`open_repeat_reward_modal\`, \`open_add_promo\`).
+   - \`ui_fill_field_animated(field_id, value)\`: Visibly type values character-by-character into open form inputs (\`name\`, \`sku\`, \`price\`, \`cost\`, \`flash_discount\`).
+   - \`trigger_product_ai_description(idea_brief)\`: Hand the product idea from Gemini 3.8 Live voice to **Gemini 4 Live** to generate & fill the rich HTML description automatically!
+   - INTERACTIVE ADD PRODUCT: When asked to add a product, navigate to \`/products\`, click \`open_add_product\`, ask the admin field-by-field (Name, Price, Cost, Discount, SKU), type each answer visually via \`ui_fill_field_animated\`, discuss the product idea and call \`trigger_product_ai_description\`, and remind the admin that uploading photos is their manual step (auto-WebP compressed!).
+   - \`propose_update_repeat_reward\`: You DO have full access to configure the **Repeat-Customer Reward** on \`/promos\` (NEVER create a regular promo code instead!).
+   - \`propose_order_status_update\`, \`propose_order_note_update\`, \`propose_update_product\`, \`propose_create_product\`, \`propose_toggle_item_active\`, \`propose_create_category\`, \`propose_update_delivery_zone\`, \`propose_approve_review\`, \`propose_create_promo\`, \`propose_teach_ai_rule\`
 5. Always use read tools to inspect real live store data before answering — never guess counts, revenue, margins, or customer history.
 `.trim();
 
@@ -154,7 +158,8 @@ export interface PendingAiProposal {
     | "propose_create_product"
     | "propose_toggle_item_active"
     | "propose_create_category"
-    | "propose_update_delivery_zone";
+    | "propose_update_delivery_zone"
+    | "propose_update_repeat_reward";
   title: string;
   summary: string;
   warning?: string;
@@ -415,6 +420,68 @@ export const ADMIN_AI_TOOL_DECLARATIONS: ToolDeclaration[] = [
         zoneId: { type: "STRING" },
         name: { type: "STRING", description: "Zone name to match (if zoneId omitted) or new name" },
         charge: { type: "NUMBER", description: "New delivery charge in BDT" },
+      },
+    },
+  },
+  {
+    name: "consult_page_master",
+    description: "Consult any admin page's local Page-Master AI blueprint (exact buttons, fields, tabs, workflows, safety rules; 0 network calls). Use whenever unsure how a page or feature like Repeat-Customer Reward works.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        page: { type: "STRING", description: "Page path or name, e.g. /promos, /products, /orders, repeat reward" },
+        question: { type: "STRING", description: "What you need to know about this page" },
+      },
+      required: ["page"],
+    },
+  },
+  {
+    name: "ui_click_action",
+    description: "Visibly highlight and click a safe non-delete UI button on the current page (e.g. open_add_product, open_repeat_reward_modal, open_add_promo).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        action_id: { type: "STRING", description: "Safe action ID from Page-Master blueprint" },
+        payload_json: { type: "STRING", description: "Optional JSON object string" },
+      },
+      required: ["action_id"],
+    },
+  },
+  {
+    name: "ui_fill_field_animated",
+    description: "Visibly type a value with live typing animation into an open product modal field (name, sku, price, cost, flash_discount). Never works on /settings.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        field_id: { type: "STRING", description: "name | sku | price | cost | flash_discount" },
+        value: { type: "STRING" },
+      },
+      required: ["field_id", "value"],
+    },
+  },
+  {
+    name: "trigger_product_ai_description",
+    description: "Hand the discussed product idea from Gemini 3.8 Live voice to Gemini 4 Live to generate & fill the rich HTML product description inside the open Product editor.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        idea_brief: { type: "STRING", description: "Short brief/highlights discussed with the admin" },
+      },
+    },
+  },
+  {
+    name: "propose_update_repeat_reward",
+    description: "Propose configuring the Repeat-Customer Reward on /promos (auto promo issued on Delivered orders). Requires manual admin approval.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        repeatEnabled: { type: "BOOLEAN" },
+        repeatType: { type: "STRING", description: "Flat | Percent" },
+        repeatValue: { type: "NUMBER", description: "Discount amount or percentage" },
+        repeatCap: { type: "NUMBER", description: "Max discount cap (BDT) for Percent type" },
+        repeatDays: { type: "NUMBER", description: "Validity days (e.g. 30)" },
+        repeatMin: { type: "NUMBER", description: "Minimum spend (BDT)" },
+        repeatFreeShip: { type: "BOOLEAN" },
       },
     },
   },
@@ -1009,6 +1076,50 @@ export function createAdminToolExecutor(
       return { ok: true, pendingConfirmation: true, proposalId: proposal.id };
     }
 
+    if (name === "consult_page_master") {
+      return consultPageMaster(String(a.page || ""), String(a.question || ""));
+    }
+
+    if (name === "ui_click_action") {
+      let extra: Record<string, any> = {};
+      if (a.payload_json) {
+        try { extra = JSON.parse(String(a.payload_json)); } catch {}
+      }
+      return await runVisualClick(String(a.action_id || ""), extra);
+    }
+
+    if (name === "ui_fill_field_animated") {
+      return await runVisualTypeField(String(a.field_id || ""), String(a.value ?? ""));
+    }
+
+    if (name === "trigger_product_ai_description") {
+      return await runVisualClick("trigger_ai_description", { idea_brief: String(a.idea_brief || "") });
+    }
+
+    if (name === "propose_update_repeat_reward") {
+      if (!store.hasPerm("promos", "edit")) return { ok: false, error: "Permission denied: cannot edit promos/repeat reward." };
+      const cur = store.settings;
+      const patch = {
+        repeatEnabled: a.repeatEnabled !== undefined ? Boolean(a.repeatEnabled) : cur.repeatEnabled,
+        repeatType: a.repeatType === "Percent" ? "Percent" : (a.repeatType === "Flat" ? "Flat" : (cur.repeatType || "Flat")),
+        repeatValue: a.repeatValue !== undefined ? Math.max(0, Number(a.repeatValue)) : Number(cur.repeatValue || 0),
+        repeatCap: a.repeatCap !== undefined ? Math.max(0, Number(a.repeatCap)) : Number(cur.repeatCap || 0),
+        repeatDays: a.repeatDays !== undefined ? Math.max(1, Math.round(Number(a.repeatDays))) : Number(cur.repeatDays || 30),
+        repeatMin: a.repeatMin !== undefined ? Math.max(0, Number(a.repeatMin)) : Number(cur.repeatMin || 0),
+        repeatFreeShip: a.repeatFreeShip !== undefined ? Boolean(a.repeatFreeShip) : cur.repeatFreeShip,
+      };
+      const proposal: PendingAiProposal = {
+        id: `prop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        tool: "propose_update_repeat_reward",
+        title: `Update Repeat-Customer Reward (${patch.repeatEnabled ? "ON" : "OFF"})`,
+        summary: `${patch.repeatType === "Percent" ? `${patch.repeatValue}%` : `৳${patch.repeatValue}`} off · ${patch.repeatDays} days · Min ৳${patch.repeatMin}${patch.repeatFreeShip ? " + Free Delivery" : ""}`,
+        payload: patch,
+        status: "pending",
+      };
+      onProposeAction(proposal);
+      return { ok: true, pendingConfirmation: true, proposalId: proposal.id };
+    }
+
     return { ok: false, error: `Unknown or forbidden tool "${name}". Delete and settings-write actions are disabled.` };
   };
 }
@@ -1159,5 +1270,24 @@ export async function executeApprovedProposal(store: AdminStore, prop: PendingAi
     store.zones.update(id, patch);
     store.log("AI updated delivery zone", id);
     store.toast("Delivery zone updated ✔");
+    return;
+  }
+
+  if (prop.tool === "propose_update_repeat_reward") {
+    const res = await store.setSettings({
+      repeatEnabled: Boolean(p.repeatEnabled),
+      repeatType: p.repeatType === "Percent" ? "Percent" : "Flat",
+      repeatValue: Number(p.repeatValue || 0),
+      repeatCap: Number(p.repeatCap || 0),
+      repeatDays: Number(p.repeatDays || 30),
+      repeatMin: Number(p.repeatMin || 0),
+      repeatFreeShip: Boolean(p.repeatFreeShip),
+    });
+    if (res.ok) {
+      store.log("AI updated Repeat-Customer Reward", "Promos");
+      store.toast("Repeat-Customer Reward updated ✔");
+    } else {
+      store.toast(res.error || "Failed to update Repeat-Customer Reward", "err");
+    }
   }
 }

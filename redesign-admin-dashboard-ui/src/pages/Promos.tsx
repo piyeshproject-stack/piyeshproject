@@ -71,6 +71,21 @@ export function Promos() {
     if (!hasLocal) setRepDraft(pickRepeat(settings));
   }, [settings.repeatEnabled, settings.repeatType, settings.repeatValue, settings.repeatCap, settings.repeatDays, settings.repeatMin, settings.repeatFreeShip]);
 
+  useEffect(() => {
+    const onUiAction = (ev: Event) => {
+      const ce = ev as CustomEvent<{ actionId?: string }>;
+      if (ce.detail?.actionId === "open_repeat_reward_modal" && canEdit && hasFeature("rep")) {
+        ev.preventDefault();
+        setRep(true);
+      } else if (ce.detail?.actionId === "open_add_promo" && canCreate) {
+        ev.preventDefault();
+        setEdit(blank());
+      }
+    };
+    window.addEventListener("rx-admin-ui-action", onUiAction);
+    return () => window.removeEventListener("rx-admin-ui-action", onUiAction);
+  }, [canEdit, canCreate]);
+
   const repDirty = JSON.stringify(repDraft) !== JSON.stringify(pickRepeat(settings));
 
   const patchRep = (p: Partial<RepeatDraft>) => {
@@ -166,8 +181,8 @@ export function Promos() {
         desc="Discount codes that bring customers back — and what they really cost you."
         actions={
           <>
-            {canEdit && hasFeature("rep") && <Button icon={<Repeat size={15} />} onClick={() => setRep(true)}>Repeat-customer reward</Button>}
-            {canCreate && <Button variant="primary" icon={<Plus size={16} />} onClick={() => setEdit(blank())}>New coupon</Button>}
+            {canEdit && hasFeature("rep") && <Button icon={<Repeat size={15} />} data-ai-action="open_repeat_reward_modal" onClick={() => setRep(true)}>Repeat-customer reward</Button>}
+            {canCreate && <Button variant="primary" icon={<Plus size={16} />} data-ai-action="open_add_promo" onClick={() => setEdit(blank())}>New coupon</Button>}
           </>
         }
       />
