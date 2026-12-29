@@ -463,8 +463,8 @@ export function mergeSettingsWithBrand(globalSettings, brand) {
         base.seo_og_image = brand.logo_url.trim();
     }
 
-    // Optional social overrides from Advanced section
-    const allowedOverrides = ['whatsapp_number', 'facebook_url', 'instagram_url', 'youtube_url', 'messaging_apps', 'footer_text'];
+    // Optional social/contact overrides from Brand editor (blank fields inherit Main Store settings automatically)
+    const allowedOverrides = ['whatsapp_number', 'facebook_url', 'instagram_url', 'youtube_url', 'tiktok_url', 'support_email', 'messaging_apps', 'footer_text'];
     for (const key of allowedOverrides) {
         if (ov[key] !== undefined && ov[key] !== null && String(ov[key]).trim() !== '') {
             base[key] = ov[key];

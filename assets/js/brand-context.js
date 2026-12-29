@@ -321,73 +321,123 @@
 
             if (!shortcutItems.length) return;
 
-            var sectionTitle = this.slug ? 'Explore Our Other Brands' : 'Explore Our Brands';
+            var isBn = false;
+            try { isBn = !(window.RX_I18N && typeof window.RX_I18N.getLang === 'function' && window.RX_I18N.getLang() === 'en'); } catch (e) {}
+            var sectionTitle = this.slug
+                ? (isBn ? 'আমাদের অন্যান্য ব্র্যান্ড' : 'Explore Our Other Brands')
+                : (isBn ? 'আমাদের ব্র্যান্ডসমূহ' : 'Our Brands');
 
-            // Build Category-style horizontal shortcut items HTML
-            var pillsHtml = shortcutItems.map(function (item) {
-                var badgeColor = item.primary_color || 'var(--primary, #8B1A1A)';
+            // Inject native theme-matched styles using the storefront's live CSS variables (zero hardcoded palette)
+            if (!document.getElementById('rxOurBrandsStyles')) {
+                var obStyle = document.createElement('style');
+                obStyle.id = 'rxOurBrandsStyles';
+                obStyle.textContent = [
+                    '.rx-ob-sec{max-width:var(--container-max,1280px);margin:20px auto 12px;padding:18px 16px;background:var(--v3-surface,var(--card-bg,#fff));border:1px solid var(--v3-border,var(--border,#e2e8f0));border-radius:16px;box-sizing:border-box;overflow:hidden}',
+                    '.rx-ob-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap}',
+                    '.rx-ob-title{margin:0;font-size:17px;font-weight:800;letter-spacing:-0.02em;color:var(--v3-ink,var(--text-dark,#0f172a));display:flex;align-items:center;gap:8px}',
+                    '.rx-ob-accent{display:inline-block;width:4px;height:18px;border-radius:99px;background:var(--primary,#0f172a)}',
+                    '.rx-ob-count{font-size:11.5px;font-weight:700;color:var(--v3-muted,#64748b);background:var(--v3-bg,#f1f5f9);border:1px solid var(--v3-border,#e2e8f0);padding:3px 10px;border-radius:999px}',
+                    '.rx-ob-viewport{position:relative;width:100%;overflow:hidden;padding:2px 0 4px}',
+                    '.rx-ob-track{display:flex;flex-wrap:nowrap;align-items:stretch;gap:12px;width:max-content;min-width:100%;will-change:transform}',
+                    '.rx-ob-track.is-sliding{min-width:auto;animation:rxObSlide var(--rx-ob-dur,24s) linear infinite}',
+                    '.rx-ob-viewport:hover .rx-ob-track.is-sliding,.rx-ob-viewport:focus-within .rx-ob-track.is-sliding,.rx-ob-viewport.is-paused .rx-ob-track.is-sliding{animation-play-state:paused}',
+                    '@keyframes rxObSlide{0%{transform:translateX(0)}100%{transform:translateX(-50%)}}',
+                    '.rx-ob-card{display:flex;align-items:center;gap:12px;min-width:210px;max-width:260px;padding:10px 14px 10px 10px;background:var(--v3-bg,var(--bg,#f8fafc));border:1px solid var(--v3-border,var(--border,#e2e8f0));border-radius:14px;text-decoration:none;color:var(--v3-ink,var(--text-dark,#0f172a));flex:0 0 auto;transition:border-color .18s ease,transform .18s ease,box-shadow .18s ease}',
+                    '.rx-ob-card:hover{border-color:var(--primary,#0f172a);transform:translateY(-2px);box-shadow:0 8px 18px rgba(15,23,42,0.08)}',
+                    '.rx-ob-logo{width:44px;height:44px;border-radius:50%;object-fit:cover;background:#fff;border:1px solid var(--v3-border,#e2e8f0);flex-shrink:0}',
+                    '.rx-ob-fallback{width:44px;height:44px;border-radius:50%;background:var(--primary,#0f172a);color:#fff;display:grid;place-items:center;font-weight:800;font-size:17px;flex-shrink:0}',
+                    '.rx-ob-info{min-width:0;text-align:left}',
+                    '.rx-ob-name{font-weight:800;font-size:13.5px;line-height:1.25;color:var(--v3-ink,var(--text-dark,#0f172a));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+                    '.rx-ob-tag{font-size:11px;font-weight:600;color:var(--primary,#0f172a);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+                    '@media(max-width:640px){.rx-ob-sec{margin:14px 10px 10px;padding:14px 12px;border-radius:14px}.rx-ob-title{font-size:15.5px}.rx-ob-card{min-width:178px;padding:9px 12px 9px 9px}.rx-ob-logo,.rx-ob-fallback{width:38px;height:38px;font-size:15px}}'
+                ].join('\n');
+                document.head.appendChild(obStyle);
+            }
+
+            // Remove legacy injected top bars if present from older cached scripts
+            ['exploreBrandsBarV1', 'exploreBrandsBarV2'].forEach(function (oid) {
+                var oldEl = document.getElementById(oid);
+                if (oldEl && oldEl.parentNode) oldEl.parentNode.removeChild(oldEl);
+            });
+
+            function buildCardHtml(item) {
                 var avatarHtml = item.logo_url
-                    ? '<img src="' + escapeHtml(item.logo_url) + '" alt="' + escapeHtml(item.name) + '" style="width:48px;height:48px;border-radius:50%;object-fit:cover;background:#fff;border:2px solid #f1f5f9;box-shadow:0 2px 6px rgba(0,0,0,0.06);flex-shrink:0;">'
-                    : '<div style="width:48px;height:48px;border-radius:50%;background:' + (item.isMainStore ? '#0f172a' : badgeColor) + ';color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;box-shadow:0 3px 8px rgba(0,0,0,0.12);flex-shrink:0;">' +
-                        (item.isMainStore ? '🏠' : escapeHtml((item.name || 'B').charAt(0).toUpperCase())) +
-                      '</div>';
-
-                return '<a href="' + item.href + '" data-brand-explicit="1" style="display:flex;align-items:center;gap:11px;padding:8px 14px 8px 9px;background:#fff;border:1.5px solid #e2e8f0;border-radius:40px;text-decoration:none;color:var(--text-dark,#0f172a);box-shadow:0 2px 8px rgba(0,0,0,0.04);transition:all 0.2s ease;flex-shrink:0;" onmouseover="this.style.transform=\'translateY(-2px)\';this.style.borderColor=\'var(--primary,#8B1A1A)\';this.style.boxShadow=\'0 6px 16px rgba(0,0,0,0.08)\'" onmouseout="this.style.transform=\'\';this.style.borderColor=\'#e2e8f0\';this.style.boxShadow=\'0 2px 8px rgba(0,0,0,0.04)\'">' +
+                    ? '<img class="rx-ob-logo" src="' + escapeHtml(item.logo_url) + '" alt="' + escapeHtml(item.name) + '" loading="lazy">'
+                    : '<div class="rx-ob-fallback">' + (item.isMainStore ? '★' : escapeHtml((item.name || 'B').charAt(0).toUpperCase())) + '</div>';
+                return '<a href="' + item.href + '" data-brand-explicit="1" class="rx-ob-card">' +
                     avatarHtml +
-                    '<div style="text-align:left;padding-right:4px;">' +
-                        '<div style="font-weight:800;font-size:13.5px;line-height:1.2;color:#0f172a;white-space:nowrap;">' + escapeHtml(item.name) + '</div>' +
-                        '<div style="font-size:11px;font-weight:600;color:var(--primary,#8B1A1A);margin-top:2px;white-space:nowrap;">Visit Brand Store →</div>' +
+                    '<div class="rx-ob-info">' +
+                        '<div class="rx-ob-name">' + escapeHtml(item.name) + '</div>' +
+                        '<div class="rx-ob-tag">' + escapeHtml(item.tagline || (isBn ? 'স্টোর ভিজিট করুন →' : 'Visit Store →')) + '</div>' +
                     '</div>' +
                 '</a>';
-            }).join('');
-
-            var barInnerHtml =
-                '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">' +
-                    '<div style="display:flex;align-items:center;gap:7px;">' +
-                        '<span style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;background:rgba(139,26,26,0.1);color:var(--primary,#8B1A1A);font-size:14px;">🏷️</span>' +
-                        '<span style="font-size:15px;font-weight:800;color:var(--text-dark,#0f172a);letter-spacing:-0.2px;">' + sectionTitle + '</span>' +
-                    '</div>' +
-                    '<span style="font-size:11px;font-weight:700;color:#64748b;background:#f1f5f9;padding:3px 9px;border-radius:20px;">' + shortcutItems.length + (shortcutItems.length === 1 ? ' Storefront' : ' Storefronts') + '</span>' +
-                '</div>' +
-                '<div style="display:flex;align-items:center;gap:10px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none;-ms-overflow-style:none;">' +
-                    pillsHtml +
-                '</div>';
-
-            // 2A. Inject into Template V1 (right after #catStickyBar or #heroSection)
-            var v1Anchor = document.getElementById('catStickyBar') || document.getElementById('heroSection');
-            if (v1Anchor && v1Anchor.parentNode && !document.getElementById('exploreBrandsBarV1')) {
-                var v1Sec = document.createElement('div');
-                v1Sec.id = 'exploreBrandsBarV1';
-                v1Sec.style.cssText = 'margin:14px 0 6px;padding:12px 16px;background:linear-gradient(135deg,#ffffff,#f8fafc);border:1px solid #e2e8f0;border-radius:16px;box-shadow:0 2px 10px rgba(0,0,0,0.03);';
-                v1Sec.innerHTML = barInnerHtml;
-                if (v1Anchor.nextSibling) v1Anchor.parentNode.insertBefore(v1Sec, v1Anchor.nextSibling);
-                else v1Anchor.parentNode.appendChild(v1Sec);
             }
 
-            // 2B. Inject into Template V2 (#v2-theme-wrapper main)
-            var v2Main = document.querySelector('#v2-theme-wrapper main');
-            if (v2Main && !document.getElementById('exploreBrandsBarV2')) {
-                var v2Sec = document.createElement('section');
-                v2Sec.id = 'exploreBrandsBarV2';
-                v2Sec.className = 'py-4 md:py-6 bg-white border-b border-gray-100';
-                v2Sec.innerHTML = '<div class="container mx-auto px-4 lg:px-24">' + barInnerHtml + '</div>';
-                // Insert right after the Hero slider or Categories section in V2
-                var v2Sections = v2Main.querySelectorAll(':scope > section');
-                var insertAfter = v2Sections.length > 1 ? v2Sections[1] : v2Sections[0];
-                if (insertAfter && insertAfter.nextSibling) {
-                    v2Main.insertBefore(v2Sec, insertAfter.nextSibling);
-                } else {
-                    v2Main.insertBefore(v2Sec, v2Main.firstChild);
+            // Place strictly ABOVE Customer Reviews section (fallback: above footer on pages without reviews)
+            var anchor =
+                document.getElementById('v3CustomerVideos') ||
+                document.getElementById('customerVideosSection') ||
+                document.querySelector('[data-section="customer-videos"]') ||
+                footer;
+
+            if (anchor && anchor.parentNode) {
+                var sec = document.getElementById('rxOurBrandsSection');
+                if (!sec) {
+                    sec = document.createElement('section');
+                    sec.id = 'rxOurBrandsSection';
+                    sec.className = 'rx-ob-sec';
+                    sec.setAttribute('aria-label', sectionTitle);
                 }
+                var cardsMarkup = shortcutItems.map(buildCardHtml).join('');
+                sec.innerHTML =
+                    '<div class="rx-ob-head">' +
+                        '<h3 class="rx-ob-title"><span class="rx-ob-accent" aria-hidden="true"></span><span>' + escapeHtml(sectionTitle) + '</span></h3>' +
+                        '<span class="rx-ob-count">' + shortcutItems.length + (isBn ? 'টি স্টোর' : (shortcutItems.length === 1 ? ' Store' : ' Stores')) + '</span>' +
+                    '</div>' +
+                    '<div class="rx-ob-viewport" id="rxObViewport">' +
+                        '<div class="rx-ob-track" id="rxObTrack">' + cardsMarkup + '</div>' +
+                    '</div>';
+
+                if (sec.nextSibling !== anchor) {
+                    anchor.parentNode.insertBefore(sec, anchor);
+                }
+
+                // Overflow-only auto-slide: stays 100% static when 1 brand or when all brands fit in one row.
+                var viewport = sec.querySelector('#rxObViewport');
+                var track = sec.querySelector('#rxObTrack');
+                function syncOverflowSlide() {
+                    if (!viewport || !track) return;
+                    track.classList.remove('is-sliding');
+                    track.innerHTML = cardsMarkup;
+                    if (shortcutItems.length > 1 && track.scrollWidth > viewport.clientWidth + 4) {
+                        track.innerHTML = cardsMarkup + cardsMarkup;
+                        var dur = Math.max(16, shortcutItems.length * 4.5);
+                        track.style.setProperty('--rx-ob-dur', dur + 's');
+                        track.classList.add('is-sliding');
+                    }
+                }
+                requestAnimationFrame(syncOverflowSlide);
+                if (!window.__rxObResizeBound) {
+                    window.__rxObResizeBound = true;
+                    window.addEventListener('resize', function () {
+                        var v = document.getElementById('rxObViewport');
+                        var t = document.getElementById('rxObTrack');
+                        if (!v || !t) return;
+                        var cur = document.getElementById('rxOurBrandsSection');
+                        if (cur) syncOverflowSlide();
+                    });
+                }
+                viewport.addEventListener('touchstart', function () { viewport.classList.add('is-paused'); }, { passive: true });
+                viewport.addEventListener('touchend', function () { viewport.classList.remove('is-paused'); }, { passive: true });
             }
 
-            // 2C. Inject into Mobile Drawer Menu (#mMenuCats)
+            // Mobile Drawer Menu shortcut list
             var mmCats = document.getElementById('mMenuCats');
             if (mmCats && !document.getElementById('mMenuBrandsBlock')) {
                 var mmBlock = document.createElement('div');
                 mmBlock.id = 'mMenuBrandsBlock';
                 mmBlock.style.cssText = 'margin-top:12px;padding-top:12px;border-top:1px solid #eee;';
-                mmBlock.innerHTML = '<div style="font-size:11px;font-weight:800;color:#888;text-transform:uppercase;letter-spacing:0.6px;padding:0 10px 6px;">🏷️ ' + sectionTitle + '</div>' +
+                mmBlock.innerHTML = '<div style="font-size:11px;font-weight:800;color:#888;text-transform:uppercase;letter-spacing:0.6px;padding:0 10px 6px;">' + escapeHtml(sectionTitle) + '</div>' +
                     shortcutItems.map(function (item) {
                         return '<a href="' + item.href + '" data-brand-explicit="1" style="display:flex;align-items:center;gap:8px;padding:9px 10px;font-weight:700;color:var(--text-dark,#111);border-radius:10px;text-decoration:none;">' +
                             '<span class="mmenu-cat-icon">' + (item.isMainStore ? '🏠' : '🏷️') + '</span>' +

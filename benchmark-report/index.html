@@ -442,6 +442,61 @@
       </div>
     </section>
 
+    <!-- Verified Cloudflare Edge Analytics: Multi-Wave Sustained Load Proof (48.07M Requests) -->
+    <section class="section" id="cf-multiwave-proof">
+      <div class="card" style="border-left:5px solid var(--blue);">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;">
+          <h2 class="section-title" style="margin-bottom:0;" data-bn="☁️ Cloudflare এজ অ্যানালিটিক্স — মাল্টি-ওয়েভ লোড প্রুফ (48.07M রিকোয়েস্ট)" data-en="☁️ Cloudflare Edge Analytics — Multi-Wave Sustained Load Proof (48.07M Requests)">☁️ Cloudflare এজ অ্যানালিটিক্স — মাল্টি-ওয়েভ লোড প্রুফ (48.07M রিকোয়েস্ট)</h2>
+          <span class="badge blue num">Dec 21, 19:03 – Dec 23, 11:17 GMT+6 (~40h)</span>
+        </div>
+        <p class="section-desc" data-bn="প্রায় ৪০ ঘণ্টা জুড়ে ২টি বড় ট্রাফিক ওয়েভ (Wave 1 পিক: ৪.২M+ req/hr, Wave 2 টানা ~৬ ঘণ্টা ধরে ~১.৭৫M req/hr) চলাকালীন Cloudflare ড্যাশবোর্ড থেকে নেওয়া আসল লাইভ পরিসংখ্যান।" data-en="Verified Cloudflare dashboard telemetry across a ~40-hour span featuring 2 sustained high-traffic waves (Wave 1 peak: >4.2M req/hr, Wave 2 sustained: ~1.75M req/hr for ~6 continuous hours).">প্রায় ৪০ ঘণ্টা জুড়ে ২টি বড় ট্রাফিক ওয়েভ (Wave 1 পিক: ৪.২M+ req/hr, Wave 2 টানা ~৬ ঘণ্টা ধরে ~১.৭৫M req/hr) চলাকালীন Cloudflare ড্যাশবোর্ড থেকে নেওয়া আসল লাইভ পরিসংখ্যান।</p>
+        <div class="kpi-grid" style="margin-bottom:14px;">
+          <div class="kpi-card blue">
+            <div class="kpi-label" data-bn="মোট রিকোয়েস্ট (Cloudflare)" data-en="Total Requests (Cloudflare)">মোট রিকোয়েস্ট (Cloudflare)</div>
+            <div class="kpi-value num">48.07M</div>
+            <div class="kpi-sub num">+89,560.9% • 9.68M Visits</div>
+          </div>
+          <div class="kpi-card indigo">
+            <div class="kpi-label" data-bn="মোট ডেটা ট্রান্সফার" data-en="Total Data Transfer">মোট ডেটা ট্রান্সফার</div>
+            <div class="kpi-value num">186.09 GB</div>
+            <div class="kpi-sub num">+7,177.9% • +60,065.8% Visits</div>
+          </div>
+          <div class="kpi-card emerald">
+            <div class="kpi-label" data-bn="এজ ক্যাশ হিট রেট" data-en="Edge Cache Hit Rate">এজ ক্যাশ হিট রেট</div>
+            <div class="kpi-value num">85.39%</div>
+            <div class="kpi-sub num">41.04M Hit • +129.1%</div>
+          </div>
+          <div class="kpi-card emerald">
+            <div class="kpi-label" data-bn="5xx সার্ভার এরর রেট" data-en="5xx Server Error Rate">5xx সার্ভার এরর রেট</div>
+            <div class="kpi-value num">0.00%</div>
+            <div class="kpi-sub num" data-bn="48.07M রিকোয়েস্টে মাত্র 2টি 5xx" data-en="Only 2 HTTP 5xx across 48.07M req">48.07M রিকোয়েস্টে মাত্র 2টি 5xx</div>
+          </div>
+        </div>
+        <div class="compare-grid" style="margin-top:0;">
+          <div class="compare-box server">
+            <h3 data-bn="HTTP স্ট্যাটাস ব্রেকডাউন (48.07M)" data-en="HTTP Status Breakdown (48.07M)">HTTP স্ট্যাটাস ব্রেকডাউন (48.07M)</h3>
+            <ul class="compare-list">
+              <li><span>2xx OK</span><strong class="num">41.05M</strong></li>
+              <li><span>3xx Redirect</span><strong class="num">2.13k</strong></li>
+              <li><span>4xx Client / Bot</span><strong class="num">7.02M</strong></li>
+              <li><span>5xx Server Error</span><strong class="num">2 (0.00%)</strong></li>
+              <li><span>1xx Informational</span><strong class="num">0</strong></li>
+            </ul>
+          </div>
+          <div class="compare-box" style="border:1.5px solid var(--blue-border);background:var(--blue-bg);">
+            <h3 style="color:var(--blue);" data-bn="ক্যাশ স্ট্যাটাস ব্রেকডাউন" data-en="Cache Status Breakdown">ক্যাশ স্ট্যাটাস ব্রেকডাউন</h3>
+            <ul class="compare-list">
+              <li><span>Edge HIT</span><strong class="num">41.04M (85.39%)</strong></li>
+              <li><span>None (Edge-handled / 4xx)</span><strong class="num">7.02M</strong></li>
+              <li><span>Bypass</span><strong class="num">3.18k</strong></li>
+              <li><span>Miss</span><strong class="num">2.01k</strong></li>
+              <li><span>Dynamic</span><strong class="num">1.85k</strong></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Root Cause Explanation -->
     <section class="section">
       <div class="card explain-card">
@@ -845,6 +900,9 @@
         if (!el) return;
         if (htmlKeys.includes(k)) el.innerHTML = d[k];
         else el.textContent = d[k];
+      });
+      document.querySelectorAll('[data-bn][data-en]').forEach(el => {
+        el.textContent = el.getAttribute(l === 'bn' ? 'data-bn' : 'data-en');
       });
       document.getElementById('logSearch').placeholder = d.searchPh;
       try { localStorage.setItem('rx_bench_lang', l); } catch (e) {}
