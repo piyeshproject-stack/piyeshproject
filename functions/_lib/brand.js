@@ -237,7 +237,7 @@ export function filterCatalogForBrandContext({
     productCategories = [],
     activeBrand = null,
     brandMap = new Map(),
-    mainStoreName = 'Ranonex'
+    mainStoreName = 'Online Store'
 }) {
     const catMap = new Map();
     allCategories.forEach(c => { if (c && c.id) catMap.set(c.id, c); });
@@ -261,7 +261,7 @@ export function filterCatalogForBrandContext({
         return {
             ...p,
             brand_slug: canonicalBrand ? canonicalBrand.slug : '',
-            brand_name: canonicalBrand ? canonicalBrand.name : (mainStoreName || 'Ranonex'),
+            brand_name: canonicalBrand ? canonicalBrand.name : (mainStoreName || 'Online Store'),
             canonical_url_mode: urlMode
         };
     };
@@ -442,7 +442,7 @@ export function mergeSettingsWithBrand(globalSettings, brand) {
     const base = { ...(globalSettings || {}) };
     if (!brand) return base;
 
-    const mainStoreName = base.store_name || 'Ranonex';
+    const mainStoreName = base.store_name || 'Online Store';
     const ov = brand.settings_override_obj || {};
 
     base.main_store_name = mainStoreName;
@@ -480,7 +480,7 @@ export function mergeSettingsWithBrand(globalSettings, brand) {
 }
 
 export function buildBrandSeoTitle(globalSettings, brand) {
-    const mainName = globalSettings?.store_name || 'Ranonex';
+    const mainName = globalSettings?.store_name || 'Online Store';
     if (!brand) {
         return globalSettings?.seo_title || `${mainName} — Online Shopping in Bangladesh`;
     }
@@ -493,7 +493,7 @@ export function buildBrandSeoTitle(globalSettings, brand) {
 }
 
 export function buildBrandSeoDescription(globalSettings, brand) {
-    const mainName = globalSettings?.store_name || 'Ranonex';
+    const mainName = globalSettings?.store_name || 'Online Store';
     const mainDesc = globalSettings?.seo_description || globalSettings?.footer_text || `Best quality products, fastest delivery, and cash on delivery all over Bangladesh.`;
     if (!brand) return mainDesc;
     if (brand.seo_description && brand.seo_description.trim()) {
@@ -528,7 +528,7 @@ export function mergeBrandKeywords(mainKeywords, brandKeywords, brandName, mainN
  * Generates <script>window.__BRAND__=...</script> and optional theme CSS overrides to prepend into <head>.
  */
 export function buildBrandHeadInjection(brand, globalSettings) {
-    const mainName = globalSettings?.store_name || 'Ranonex';
+    const mainName = globalSettings?.store_name || 'Online Store';
     const payload = brand ? {
         id: brand.id,
         slug: brand.slug,

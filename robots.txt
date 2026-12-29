@@ -15,4 +15,4 @@ Disallow: /profile
 Disallow: /worker.html
 Disallow: /stup-site
 
-Sitemap: https://ranonex.shop/sitemap.xml
+# Sitemap URL is injected dynamically per store domain by functions/robots.txt.js

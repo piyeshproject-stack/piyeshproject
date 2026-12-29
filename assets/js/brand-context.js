@@ -42,7 +42,7 @@
         logo_url: (ssrBrand && ssrBrand.logo_url) ? ssrBrand.logo_url : '',
         favicon_url: (ssrBrand && ssrBrand.favicon_url) ? ssrBrand.favicon_url : '',
         prefix: detectedSlug ? ('/' + detectedSlug) : '',
-        main_store_name: (ssrBrand && ssrBrand.main_store_name) ? ssrBrand.main_store_name : 'Ranonex',
+        main_store_name: (ssrBrand && ssrBrand.main_store_name) ? ssrBrand.main_store_name : 'Online Store',
         allBrands: [],
         productBrandMap: {}, // productId -> { brand_id, brand_slug, brand_name }
 
@@ -164,11 +164,11 @@
         },
 
         getBrandNameById: function (brandId) {
-            if (!brandId) return this.main_store_name || 'Ranonex';
+            if (!brandId) return this.main_store_name || 'Online Store';
             for (var i = 0; i < this.allBrands.length; i++) {
                 if (this.allBrands[i].id === brandId) return this.allBrands[i].name;
             }
-            return this.name || this.main_store_name || 'Ranonex';
+            return this.name || this.main_store_name || 'Online Store';
         },
 
         getBrandById: function (brandId) {
@@ -207,10 +207,10 @@
                     } else {
                         item.brand_id = null;
                         item.brand_slug = '';
-                        item.brand_name = self.main_store_name || 'Ranonex';
+                        item.brand_name = self.main_store_name || 'Online Store';
                     }
                 } else if (!item.brand_name) {
-                    item.brand_name = item.brand_id ? self.getBrandNameById(item.brand_id) : (self.main_store_name || 'Ranonex');
+                    item.brand_name = item.brand_id ? self.getBrandNameById(item.brand_id) : (self.main_store_name || 'Online Store');
                 }
 
                 if (item.selected === undefined) {
@@ -284,8 +284,8 @@
                 var bar = document.createElement('div');
                 bar.id = 'brandParentPromoBar';
                 bar.style.cssText = 'margin-top:14px;padding-top:12px;border-top:1px dashed rgba(255,255,255,0.15);font-size:12.5px;color:#bbb;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;';
-                bar.innerHTML = '<span>🏷️ <strong>' + escapeHtml(this.name || this.slug) + '</strong> is an official brand of <strong>' + escapeHtml(this.main_store_name || 'Ranonex') + '</strong></span>' +
-                    '<a href="/" data-brand-explicit="1" style="color:#fff;background:rgba(255,255,255,0.12);padding:5px 12px;border-radius:20px;text-decoration:none;font-weight:600;font-size:12px;">🏠 Visit ' + escapeHtml(this.main_store_name || 'Ranonex') + ' Main Store ↗</a>';
+                bar.innerHTML = '<span>🏷️ <strong>' + escapeHtml(this.name || this.slug) + '</strong> is an official brand of <strong>' + escapeHtml(this.main_store_name || 'Online Store') + '</strong></span>' +
+                    '<a href="/" data-brand-explicit="1" style="color:#fff;background:rgba(255,255,255,0.12);padding:5px 12px;border-radius:20px;text-decoration:none;font-weight:600;font-size:12px;">🏠 Visit ' + escapeHtml(this.main_store_name || 'Online Store') + ' Main Store ↗</a>';
                 var bottom = footer.querySelector('.footer-bottom');
                 if (bottom) bottom.parentNode.insertBefore(bar, bottom);
                 else footer.appendChild(bar);
@@ -297,7 +297,7 @@
             var shortcutItems = [];
             if (this.slug) {
                 shortcutItems.push({
-                    name: (this.main_store_name || 'Ranonex') + ' (Main Store)',
+                    name: (this.main_store_name || 'Online Store') + ' (Main Store)',
                     tagline: 'All Categories & Official Store',
                     href: '/',
                     logo_url: '',
