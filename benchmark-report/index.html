@@ -522,7 +522,7 @@
           </div>
 
           <div class="compare-box client">
-            <h3 id="cmpClientTitle">💻 ক্লায়েন্ট-সাইড প্রবলেম (টেস্ট পিসি ও ISP লিমিট)</h3>
+            <h3 id="cmpClientTitle">💻 ইউজার নেটওয়ার্ক ওভারলোড / ব্রাউজার টাইমআউট (সার্ভার এরর নয়)</h3>
             <ul class="compare-list">
               <li><span id="cc1">NONE (ক্লায়েন্ট সকেট ড্রপ / রেসপন্স পৌঁছায়নি)</span><strong class="num">916,824</strong></li>
               <li><span id="cc2">ERR_STREAM (ক্লায়েন্ট HTTP/2 স্ট্রিম রিসেট)</span><strong class="num">382,960</strong></li>
@@ -821,8 +821,8 @@
         kLblAvg: 'Average Speed (Avg RPS)',
         kSubAvg: 'Peak: ' + S.peakRps.toLocaleString('en-US') + ' req/s (' + S.peakTime + ')',
         kLblPeak: 'Peak Speed (5s RPS)',
-        kLblClientErr: 'Client-Side Network Errors (ISP/PC)',
-        kSubClientErr: S.errPct + '% • NOT server — local PC / ISP limit',
+        kLblClientErr: 'User Network Overload / Browser Timeout',
+        kSubClientErr: S.errPct + '% • Not server — user PC/browser network overload',
         kLblDur: 'Total Test Duration',
         whyTitle: '✅ Server Errors Are 0% — Where Did the Other Errors Come From?',
         whyLead: 'The <strong class="num">' + S.totalErr.toLocaleString('en-US') + ' (' + S.errPct + '%)</strong> errors in this log were <strong>NOT website or server failures</strong>. They were strictly <strong>client-side issues</strong> caused by a single residential PC and home ISP connection attempting ~4,863–5,854 concurrent requests per second over 34 minutes — saturating local bandwidth and causing client HTTP/2 resets and timeouts.',
@@ -833,7 +833,7 @@
         cs4: 'Total Server-Side Failures',
         cs5: 'Delivered HTTP 200 OK',
         cs6: 'Website Uptime',
-        cmpClientTitle: '💻 Client-Side Problem (Test PC & ISP Limit)',
+        cmpClientTitle: '💻 User Network Overload / Browser Timeout (Not Server Error)',
         cc1: 'NONE (Client Socket Drop / Unreceived)',
         cc2: 'ERR_STREAM (Client HTTP/2 Stream Reset)',
         cc3: 'TIMEOUT (Client Slow Network Timeout)',
