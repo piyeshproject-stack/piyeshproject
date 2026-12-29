@@ -721,6 +721,31 @@ export function redirectDuplicateHostPath(request, rawSlug, pathParts = [], env 
  * Browser cache stays max-age=0 so Cloudflare zone purges take effect immediately.
  * Pass ?nocache=1 to bypass edge caching during live debugging.
  */
+export function inferIconMimeType(urlStr) {
+    const lower = String(urlStr || '').toLowerCase().split('?')[0];
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.svg')) return 'image/svg+xml';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.gif')) return 'image/gif';
+    if (lower.endsWith('.ico')) return 'image/x-icon';
+    return '';
+}
+
+/**
+ * Builds dynamic favicon & touch-icon HTML tags from a store's DB favicon_url || logo_url.
+ * Infers the real MIME type (important for .webp logos uploaded via auto-WebP) and avoids
+ * hardcoding any default static icon URL.
+ */
+export function buildDynamicIconTags(faviconUrl) {
+    const clean = String(faviconUrl || '').trim();
+    if (!clean) return '';
+    const mime = inferIconMimeType(clean);
+    const typeAttr = mime ? ` type="${mime}"` : '';
+    const escUrl = escapeAttr(clean);
+    return `    <link rel="icon"${typeAttr} href="${escUrl}">\n    <link rel="apple-touch-icon" href="${escUrl}">`;
+}
+
 export function applyEdgeCacheHeaders(headers, request, sMaxAge = 3600) {
     if (!headers) return;
     let bypass = false;

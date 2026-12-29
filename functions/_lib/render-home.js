@@ -6,7 +6,8 @@ import {
     rewriteAnchorHref,
     escapeAttr,
     filterCatalogForBrandContext,
-    applyEdgeCacheHeaders
+    applyEdgeCacheHeaders,
+    buildDynamicIconTags
 } from './brand.js';
 
 export async function renderHomePage(context, brand = null) {
@@ -44,7 +45,7 @@ export async function renderHomePage(context, brand = null) {
 
         const brandMap = new Map(allBrands.map(b => [b.id, b]));
         const settings = mergeSettingsWithBrand(rawSettings, brand);
-        const mainStoreName = rawSettings?.store_name || 'Ranonex';
+        const mainStoreName = rawSettings?.store_name || 'Store';
         const storeName = settings?.store_name || 'Store';
 
         let rawOrigin = (rawSettings?.site_url || env.SITE_URL || new URL(request.url).origin).trim().replace(/\/+$/, '');
@@ -238,8 +239,7 @@ export async function renderHomePage(context, brand = null) {
                 element(e) {
                     let headTags = `${brandHeadHtml}\n    <meta name="robots" content="index, follow, max-image-preview:large">
     <link rel="canonical" href="${escapeAttr(canonicalPageUrl)}">
-    <link rel="icon" type="image/png" href="${escapeAttr(faviconUrl)}">
-    <link rel="apple-touch-icon" href="${escapeAttr(faviconUrl)}">
+${buildDynamicIconTags(faviconUrl)}
     <link rel="image_src" href="${escapeAttr(primarySiteImage)}">
     <meta name="description" content="${escapeAttr(desc)}">
     <meta property="og:type" content="website">

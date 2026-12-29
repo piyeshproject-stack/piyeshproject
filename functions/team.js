@@ -1,4 +1,4 @@
-import { applyEdgeCacheHeaders } from './_lib/brand.js';
+import { applyEdgeCacheHeaders, buildDynamicIconTags, escapeAttr } from './_lib/brand.js';
 
 export async function onRequestGet(context) {
     const { request, env } = context;
@@ -8,14 +8,22 @@ export async function onRequestGet(context) {
         response = await env.ASSETS.fetch(pageRequest);
         if (!env.DB) return response;
 
-        const settings = await env.DB.prepare("SELECT store_name, site_url FROM settings WHERE id = 1").first();
+        const settings = await env.DB.prepare("SELECT store_name, logo_url, favicon_url, site_url FROM settings WHERE id = 1").first();
         const storeName = settings?.store_name || "Store";
         let rawOrigin = (settings?.site_url || env.SITE_URL || new URL(request.url).origin).trim().replace(/\/+$/, '');
         if (rawOrigin && !rawOrigin.startsWith('http://') && !rawOrigin.startsWith('https://')) rawOrigin = 'https://' + rawOrigin;
         const canonicalUrl = `${rawOrigin}/team`;
+        let favUrl = String(settings?.favicon_url || settings?.logo_url || '').trim();
+        if (favUrl && !favUrl.startsWith('http') && !favUrl.startsWith('data:')) {
+            favUrl = favUrl.startsWith('//') ? ('https:' + favUrl) : (rawOrigin + (favUrl.startsWith('/') ? '' : '/') + favUrl);
+        }
+        const iconTags = buildDynamicIconTags(favUrl || `${rawOrigin}/favicon.ico`);
 
         const transformed = new HTMLRewriter()
             .on('title', { element(e) { e.setInnerContent(`Meet Our Team — ${storeName}`); } })
+            .on('link[rel="canonical"]', { element(e) { e.remove(); } })
+            .on('link[rel~="icon"]', { element(e) { e.remove(); } })
+            .on('link[rel="apple-touch-icon"]', { element(e) { e.remove(); } })
             .on('a[href]', {
                 element(e) {
                     const href = e.getAttribute('href');
@@ -29,7 +37,8 @@ export async function onRequestGet(context) {
             })
             .on('head', {
                 element(e) {
-                    e.append(`\n    <link rel="canonical" href="${canonicalUrl}">\n`, { html: true });
+                    e.append(`\n    <link rel="canonical" href="${escapeAttr(canonicalUrl)}">
+${iconTags}\n`, { html: true });
                 }
             })
             .transform(response);

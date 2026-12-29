@@ -8,7 +8,8 @@ import {
     rewriteAnchorHref,
     escapeAttr,
     resolveProductCanonicalBrand,
-    applyEdgeCacheHeaders
+    applyEdgeCacheHeaders,
+    buildDynamicIconTags
 } from './brand.js';
 
 export async function renderProductPage(context, brand = null) {
@@ -83,7 +84,7 @@ export async function renderProductPage(context, brand = null) {
 
         const activeBrand = productBrand || brand || null;
         const settings = mergeSettingsWithBrand(rawSettings, activeBrand);
-        const mainStoreName = rawSettings?.store_name || 'Ranonex';
+        const mainStoreName = rawSettings?.store_name || 'Store';
         const storeName = settings?.store_name || 'Online Store';
         const prefix = activeBrand ? `/${activeBrand.slug}` : '';
 
@@ -314,8 +315,7 @@ export async function renderProductPage(context, brand = null) {
                 element(e) {
                     e.prepend(`${brandHeadHtml}\n    <meta name="robots" content="index, follow, max-image-preview:large">
     <link rel="canonical" href="${escapeAttr(canonicalUrl)}">
-    <link rel="icon" type="image/png" href="${escapeAttr(faviconUrl)}">
-    <link rel="apple-touch-icon" href="${escapeAttr(faviconUrl)}">
+${buildDynamicIconTags(faviconUrl)}
     <link rel="image_src" href="${escapeAttr(imgUrl)}">
     <meta name="description" content="${escapeAttr(description)}">
     <meta name="keywords" content="${escapeAttr(keywords)}">
