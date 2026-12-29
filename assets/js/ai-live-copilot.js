@@ -1224,17 +1224,20 @@
         }
         if (btcEnd) btcEnd.textContent = t('endCall');
 
-        // Sync blinking 2-eyes Orb upward Call/Chat popup and floating End Call pill.
+        // Sync blinking 2-eyes Orb upward menu and external End Call pill.
+        // Idle: menu shows Call Now + Chat. Active call: Call Now is hidden (only Chat remains) and End Call stays outside above the orb.
         var orbEndBtn = document.getElementById('rxAiOrbEndCallBtn');
         var orbEndLbl = document.getElementById('rxAiOrbEndCallLbl');
         var orbMenuEl = document.getElementById('rxAiOrbMenu');
+        var orbCallOpt = document.getElementById('rxAiOrbCallOpt');
         var orbCallLbl = document.getElementById('rxAiOrbCallLbl');
         var orbChatLbl = document.getElementById('rxAiOrbChatLbl');
         if (orbEndBtn) orbEndBtn.classList.toggle('hidden', !state.callActive || state.open);
         if (orbEndLbl) orbEndLbl.textContent = state.lang === 'bn' ? 'কল কাটুন' : 'End Call';
+        if (orbCallOpt) orbCallOpt.classList.toggle('hidden', Boolean(state.callActive));
         if (orbCallLbl) orbCallLbl.textContent = state.lang === 'bn' ? 'কল নাও' : 'Call Now';
         if (orbChatLbl) orbChatLbl.textContent = state.lang === 'bn' ? 'চ্যাট' : 'Chat';
-        if (orbMenuEl && (state.callActive || state.open)) {
+        if (orbMenuEl && state.open) {
             state.orbMenuOpen = false;
             orbMenuEl.classList.add('hidden');
         }
@@ -1371,7 +1374,7 @@
         renderTaskBar();
 
         function setOrbMenuOpen(next) {
-            state.orbMenuOpen = Boolean(next) && !state.callActive && !state.open;
+            state.orbMenuOpen = Boolean(next) && !state.open;
             var menu = document.getElementById('rxAiOrbMenu');
             if (menu) menu.classList.toggle('hidden', !state.orbMenuOpen);
         }
@@ -1388,11 +1391,7 @@
         document.getElementById('rxAiCloseBtn').addEventListener('click', closeSession);
         document.getElementById('rxAiBubbleBtn').addEventListener('click', function (e) {
             e.stopPropagation();
-            // Active call -> tapping the orb ends the call immediately; idle -> toggles upward Call/Chat menu.
-            if (state.callActive) {
-                stopLiveCall();
-                return;
-            }
+            // Orb strictly toggles its upward option menu (never starts/ends calls or opens/closes chat directly).
             setOrbMenuOpen(!state.orbMenuOpen);
         });
         var orbCallOpt = document.getElementById('rxAiOrbCallOpt');
@@ -1409,7 +1408,10 @@
             orbChatOpt.addEventListener('click', function (e) {
                 e.stopPropagation();
                 setOrbMenuOpen(false);
+                if (state.callActive) state.callInspectOpen = true;
                 open();
+                renderMessages();
+                syncCallUi();
             });
         }
         var orbEndCallBtn = document.getElementById('rxAiOrbEndCallBtn');
