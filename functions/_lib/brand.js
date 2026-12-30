@@ -740,7 +740,10 @@ export function inferIconMimeType(urlStr) {
 export function buildDynamicIconTags(faviconUrl) {
     const clean = String(faviconUrl || '').trim();
     if (!clean) return '';
-    const mime = inferIconMimeType(clean);
+    // Omit type="image/x-icon" for dynamic /favicon.ico because functions/favicon.ico.js
+    // proxies the real D1 logo (often image/webp or image/png) with its actual Content-Type header.
+    const lowerPath = clean.toLowerCase().split('?')[0];
+    const mime = lowerPath.endsWith('/favicon.ico') ? '' : inferIconMimeType(clean);
     const typeAttr = mime ? ` type="${mime}"` : '';
     const escUrl = escapeAttr(clean);
     return `    <link rel="icon"${typeAttr} href="${escUrl}">\n    <link rel="apple-touch-icon" href="${escUrl}">`;

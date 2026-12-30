@@ -7,6 +7,7 @@ import { onRequestGet as handleReturnPolicy } from '../return-policy.js';
 import { onRequestGet as handleTeam } from '../team.js';
 import { onRequestGet as handleSitemap } from '../sitemap.xml.js';
 import { onRequestGet as handleRobots } from '../robots.txt.js';
+import { onRequestGet as handleFaviconGet, onRequestHead as handleFaviconHead } from '../favicon.ico.js';
 
 export async function onRequest(context) {
     const { request, env, params } = context;
@@ -56,6 +57,11 @@ export async function onRequest(context) {
         if (slugLower === 'team') return handleTeam(context);
         if (slugLower === 'sitemap.xml') return handleSitemap(context);
         if (slugLower === 'robots.txt') return handleRobots(context);
+        // Delegate /favicon.ico explicitly because Cloudflare Pages matches single-segment
+        // routes against [brand]/index.js before sibling functions/favicon.ico.js.
+        if (slugLower === 'favicon.ico') {
+            return request.method === 'HEAD' ? handleFaviconHead(context) : handleFaviconGet(context);
+        }
     }
 
     // If it matches a reserved route or static asset (e.g., /cart, /checkout, /login), fall through to static assets
