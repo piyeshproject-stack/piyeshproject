@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle, Bold, Check, Copy, Download, DownloadCloud, Eye, Film,
+  AlertTriangle, Bold, Check, Copy, Download, DownloadCloud, Eye, Film, HardDrive,
   Italic, Layers, LayoutGrid, Link2, List, ListOrdered, Package, Pencil, Plus,
   Sparkles, Star, Strikethrough, Text, Trash2, Underline, Upload, X, Zap
 } from "lucide-react";
@@ -135,6 +135,17 @@ export function Products() {
             {hasFeature("pcsv") && <Button icon={<Download size={15} />} onClick={() => downloadCSV("products.csv", ["SKU", "Name", "Brand", "Price", "Cost", "Stock", "Active"], list.map((p) => [p.sku, p.name, brandName(p.brandId), p.price, p.cost, stockOf(p), p.active ? "yes" : "no"]))}>Export</Button>}
             {canCreate && hasFeature("pblk") && <Button icon={<Layers size={15} />} onClick={() => setBulkOpen(true)}>Bulk Studio</Button>}
             {canCreate && hasFeature("pimp") && <Button icon={<Link2 size={15} />} onClick={() => setImportOpen(true)}>Import by URL</Button>}
+            {canDelete && (
+              <Button
+                icon={<HardDrive size={15} />}
+                onClick={() => {
+                  try { sessionStorage.setItem("adm_dev_tab", "r2"); } catch {}
+                  go("/developer");
+                }}
+              >
+                R2 Cleanup
+              </Button>
+            )}
             {canCreate && <Button variant="primary" icon={<Plus size={16} />} data-ai-action="open_add_product" onClick={() => setEdit(blank(defaultBrandId))}>Add product</Button>}
           </>
         }

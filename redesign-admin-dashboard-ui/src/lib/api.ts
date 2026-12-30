@@ -327,6 +327,100 @@ export async function upload3DModelFile(file: File): Promise<string> {
   return String(j.url);
 }
 
+// ── R2 Unused Media Scanner & Safe Auto-Cleanup ──
+export interface R2UnusedMediaItem {
+  key: string;
+  url: string;
+  size: number;
+  uploaded: string;
+  contentType: string;
+  mediaType: "image" | "video" | "3d" | "other";
+}
+
+export interface R2ScanResult {
+  success: boolean;
+  totalCount: number;
+  totalBytes: number;
+  usedCount: number;
+  usedBytes: number;
+  unusedCount: number;
+  unusedBytes: number;
+  truncated: boolean;
+  unused: R2UnusedMediaItem[];
+  error?: string;
+}
+
+export interface R2DeleteResult {
+  success: boolean;
+  deletedCount: number;
+  skippedUsedCount?: number;
+  deletedBytes?: number;
+  deletedKeys?: string[];
+  truncated?: boolean;
+  error?: string;
+}
+
+function getR2AuthHeaders(extra?: Record<string, string>): Record<string, string> {
+  const tok = getAdminToken();
+  const h: Record<string, string> = { ...(extra || {}) };
+  if (tok) h["Authorization"] = "Bearer " + tok;
+  return h;
+}
+
+export async function scanUnusedR2Media(): Promise<R2ScanResult> {
+  const r = await fetch("/api/r2-media?action=scan", {
+    method: "GET",
+    headers: getR2AuthHeaders(),
+    cache: "no-store",
+  });
+  const j = await r.json().catch(() => ({ success: false, error: `HTTP ${r.status}` }));
+  if (!r.ok || !j?.success) {
+    throw new Error(j?.error || `R2 scan failed (HTTP ${r.status})`);
+  }
+  return j as R2ScanResult;
+}
+
+export async function deleteR2MediaByKeys(keys: string[]): Promise<R2DeleteResult> {
+  const r = await fetch("/api/r2-media", {
+    method: "POST",
+    headers: getR2AuthHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ action: "delete_keys", keys }),
+  });
+  const j = await r.json().catch(() => ({ success: false, error: `HTTP ${r.status}` }));
+  if (!r.ok || !j?.success) {
+    throw new Error(j?.error || `R2 delete failed (HTTP ${r.status})`);
+  }
+  return j as R2DeleteResult;
+}
+
+export async function deleteR2MediaByUrls(urls: string[]): Promise<R2DeleteResult> {
+  const clean = Array.from(new Set(urls.map((u) => String(u || "").trim()).filter(Boolean)));
+  if (!clean.length) return { success: true, deletedCount: 0, skippedUsedCount: 0, deletedKeys: [] };
+  const r = await fetch("/api/r2-media", {
+    method: "POST",
+    headers: getR2AuthHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ action: "delete_urls", urls: clean }),
+  });
+  const j = await r.json().catch(() => ({ success: false, error: `HTTP ${r.status}` }));
+  if (!r.ok || !j?.success) {
+    throw new Error(j?.error || `R2 cleanup failed (HTTP ${r.status})`);
+  }
+  return j as R2DeleteResult;
+}
+
+export async function deleteAllUnusedR2Media(): Promise<R2DeleteResult> {
+  const r = await fetch("/api/r2-media", {
+    method: "POST",
+    headers: getR2AuthHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ action: "delete_all_unused" }),
+  });
+  const j = await r.json().catch(() => ({ success: false, error: `HTTP ${r.status}` }));
+  if (!r.ok || !j?.success) {
+    throw new Error(j?.error || `R2 bulk delete failed (HTTP ${r.status})`);
+  }
+  return j as R2DeleteResult;
+}
+
 export function getImgMain(url: string): string {
   const s = String(url || "").trim();
   const idx = s.indexOf("#rx_thumb=");

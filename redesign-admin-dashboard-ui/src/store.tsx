@@ -5,7 +5,7 @@ import type {
   Section, Session, Settings, SizeGuide, Staff, Status, Variant, Zone,
 } from "./types";
 import { isValid } from "./lib/format";
-import { d1AdminBatch, d1AdminQuery, d1BatchQuery, getAdminToken, proxyFetch, recordApiDebug } from "./lib/api";
+import { d1AdminBatch, d1AdminQuery, d1BatchQuery, deleteR2MediaByUrls, getAdminToken, proxyFetch, recordApiDebug } from "./lib/api";
 import { hasFeature, syncRuntimeFeatures } from "./lib/features";
 import { MODULES } from "./data/demo";
 
@@ -1321,9 +1321,38 @@ function useStoreValue() {
       });
     },
     remove: (id) => {
+      const target = productsList.find((i) => i.id === id);
+      // Gather all media URLs/HTML from the deleted product so R2 orphans are cleaned even
+      // when proxyFetch routes /delete-product through AlwaysData instead of CF Pages directly.
+      const mediaUrls: string[] = [];
+      if (target) {
+        if (Array.isArray(target.galleryImages)) {
+          target.galleryImages.forEach((u) => { if (u) mediaUrls.push(String(u)); });
+        }
+        if (Array.isArray(target.variants)) {
+          target.variants.forEach((v) => { if (v?.image) mediaUrls.push(String(v.image)); });
+        }
+        if (target.videoUrl) mediaUrls.push(String(target.videoUrl));
+        if (target.model3dUrl) mediaUrls.push(String(target.model3dUrl));
+        if (target.model3dIosUrl) mediaUrls.push(String(target.model3dIosUrl));
+        if (target.desc) mediaUrls.push(String(target.desc));
+      }
+
       setProductsList((prev) => prev.filter((i) => i.id !== id));
       proxyFetch("/delete-product", { id }).then((res) => {
-        if (!res?.success) toast(res?.error || "Product delete failed", "err");
+        if (!res?.success) {
+          toast(res?.error || "Product delete failed", "err");
+          return;
+        }
+        if (mediaUrls.length > 0) {
+          deleteR2MediaByUrls(mediaUrls)
+            .then((r2) => {
+              if (r2?.deletedCount > 0) {
+                toast(`R2 থেকে ${r2.deletedCount}টি unused মিডিয়া ডিলিট হয়েছে`, "ok");
+              }
+            })
+            .catch(() => {});
+        }
       }).catch((e) => toast(e.message, "err"));
     },
   }), [productsList, toast]);

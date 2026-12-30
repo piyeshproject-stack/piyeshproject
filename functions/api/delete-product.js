@@ -2,6 +2,7 @@ import { purgeAndWarmup } from './cache-helper.js';
 import { notifyIndexNow } from '../_lib/indexnow.js';
 import { ensureBrandSchema, resolveBrand } from '../_lib/brand.js';
 import { verifyAdminRequest } from './_auth-helper.js';
+import { deleteUnreferencedR2Keys, extractOwnedR2KeysFromText } from './r2-media.js';
 
 export async function onRequestPost(context) {
     const { request, env } = context;
@@ -26,13 +27,28 @@ export async function onRequestPost(context) {
 
         const { id } = body;
 
-        const oldRow = await env.DB.prepare("SELECT brand_id FROM products WHERE id = ?").bind(id).first().catch(() => null);
+        const oldRow = await env.DB.prepare("SELECT * FROM products WHERE id = ?").bind(id).first().catch(() => null);
 
         const sql = `DELETE FROM products WHERE id=?`;
         const stmt = env.DB.prepare(sql);
         const { results } = await stmt.bind(id).run();
 
         await env.DB.prepare("DELETE FROM product_categories WHERE product_id = ?").bind(id).run().catch(() => {});
+
+        // Automatically remove orphaned R2 media belonging to the deleted product.
+        // deleteUnreferencedR2Keys re-checks all active D1 tables first so shared assets stay safe.
+        let r2DeletedCount = 0;
+        if (oldRow && env.storage && env.R2_PUBLIC_URL) {
+            try {
+                const candidateKeys = extractOwnedR2KeysFromText(JSON.stringify(oldRow), env);
+                if (candidateKeys.length > 0) {
+                    const r2Res = await deleteUnreferencedR2Keys(env, candidateKeys);
+                    r2DeletedCount = r2Res.deletedKeys.length;
+                }
+            } catch {
+                // Never fail product deletion if R2 cleanup encounters a transient issue
+            }
+        }
 
         const origin = new URL(request.url).origin;
 
@@ -80,7 +96,7 @@ export async function onRequestPost(context) {
             notifyIndexNow(context, notifyUrls);
         } catch (e) {}
 
-        return new Response(JSON.stringify({ success: true, result: [{ results }] }), {
+        return new Response(JSON.stringify({ success: true, r2DeletedCount, result: [{ results }] }), {
             status: 200,
             headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' }
         });

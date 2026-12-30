@@ -1,12 +1,30 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Code2, Copy, Database, Download, Play, Power, ShieldAlert, Terminal } from "lucide-react";
+import { Box, CheckCircle2, Code2, Copy, Database, Download, ExternalLink, Film, HardDrive, Image as ImageIcon, Play, Power, RefreshCw, ShieldAlert, Terminal, Trash2 } from "lucide-react";
 import { useStore } from "../store";
 import { Badge, Button, Card, CardHead, Empty, Field, PageHeader, Select, Tabs, Td, Textarea, Th, Toggle } from "../components/ui";
-import { clearApiDebugLogs, d1AdminQuery, getApiDebugLogs, getProxyBase, type ApiDebugEntry } from "../lib/api";
+import {
+  clearApiDebugLogs,
+  d1AdminQuery,
+  deleteAllUnusedR2Media,
+  deleteR2MediaByKeys,
+  getApiDebugLogs,
+  getProxyBase,
+  scanUnusedR2Media,
+  type ApiDebugEntry,
+  type R2ScanResult,
+} from "../lib/api";
 import { downloadCSV, downloadJSON } from "../lib/format";
 import { cn } from "../utils/cn";
 
-type Tab = "health" | "data" | "sql" | "debug" | "backup" | "env" | "css";
+type Tab = "health" | "r2" | "data" | "sql" | "debug" | "backup" | "env" | "css";
+
+function fmtBytes(bytes: number): string {
+  const b = Number(bytes || 0);
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+  if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
 
 const ENV: { name: string; group: string; help: string; ex: string; req: boolean }[] = [
   { name: "DB", group: "Bindings", help: "Cloudflare D1 database binding", ex: "(binding)", req: true },
@@ -38,7 +56,22 @@ const ENV: { name: string; group: string; help: string; ex: string; req: boolean
 export function Developer() {
   const s = useStore();
   const { settings, setSettings, customCss, saveCustomCss, toast, log, t, orders, products, categories, reviews, banners, sections, zones, promos, addons, brands } = s;
-  const [tab, setTab] = useState<Tab>("health");
+  const [tab, setTab] = useState<Tab>(() => {
+    try {
+      const saved = sessionStorage.getItem("adm_dev_tab") as Tab | null;
+      if (saved) {
+        sessionStorage.removeItem("adm_dev_tab");
+        return saved;
+      }
+    } catch {}
+    return "health";
+  });
+  const [r2Scan, setR2Scan] = useState<R2ScanResult | null>(null);
+  const [r2Scanning, setR2Scanning] = useState(false);
+  const [r2Deleting, setR2Deleting] = useState(false);
+  const [r2Filter, setR2Filter] = useState<"all" | "image" | "video" | "other">("all");
+  const [r2Selected, setR2Selected] = useState<Record<string, boolean>>({});
+  const [r2Err, setR2Err] = useState<string>("");
   const [tbl, setTbl] = useState("orders");
   const [loaded, setLoaded] = useState<string | null>(null);
   const [sql, setSql] = useState("SELECT id, customer_name, grand_total, status, created_at FROM orders ORDER BY created_at DESC LIMIT 10;");
@@ -61,6 +94,79 @@ export function Developer() {
 
   const errCount = apiLogs.filter((l) => !l.ok).length;
   const shownLogs = onlyErrors ? apiLogs.filter((l) => !l.ok) : apiLogs;
+
+  const runR2Scan = async () => {
+    setR2Scanning(true);
+    setR2Err("");
+    setR2Selected({});
+    try {
+      const res = await scanUnusedR2Media();
+      setR2Scan(res);
+      toast(
+        res.unusedCount > 0
+          ? `${res.unusedCount}টি unused মিডিয়া পাওয়া গেছে (${fmtBytes(res.unusedBytes)})`
+          : "সব R2 মিডিয়া বর্তমানে ব্যবহৃত — কোনো unused ফাইল নেই!",
+        res.unusedCount > 0 ? "info" : "ok"
+      );
+    } catch (e: any) {
+      const msg = e?.message || "R2 scan failed";
+      setR2Err(msg);
+      toast(msg, "err");
+    } finally {
+      setR2Scanning(false);
+    }
+  };
+
+  const filteredR2Unused = useMemo(() => {
+    if (!r2Scan) return [];
+    return r2Scan.unused.filter((item) => {
+      if (r2Filter === "all") return true;
+      if (r2Filter === "image") return item.mediaType === "image";
+      if (r2Filter === "video") return item.mediaType === "video";
+      return item.mediaType === "3d" || item.mediaType === "other";
+    });
+  }, [r2Scan, r2Filter]);
+
+  const selectedR2Keys = useMemo(
+    () => Object.keys(r2Selected).filter((k) => r2Selected[k]),
+    [r2Selected]
+  );
+
+  const handleR2DeleteSelected = async () => {
+    if (!selectedR2Keys.length) return;
+    if (!window.confirm(`সিলেক্ট করা ${selectedR2Keys.length}টি unused ফাইল R2 থেকে স্থায়ীভাবে ডিলিট করবেন?`)) return;
+    setR2Deleting(true);
+    try {
+      const res = await deleteR2MediaByKeys(selectedR2Keys);
+      log("R2 media deleted", `${res.deletedCount} files`);
+      toast(
+        `R2 থেকে ${res.deletedCount}টি ফাইল ডিলিট হয়েছে` +
+          (res.skippedUsedCount ? ` (${res.skippedUsedCount}টি ব্যবহৃত থাকায় সেফ রাখা হয়েছে)` : ""),
+        "ok"
+      );
+      await runR2Scan();
+    } catch (e: any) {
+      toast(e?.message || "R2 delete failed", "err");
+    } finally {
+      setR2Deleting(false);
+    }
+  };
+
+  const handleR2DeleteAll = async () => {
+    if (!r2Scan || r2Scan.unusedCount === 0) return;
+    if (!window.confirm(`সব ${r2Scan.unusedCount}টি unused ফাইল (${fmtBytes(r2Scan.unusedBytes)}) R2 থেকে স্থায়ীভাবে ডিলিট করবেন?`)) return;
+    setR2Deleting(true);
+    try {
+      const res = await deleteAllUnusedR2Media();
+      log("R2 unused purged", `${res.deletedCount} files`);
+      toast(`R2 থেকে ${res.deletedCount}টি unused ফাইল ডিলিট হয়েছে (${fmtBytes(res.deletedBytes || 0)})`, "ok");
+      await runR2Scan();
+    } catch (e: any) {
+      toast(e?.message || "R2 bulk delete failed", "err");
+    } finally {
+      setR2Deleting(false);
+    }
+  };
 
   const tables = useMemo<Record<string, Record<string, unknown>[]>>(() => ({
     orders: orders.items as unknown as Record<string, unknown>[],
@@ -116,7 +222,7 @@ export function Developer() {
   return (
     <div>
       <PageHeader icon={<Code2 size={22} />} title={t("Developer", "ডেভেলপার")} desc="Live D1 database browser, SQL runner, maintenance mode and environment setup." />
-      <Tabs value={tab} onChange={setTab} className="mb-5" tabs={[{ id: "health", label: "Health & maintenance" }, { id: "data", label: "Data browser" }, { id: "sql", label: "Live D1 SQL runner" }, { id: "debug", label: errCount ? `API Debug Log (${errCount} err)` : "API Debug Log" }, { id: "backup", label: "Backup" }, { id: "env", label: "ENV setup guide" }, { id: "css", label: "Custom CSS" }]} />
+      <Tabs value={tab} onChange={setTab} className="mb-5" tabs={[{ id: "health", label: "Health & maintenance" }, { id: "r2", label: t("R2 Media Cleanup", "R2 মিডিয়া ক্লিনআপ") }, { id: "data", label: "Data browser" }, { id: "sql", label: "Live D1 SQL runner" }, { id: "debug", label: errCount ? `API Debug Log (${errCount} err)` : "API Debug Log" }, { id: "backup", label: "Backup" }, { id: "env", label: "ENV setup guide" }, { id: "css", label: "Custom CSS" }]} />
 
       {tab === "health" && (
         <div className="space-y-5">
@@ -167,6 +273,191 @@ export function Developer() {
               <Card key={a as string} className="p-4"><div className="text-xs text-slate-500">{a}</div><div className="text-2xl font-bold">{b}</div></Card>
             ))}
           </div>
+        </div>
+      )}
+
+      {tab === "r2" && (
+        <div className="space-y-5">
+          <Card>
+            <CardHead
+              title={<span className="flex items-center gap-2"><HardDrive size={18} className="text-indigo-600" /> R2 Unused Media Cleanup</span>}
+              sub="R2 bucket স্ক্যান করে active D1 tables (products, categories, banners, brands, reviews, settings ইত্যাদি)-এর সাথে মিলিয়ে শুধু অব্যবহৃত ছবি/ভিডিও/3D ফাইল দেখায়। কোনো ব্যবহৃত ফাইল কখনো ডিলিট হবে না।"
+              right={
+                <Button variant="primary" disabled={r2Scanning || r2Deleting} icon={<RefreshCw size={14} className={r2Scanning ? "animate-spin" : ""} />} onClick={runR2Scan}>
+                  {r2Scanning ? "Scanning…" : "Scan R2 Storage"}
+                </Button>
+              }
+            />
+            {r2Err && (
+              <div className="mx-5 mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{r2Err}</div>
+            )}
+            {r2Scan && (
+              <div className="grid grid-cols-1 gap-3 px-5 pb-5 sm:grid-cols-3">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="text-xs font-medium text-slate-500">Total Files in R2</div>
+                  <div className="mt-1 text-2xl font-bold text-slate-900">{r2Scan.totalCount}</div>
+                  <div className="text-xs text-slate-500">{fmtBytes(r2Scan.totalBytes)}{r2Scan.truncated ? " (first 5,000)" : ""}</div>
+                </div>
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
+                  <div className="text-xs font-medium text-emerald-700">Used &amp; Protected</div>
+                  <div className="mt-1 text-2xl font-bold text-emerald-800">{r2Scan.usedCount}</div>
+                  <div className="text-xs text-emerald-700">{fmtBytes(r2Scan.usedBytes)}</div>
+                </div>
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4">
+                  <div className="text-xs font-medium text-amber-800">Unused / Reclaimable</div>
+                  <div className="mt-1 text-2xl font-bold text-amber-900">{r2Scan.unusedCount}</div>
+                  <div className="text-xs text-amber-800">{fmtBytes(r2Scan.unusedBytes)}</div>
+                </div>
+              </div>
+            )}
+          </Card>
+
+          {!r2Scan ? (
+            <Card>
+              <Empty
+                title="R2 Storage স্ক্যান করতে উপরে Scan বাটনে ক্লিক করুন"
+                sub="একবার স্ক্যান করলেই কোন ছবি, ভিডিও বা 3D ফাইল কোনো প্রোডাক্টে ব্যবহৃত হয়নি তা সাথে সাথে দেখতে ও সিলেক্ট করে ডিলিট করতে পারবেন।"
+              />
+            </Card>
+          ) : r2Scan.unusedCount === 0 ? (
+            <Card className="border-emerald-200 bg-emerald-50/40">
+              <Empty title="কোনো unused R2 ফাইল পাওয়া যায়নি 🎉" sub="আপনার R2 bucket-এর সব ফাইলই লাইভ স্টোরের সাথে যুক্ত আছে।" />
+            </Card>
+          ) : (
+            <Card className="p-5">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {([
+                    ["all", `All (${r2Scan.unusedCount})`],
+                    ["image", `Photos (${r2Scan.unused.filter((x) => x.mediaType === "image").length})`],
+                    ["video", `Videos (${r2Scan.unused.filter((x) => x.mediaType === "video").length})`],
+                    ["other", `3D / Other (${r2Scan.unused.filter((x) => x.mediaType === "3d" || x.mediaType === "other").length})`],
+                  ] as const).map(([id, lbl]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setR2Filter(id)}
+                      className={cn(
+                        "rounded-full border px-3 py-1 text-xs font-semibold transition",
+                        r2Filter === id
+                          ? "border-indigo-600 bg-indigo-600 text-white"
+                          : "border-slate-200 bg-white text-slate-600 hover:border-indigo-300"
+                      )}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      const next = { ...r2Selected };
+                      filteredR2Unused.forEach((item) => { next[item.key] = true; });
+                      setR2Selected(next);
+                    }}
+                  >
+                    Select All ({filteredR2Unused.length})
+                  </Button>
+                  {selectedR2Keys.length > 0 && (
+                    <Button size="sm" onClick={() => setR2Selected({})}>Clear</Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={r2Deleting || selectedR2Keys.length === 0}
+                    icon={<Trash2 size={13} />}
+                    onClick={handleR2DeleteSelected}
+                  >
+                    Delete Selected ({selectedR2Keys.length})
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={r2Deleting}
+                    icon={<Trash2 size={13} />}
+                    onClick={handleR2DeleteAll}
+                  >
+                    Delete All Unused ({r2Scan.unusedCount})
+                  </Button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {filteredR2Unused.map((item) => {
+                  const checked = Boolean(r2Selected[item.key]);
+                  const fileName = item.key.split("/").pop() || item.key;
+                  return (
+                    <div
+                      key={item.key}
+                      onClick={() => setR2Selected((prev) => ({ ...prev, [item.key]: !prev[item.key] }))}
+                      className={cn(
+                        "group relative cursor-pointer overflow-hidden rounded-2xl border bg-white transition",
+                        checked ? "border-rose-500 ring-2 ring-rose-200" : "border-slate-200 hover:border-indigo-300"
+                      )}
+                    >
+                      <div className="absolute left-2.5 top-2.5 z-10 flex items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            e.stopPropagation();
+                            setR2Selected((prev) => ({ ...prev, [item.key]: e.target.checked }));
+                          }}
+                          className="h-4 w-4 accent-rose-600"
+                        />
+                        <Badge tone={item.mediaType === "video" ? "amber" : item.mediaType === "3d" ? "indigo" : "slate"}>
+                          {item.mediaType.toUpperCase()}
+                        </Badge>
+                      </div>
+                      <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="absolute right-2.5 top-2.5 z-10 grid h-7 w-7 place-items-center rounded-full bg-white/90 text-slate-700 shadow-sm hover:bg-white"
+                        title="Open file"
+                      >
+                        <ExternalLink size={13} />
+                      </a>
+
+                      <div className="grid h-36 place-items-center overflow-hidden bg-slate-100">
+                        {item.mediaType === "image" ? (
+                          <img src={item.url} alt={fileName} loading="lazy" className="h-full w-full object-cover" />
+                        ) : item.mediaType === "video" ? (
+                          <div className="flex flex-col items-center gap-1 text-slate-600">
+                            <Film size={28} className="text-amber-600" />
+                            <span className="text-[11px] font-semibold">Video File</span>
+                          </div>
+                        ) : item.mediaType === "3d" ? (
+                          <div className="flex flex-col items-center gap-1 text-slate-600">
+                            <Box size={28} className="text-indigo-600" />
+                            <span className="text-[11px] font-semibold">3D Model</span>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col items-center gap-1 text-slate-500">
+                            <ImageIcon size={24} />
+                            <span className="text-[11px] font-semibold">File</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="p-3">
+                        <div className="truncate font-mono text-xs font-semibold text-slate-800" title={item.key}>
+                          {fileName}
+                        </div>
+                        <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
+                          <span className="font-semibold text-slate-700">{fmtBytes(item.size)}</span>
+                          <span>{item.uploaded ? item.uploaded.slice(0, 10) : "—"}</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+          )}
         </div>
       )}
 
