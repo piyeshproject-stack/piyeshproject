@@ -299,7 +299,7 @@ export async function renderProductPage(context, brand = null) {
             ? `<a href="/">${escapeAttr(mainStoreName)}</a> / <a href="${prefix}/">${escapeAttr(activeBrand.name)}</a> / <a href="${prefix}/shop">Shop</a> / <span>${escapeAttr(product.name)}</span>`
             : `<a href="/">Home</a> / <a href="/shop">Shop</a> / <span>${escapeAttr(product.name)}</span>`;
 
-        const brandHeadHtml = buildBrandHeadInjection(activeBrand, rawSettings);
+        const brandHeadHtml = buildBrandHeadInjection(activeBrand, rawSettings, env);
 
         let rewriter = new HTMLRewriter()
             .on('title', { element(e) { e.setInnerContent(title); } })

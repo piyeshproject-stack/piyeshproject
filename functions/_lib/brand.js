@@ -525,10 +525,81 @@ export function mergeBrandKeywords(mainKeywords, brandKeywords, brandName, mainN
 }
 
 /**
- * Generates <script>window.__BRAND__=...</script> and optional theme CSS overrides to prepend into <head>.
+ * Reads per-sub-brand color overrides from Cloudflare Env Vars:
+ *   1. BRAND_COLORS_<SLUG> (uppercase, non-alphanumerics -> `_`, e.g. /royal-watch -> BRAND_COLORS_ROYAL_WATCH)
+ *   2. SUB_BRAND_COLORS JSON map (e.g. {"watches":{"primary":"#0f766e"}})
  */
-export function buildBrandHeadInjection(brand, globalSettings) {
+export function getSubBrandEnvColors(env, slug) {
+    if (!env || !slug) return null;
+    const rawSlug = String(slug).trim().toLowerCase().replace(/^\/+|\/+$/g, '').split('/')[0];
+    if (!rawSlug) return null;
+    const normKey = rawSlug.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    if (!normKey) return null;
+
+    const parseVal = (raw) => {
+        if (!raw) return null;
+        if (typeof raw === 'object' && !Array.isArray(raw)) return raw;
+        const trimmed = String(raw).trim();
+        if (!trimmed) return null;
+        try {
+            if (trimmed.startsWith('{')) return JSON.parse(trimmed);
+            if (trimmed.includes(':') || trimmed.includes('--')) {
+                const map = {};
+                trimmed.replace(/:root\s*\{/, '').replace(/\}/, '').split(';').forEach((pair) => {
+                    const idx = pair.indexOf(':');
+                    if (idx > 0) {
+                        const k = pair.slice(0, idx).trim().replace(/^--/, '').replace(/-/g, '_');
+                        const v = pair.slice(idx + 1).trim();
+                        if (k && v) map[k] = v;
+                    }
+                });
+                return Object.keys(map).length > 0 ? map : null;
+            }
+        } catch (e) {}
+        return null;
+    };
+
+    // Priority 1: Direct BRAND_COLORS_<SLUG> env var
+    const envVarName = 'BRAND_COLORS_' + normKey.toUpperCase();
+    if (env[envVarName]) {
+        const parsed = parseVal(env[envVarName]);
+        if (parsed) return parsed;
+    }
+
+    // Priority 2: SUB_BRAND_COLORS JSON map fallback
+    if (env.SUB_BRAND_COLORS) {
+        try {
+            const map = typeof env.SUB_BRAND_COLORS === 'string' ? JSON.parse(env.SUB_BRAND_COLORS) : env.SUB_BRAND_COLORS;
+            if (map && typeof map === 'object') {
+                const entry = map[rawSlug] || map[normKey];
+                const parsed = parseVal(entry);
+                if (parsed) return parsed;
+                // Case-insensitive / separator-insensitive fallback scan
+                for (const k of Object.keys(map)) {
+                    const kn = String(k).trim().toLowerCase().replace(/^\/+|\/+$/g, '').split('/')[0].replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+                    if (kn === normKey) {
+                        const p = parseVal(map[k]);
+                        if (p) return p;
+                    }
+                }
+            }
+        } catch (e) {}
+    }
+
+    return null;
+}
+
+/**
+ * Generates <script>window.__BRAND__=...</script> and optional theme CSS overrides to prepend into <head>.
+ * Merges DB brand.theme_colors_obj with Cloudflare BRAND_COLORS_<SLUG> / SUB_BRAND_COLORS overrides.
+ */
+export function buildBrandHeadInjection(brand, globalSettings, env = null) {
     const mainName = globalSettings?.store_name || 'Online Store';
+    const envSubColors = brand ? getSubBrandEnvColors(env, brand.slug) : null;
+    const mergedColors = brand
+        ? { ...(brand.theme_colors_obj || {}), ...(envSubColors || {}) }
+        : {};
+
     const payload = brand ? {
         id: brand.id,
         slug: brand.slug,
@@ -537,7 +608,7 @@ export function buildBrandHeadInjection(brand, globalSettings) {
         logo_url: brand.logo_url || '',
         favicon_url: brand.favicon_url || '',
         prefix: '/' + brand.slug,
-        theme_colors: brand.theme_colors_obj || {},
+        theme_colors: mergedColors,
         main_store_name: mainName
     } : {
         id: null,
@@ -554,17 +625,44 @@ export function buildBrandHeadInjection(brand, globalSettings) {
     const safeJson = JSON.stringify(payload).replace(/</g, '\\u003c');
     let html = `\n    <script>window.__BRAND__ = ${safeJson};</script>`;
 
-    if (brand && brand.theme_colors_obj) {
-        const tc = brand.theme_colors_obj;
+    if (brand && Object.keys(mergedColors).length > 0) {
+        const cssMap = {
+            primary: '--primary',
+            primary_light: '--primary-light',
+            primaryLight: '--primary-light',
+            primary_dark: '--primary-dark',
+            primaryDark: '--primary-dark',
+            accent: '--accent',
+            bg: '--bg',
+            bg_light: '--bg-light',
+            bgLight: '--bg-light',
+            bg_card: '--bg-card',
+            bgCard: '--bg-card',
+            bg_subtle: '--bg-subtle',
+            bgSubtle: '--bg-subtle',
+            footer_bg: '--footer-bg',
+            footerBg: '--footer-bg',
+            border: '--border',
+            border_light: '--border-light',
+            borderLight: '--border-light',
+            text_dark: '--text-dark',
+            textDark: '--text-dark',
+            text_body: '--text-body',
+            textBody: '--text-body',
+            text_muted: '--text-muted',
+            textMuted: '--text-muted'
+        };
+        const safeColorRe = /^[#a-zA-Z0-9(),.\s%-]+$/;
+        const seen = new Set();
         const rules = [];
-        if (tc.primary && /^[#a-zA-Z0-9(),.\s%-]+$/.test(tc.primary)) {
-            rules.push(`--primary: ${tc.primary};`);
-        }
-        if (tc.primary_dark && /^[#a-zA-Z0-9(),.\s%-]+$/.test(tc.primary_dark)) {
-            rules.push(`--primary-dark: ${tc.primary_dark};`);
-        }
-        if (tc.accent && /^[#a-zA-Z0-9(),.\s%-]+$/.test(tc.accent)) {
-            rules.push(`--accent: ${tc.accent};`);
+        for (const [k, v] of Object.entries(mergedColors)) {
+            const cssVar = cssMap[k];
+            if (!cssVar || seen.has(cssVar)) continue;
+            const val = String(v || '').trim();
+            if (val && safeColorRe.test(val)) {
+                seen.add(cssVar);
+                rules.push(`${cssVar}: ${val} !important;`);
+            }
         }
         if (rules.length > 0) {
             html += `\n    <style id="brandThemeOverride">:root { ${rules.join(' ')} }</style>`;

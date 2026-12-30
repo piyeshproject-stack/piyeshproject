@@ -4,7 +4,8 @@ import {
     getAllActiveBrands,
     mergeSettingsWithBrand,
     filterCatalogForBrandContext,
-    isCategoryVisibleOnBrand
+    isCategoryVisibleOnBrand,
+    getSubBrandEnvColors
 } from '../_lib/brand.js';
 import { resolveEnvFeatures } from '../_lib/feature-flags.js';
 
@@ -367,8 +368,15 @@ export async function onRequestGet(context) {
         const checkoutSteps = (rawStepsEnv === '2' && envFeatures.ck2s !== false) ? 2 : 3;
 
         let brandColors = env.BRAND_COLORS || env.THEME_COLORS || env.THEME_CSS || null;
-        if (activeBrand && activeBrand.theme_colors_obj && Object.keys(activeBrand.theme_colors_obj).length > 0) {
-            brandColors = activeBrand.theme_colors;
+        if (activeBrand) {
+            const envSubColors = getSubBrandEnvColors(env, activeBrand.slug);
+            const hasDbColors = activeBrand.theme_colors_obj && Object.keys(activeBrand.theme_colors_obj).length > 0;
+            if (envSubColors || hasDbColors) {
+                brandColors = JSON.stringify({
+                    ...(activeBrand.theme_colors_obj || {}),
+                    ...(envSubColors || {})
+                });
+            }
         }
 
         const allProductsRaw = products.results || [];

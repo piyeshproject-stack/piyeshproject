@@ -26,6 +26,58 @@ const checkoutSteps = (rawCheckoutSteps === '2') ? 2 : 3;
 // ── Brand Colors from Cloudflare Env Var (BRAND_COLORS বা THEME_COLORS) ──
 const rawBrandColors = (process.env.BRAND_COLORS || process.env.THEME_COLORS || process.env.THEME_CSS || '').toString().trim();
 
+// ── Per-Sub-Brand Colors from Cloudflare Env Vars (BRAND_COLORS_<SLUG> বা SUB_BRAND_COLORS JSON) ──
+function parseColorPaletteValue(raw) {
+    if (!raw) return null;
+    if (typeof raw === 'object' && !Array.isArray(raw)) return raw;
+    const trimmed = String(raw).trim();
+    if (!trimmed) return null;
+    try {
+        if (trimmed.startsWith('{')) return JSON.parse(trimmed);
+        if (trimmed.includes(':') || trimmed.includes('--')) {
+            const map = {};
+            trimmed.replace(/:root\s*\{/, '').replace(/\}/, '').split(';').forEach((pair) => {
+                const idx = pair.indexOf(':');
+                if (idx > 0) {
+                    const k = pair.slice(0, idx).trim().replace(/^--/, '').replace(/-/g, '_');
+                    const v = pair.slice(idx + 1).trim();
+                    if (k && v) map[k] = v;
+                }
+            });
+            return Object.keys(map).length > 0 ? map : null;
+        }
+    } catch (e) {
+        console.warn('Could not parse sub-brand color value:', e.message);
+    }
+    return null;
+}
+function normalizeSubBrandSlugKey(slug) {
+    return String(slug || '').trim().toLowerCase().replace(/^\/+|\/+$/g, '').split('/')[0].replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+}
+const subBrandColorsMap = {};
+if (process.env.SUB_BRAND_COLORS) {
+    try {
+        const parsedMap = JSON.parse(String(process.env.SUB_BRAND_COLORS).trim());
+        if (parsedMap && typeof parsedMap === 'object' && !Array.isArray(parsedMap)) {
+            Object.keys(parsedMap).forEach((k) => {
+                const nk = normalizeSubBrandSlugKey(k);
+                const pal = parseColorPaletteValue(parsedMap[k]);
+                if (nk && pal) subBrandColorsMap[nk] = pal;
+            });
+        }
+    } catch (e) {
+        console.warn('Could not parse SUB_BRAND_COLORS JSON map:', e.message);
+    }
+}
+// Specific BRAND_COLORS_<SLUG> env vars override SUB_BRAND_COLORS entries for the same slug
+Object.keys(process.env).forEach((envKey) => {
+    const m = envKey.match(/^BRAND_COLORS_(.+)$/i);
+    if (!m) return;
+    const nk = normalizeSubBrandSlugKey(m[1]);
+    const pal = parseColorPaletteValue(process.env[envKey]);
+    if (nk && pal) subBrandColorsMap[nk] = pal;
+});
+
 // ── Site Canonical URL from Cloudflare Env Var (SITE_URL বা CANONICAL_URL) ──
 const rawSiteUrl = (process.env.SITE_URL || process.env.CANONICAL_URL || '').toString().trim();
 
@@ -74,6 +126,9 @@ var CONFIG = {
 
     // ── Store Brand Colors (Cloudflare Env Var: BRAND_COLORS) ──
     BRAND_COLORS: '${s(rawBrandColors)}',
+
+    // ── Sub-Brand Colors Map (Cloudflare Env Vars: BRAND_COLORS_<SLUG> / SUB_BRAND_COLORS) ──
+    SUB_BRAND_COLORS: ${JSON.stringify(subBrandColorsMap)},
 
     // ── Canonical / Base Site URL (Cloudflare Env Var: SITE_URL) ──
     SITE_URL: '${s(rawSiteUrl)}',
@@ -196,8 +251,23 @@ window.initTawkTo = function(url) {
     s0.parentNode.insertBefore(s1,s0);
 };
 
-// ── Dynamic Brand Color Engine (Cloudflare Variable: BRAND_COLORS) ──
-window.applyBrandColors = function(raw) {
+// ── Dynamic Brand Color Engine (Main: BRAND_COLORS, Sub-Brand: BRAND_COLORS_<SLUG>) ──
+function getActiveSubBrandSlugKey() {
+    try {
+        if (typeof window !== 'undefined' && window.__BRAND__ && window.__BRAND__.slug) {
+            return String(window.__BRAND__.slug).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+        }
+        var p = String(window.location.pathname || '/').replace(/^\\/+/, '');
+        var first = (p.split('/')[0] || '').toLowerCase();
+        var reserved = { '':1, 'shop':1, 'product':1, 'cart':1, 'checkout':1, 'login':1, 'register':1, 'profile':1, 'track':1, 'policies':1, 'return-policy':1, 'team':1, 'success':1, 'invoice':1, 'admin':1, 'api':1, 'assets':1, 'about':1, 'about-website':1, 'benchmark-report':1, 'forgot-password':1, 'stup-site':1 };
+        if (!first || reserved[first] || first.indexOf('.') !== -1) return '';
+        return first.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    } catch(e) {
+        return '';
+    }
+}
+
+window.applyBrandColors = function(raw, storageScopeKey) {
     if (!raw) return;
     try {
         var colors = null;
@@ -274,7 +344,9 @@ window.applyBrandColors = function(raw) {
         }
 
         try {
-            localStorage.setItem('fbr_brand_colors', typeof raw === 'string' ? raw : JSON.stringify(colors));
+            var scope = storageScopeKey ? String(storageScopeKey).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') : '';
+            var cacheKey = scope ? ('fbr_brand_colors_' + scope) : 'fbr_brand_colors';
+            localStorage.setItem(cacheKey, typeof raw === 'string' ? raw : JSON.stringify(colors));
         } catch(e) {}
 
         if (typeof setDynamicContrast === 'function') {
@@ -285,13 +357,21 @@ window.applyBrandColors = function(raw) {
     }
 };
 
-// Auto-run on load from CONFIG or localStorage cache
+// Auto-run on load: sub-brand ENV overrides main store without polluting main cache
 try {
-    if (typeof CONFIG !== 'undefined' && CONFIG.BRAND_COLORS) {
-        window.applyBrandColors(CONFIG.BRAND_COLORS);
+    var activeSubSlug = getActiveSubBrandSlugKey();
+    var subMap = (typeof CONFIG !== 'undefined' && CONFIG.SUB_BRAND_COLORS) ? CONFIG.SUB_BRAND_COLORS : null;
+    if (activeSubSlug && subMap && subMap[activeSubSlug]) {
+        window.applyBrandColors(subMap[activeSubSlug], activeSubSlug);
+    } else if (activeSubSlug) {
+        var cachedSubBrand = localStorage.getItem('fbr_brand_colors_' + activeSubSlug);
+        if (cachedSubBrand) window.applyBrandColors(cachedSubBrand, activeSubSlug);
+        else if (typeof CONFIG !== 'undefined' && CONFIG.BRAND_COLORS) window.applyBrandColors(CONFIG.BRAND_COLORS, '');
+    } else if (typeof CONFIG !== 'undefined' && CONFIG.BRAND_COLORS) {
+        window.applyBrandColors(CONFIG.BRAND_COLORS, '');
     } else {
         var cachedBrand = localStorage.getItem('fbr_brand_colors');
-        if (cachedBrand) window.applyBrandColors(cachedBrand);
+        if (cachedBrand) window.applyBrandColors(cachedBrand, '');
     }
 } catch(e) {}
 `;

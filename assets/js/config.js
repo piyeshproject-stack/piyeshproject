@@ -15,6 +15,9 @@ var CONFIG = {
     // ── Store Brand Colors (Cloudflare Env Var: BRAND_COLORS) ──
     BRAND_COLORS: '',
 
+    // ── Sub-Brand Colors Map (Cloudflare Env Vars: BRAND_COLORS_<SLUG> / SUB_BRAND_COLORS) ──
+    SUB_BRAND_COLORS: {},
+
     // ── Canonical / Base Site URL (Cloudflare Env Var: SITE_URL) ──
     SITE_URL: '',
 

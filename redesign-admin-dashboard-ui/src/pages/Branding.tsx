@@ -68,13 +68,34 @@ const EXTRA_LABELS: { k: keyof BrandColors; label: string }[] = [
   { k: "text_body", label: "Body paragraph text" },
 ];
 
+function toSubBrandEnvVarName(target, customSlug) {
+  if (target === "main") return "BRAND_COLORS";
+  const raw = target === "custom" ? customSlug : target;
+  const cleaned = String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^\/+|\/+$/g, "")
+    .split("/")[0]
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return cleaned ? `BRAND_COLORS_${cleaned.toUpperCase()}` : "BRAND_COLORS";
+}
+
 export function Theme() {
-  const { settings, setSettings, toast, log, t } = useStore();
+  const { settings, setSettings, brands, toast, log, t } = useStore();
   const [c, setC] = useState<BrandColors>({ ...DEFAULT_BRAND_COLORS, ...settings.brandColors });
   const [ver, setVer] = useState(settings.templateVersion || "v2");
   const [code, setCode] = useState(false);
+  const [envTarget, setEnvTarget] = useState<string>("main");
+  const [customSlug, setCustomSlug] = useState<string>("");
   const [extractedSwatches, setExtractedSwatches] = useState<string[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const subBrands = (brands.items || []).filter((b) => !b.isMain && b.id !== "main" && b.slug);
+  const envVarName = toSubBrandEnvVarName(envTarget, customSlug);
+  const resolvedSlugPreview = envTarget === "main"
+    ? ""
+    : String(envTarget === "custom" ? customSlug : envTarget).trim().toLowerCase().replace(/^\/+|\/+$/g, "").split("/")[0];
 
   useEffect(() => {
     setC({ ...DEFAULT_BRAND_COLORS, ...settings.brandColors });
@@ -245,9 +266,69 @@ export function Theme() {
           </div>
         </Card>
       </div>
-      <Modal open={code} onClose={() => setCode(false)} title="Cloudflare BRAND_COLORS JSON" sub="Paste this single-line JSON into the BRAND_COLORS variable in Cloudflare Pages → Environment Variables." footer={<><Button icon={<Copy size={14} />} onClick={() => { navigator.clipboard?.writeText(json); toast("Copied BRAND_COLORS JSON"); }}>Copy Single-Line JSON</Button><Button variant="primary" onClick={() => setCode(false)}>Close</Button></>}>
-        <div className="space-y-3">
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs break-all select-all">{json}</div>
+      <Modal
+        open={code}
+        onClose={() => setCode(false)}
+        title="Cloudflare ENV Colour Code Generator"
+        sub="Main Store বা যেকোনো Sub-Brand (URL slug) সিলেক্ট করে Variable Name আর JSON Value কপি করে Cloudflare Pages → Environment Variables-এ বসান।"
+        footer={
+          <>
+            <Button icon={<Copy size={14} />} onClick={() => { navigator.clipboard?.writeText(envVarName); toast(`Copied ${envVarName}`); }}>Copy Var Name</Button>
+            <Button icon={<Copy size={14} />} onClick={() => { navigator.clipboard?.writeText(json); toast("Copied JSON value"); }}>Copy JSON Value</Button>
+            <Button variant="primary" onClick={() => setCode(false)}>Close</Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Field label="Target Store / Sub-Brand">
+            <select
+              value={envTarget}
+              onChange={(e) => setEnvTarget(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-800 outline-none focus:border-indigo-500"
+            >
+              <option value="main">Main Store (BRAND_COLORS)</option>
+              {subBrands.map((b) => (
+                <option key={b.id} value={b.slug}>
+                  Sub-Brand: {b.name} (/{b.slug}/)
+                </option>
+              ))}
+              <option value="custom">Custom Sub-Brand URL Path…</option>
+            </select>
+          </Field>
+
+          {envTarget === "custom" && (
+            <Field label="Sub-Brand URL Path / Slug" hint="উদাহরণ: watches অথবা /royal-watch">
+              <Input
+                value={customSlug}
+                onChange={(e) => setCustomSlug(e.target.value)}
+                placeholder="e.g. royal-watch"
+                className="font-mono text-xs"
+              />
+            </Field>
+          )}
+
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3">
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-indigo-700">1. Cloudflare Variable Name</span>
+              <span className="text-[11px] font-semibold text-indigo-600">
+                {resolvedSlugPreview ? `Applies to /${resolvedSlugPreview}/*` : "Applies to Main Store"}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <code className="flex-1 select-all rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 font-mono text-xs font-bold text-slate-900">
+                {envVarName}
+              </code>
+              <Button size="sm" icon={<Copy size={13} />} onClick={() => { navigator.clipboard?.writeText(envVarName); toast(`Copied ${envVarName}`); }}>
+                Copy
+              </Button>
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">2. Variable Value (Single-Line JSON)</div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs break-all select-all">{json}</div>
+          </div>
+
           <pre className="select-all overflow-x-auto rounded-2xl bg-slate-900 p-4 text-xs leading-relaxed text-emerald-300">{JSON.stringify(c, null, 2)}</pre>
         </div>
       </Modal>

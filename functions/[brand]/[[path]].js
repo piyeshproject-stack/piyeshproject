@@ -173,7 +173,7 @@ export async function onRequest(context) {
         rawOrigin = 'https://' + rawOrigin;
     }
     const canonicalUrl = `${rawOrigin}/${brand.slug}/${subPageRaw}`;
-    const brandHeadHtml = buildBrandHeadInjection(brand, rawSettings);
+    const brandHeadHtml = buildBrandHeadInjection(brand, rawSettings, env);
 
     let faviconUrl = settings?.favicon_url || settings?.logo_url || '/favicon.ico';
     if (faviconUrl && !faviconUrl.startsWith('http') && !faviconUrl.startsWith('/')) {

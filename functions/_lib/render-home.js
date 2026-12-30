@@ -208,7 +208,7 @@ export async function renderHomePage(context, brand = null) {
             ]
         };
 
-        const brandHeadHtml = buildBrandHeadInjection(brand, rawSettings);
+        const brandHeadHtml = buildBrandHeadInjection(brand, rawSettings, env);
 
         let rewriter = new HTMLRewriter()
             .on('title', { element(e) { e.setInnerContent(title); } })
