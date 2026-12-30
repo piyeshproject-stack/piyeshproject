@@ -17,6 +17,7 @@ import { onRequestGet as handleReturnPolicy } from '../return-policy.js';
 import { onRequestGet as handleTeam } from '../team.js';
 import { onRequestGet as handleSitemap } from '../sitemap.xml.js';
 import { onRequestGet as handleRobots } from '../robots.txt.js';
+import { onRequestGet as handleFaviconGet, onRequestHead as handleFaviconHead } from '../favicon.ico.js';
 
 const ALLOWED_BRAND_SUBPAGES = new Map([
     ['cart', { assetPath: '/cart', titlePrefix: 'Shopping Cart' }],
@@ -72,6 +73,11 @@ export async function onRequest(context) {
 
     if (rawSlug.toLowerCase() === 'robots.txt' && pathParts.length === 0) {
         return handleRobots(context);
+    }
+
+    // Delegate /favicon.ico explicitly before isReservedSlug() -> context.next() falls through to static 404
+    if (rawSlug.toLowerCase() === 'favicon.ico' && pathParts.length === 0 && (request.method === 'GET' || request.method === 'HEAD')) {
+        return request.method === 'HEAD' ? handleFaviconHead(context) : handleFaviconGet(context);
     }
 
     // Mirror main-site SSR delegation when catch-all matches a single reserved SEO route
