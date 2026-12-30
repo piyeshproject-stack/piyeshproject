@@ -133,15 +133,12 @@ func ensureBrandsTable(ctx context.Context, d1 *D1Client) {
 				logo_url TEXT DEFAULT '',
 				favicon_url TEXT DEFAULT '',
 				theme_colors TEXT DEFAULT '{}',
-				footer_text TEXT DEFAULT '',
-				whatsapp_number TEXT DEFAULT '',
-				facebook_url TEXT DEFAULT '',
-				instagram_url TEXT DEFAULT '',
-				youtube_url TEXT DEFAULT '',
 				seo_title TEXT DEFAULT '',
 				seo_description TEXT DEFAULT '',
 				seo_keywords TEXT DEFAULT '',
 				seo_og_image TEXT DEFAULT '',
+				footer_text TEXT DEFAULT '',
+				settings_override TEXT DEFAULT '{}',
 				is_active INTEGER DEFAULT 1,
 				sort_order INTEGER DEFAULT 0,
 				created_at TEXT DEFAULT CURRENT_TIMESTAMP
@@ -545,6 +542,18 @@ func HandleBrandsNative(ctx context.Context, d1 *D1Client, r *http.Request, body
 		}
 		return jsonOut(http.StatusOK, map[string]any{"success": true, "source": "go_d1"})
 
+	case "check_slug":
+		slug := strings.ToLower(strings.TrimSpace(strVal(body["slug"])))
+		excludeID := strings.TrimSpace(strVal(body["exclude_id"]))
+		if slug == "" {
+			return jsonOut(http.StatusOK, map[string]any{"success": true, "valid": false, "available": false, "reason": "Slug is required"})
+		}
+		rows, _ := d1.Query(ctx, "SELECT id FROM brands WHERE lower(slug) = ? LIMIT 1", []any{slug})
+		if len(rows) > 0 && strings.TrimSpace(strVal(rows[0]["id"])) != excludeID {
+			return jsonOut(http.StatusOK, map[string]any{"success": true, "valid": false, "available": false, "reason": "Slug already in use"})
+		}
+		return jsonOut(http.StatusOK, map[string]any{"success": true, "valid": true, "available": true, "slug": slug})
+
 	case "save":
 		name := strings.TrimSpace(strVal(body["name"]))
 		slug := strings.ToLower(strings.TrimSpace(strVal(body["slug"])))
@@ -559,11 +568,27 @@ func HandleBrandsNative(ctx context.Context, d1 *D1Client, r *http.Request, body
 		if _, ok := body["is_active"]; ok {
 			isActive = boolToInt(body["is_active"])
 		}
+		// Pack social/contact overrides into settings_override JSON to match the real D1 brands schema
+		ovObj := map[string]any{}
+		if rawOv, ok := body["settings_override"].(map[string]any); ok {
+			for k, v := range rawOv {
+				ovObj[k] = v
+			}
+		} else if rawOvStr := strings.TrimSpace(strVal(body["settings_override"])); strings.HasPrefix(rawOvStr, "{") {
+			_ = json.Unmarshal([]byte(rawOvStr), &ovObj)
+		}
+		for _, k := range []string{"whatsapp_number", "facebook_url", "instagram_url", "youtube_url", "tiktok_url", "support_email"} {
+			if v, ok := body[k]; ok {
+				ovObj[k] = v
+			}
+		}
+		settingsOverrideBytes, _ := json.Marshal(ovObj)
+
 		sql := `INSERT OR REPLACE INTO brands (
 			id, slug, name, tagline, logo_url, favicon_url, theme_colors,
-			footer_text, whatsapp_number, facebook_url, instagram_url, youtube_url,
-			seo_title, seo_description, seo_keywords, seo_og_image, is_active, sort_order
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			seo_title, seo_description, seo_keywords, seo_og_image, footer_text,
+			settings_override, is_active, sort_order
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 		params := []any{
 			brandID,
 			slug,
@@ -572,15 +597,12 @@ func HandleBrandsNative(ctx context.Context, d1 *D1Client, r *http.Request, body
 			strVal(body["logo_url"]),
 			strVal(body["favicon_url"]),
 			jsonFieldStr(body["theme_colors"], "{}"),
-			strVal(body["footer_text"]),
-			strVal(body["whatsapp_number"]),
-			strVal(body["facebook_url"]),
-			strVal(body["instagram_url"]),
-			strVal(body["youtube_url"]),
 			strVal(body["seo_title"]),
 			strVal(body["seo_description"]),
 			strVal(body["seo_keywords"]),
 			strVal(body["seo_og_image"]),
+			strVal(body["footer_text"]),
+			string(settingsOverrideBytes),
 			isActive,
 			int(numVal(body["sort_order"])),
 		}

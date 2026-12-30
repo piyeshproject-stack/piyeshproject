@@ -1122,12 +1122,34 @@ function useStoreValue() {
   }, [authUser, reloadAll]);
 
   // ── Collection Wrappers with Real AlwaysData + D1 Persistence ──────────────
+  const saveBrandToApi = useCallback(async (payload: Record<string, any>) => {
+    // Prefer same-origin Cloudflare Pages /api/brands first because it matches the exact D1
+    // brands schema (settings_override JSON), records slug history, and purges edge caches.
+    const tok = getAdminToken();
+    try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (tok) headers["Authorization"] = "Bearer " + tok;
+      const r = await fetch("/api/brands", {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload),
+      });
+      if (r.status !== 401 && r.status !== 404) {
+        const j = await r.json().catch(() => null);
+        if (j && typeof j.success === "boolean") return j;
+      }
+    } catch {
+      // Fall through to AlwaysData proxy if same-origin /api/brands is unreachable
+    }
+    return proxyFetch("/brands", payload);
+  }, []);
+
   const brands: Coll<Brand> = useMemo(() => ({
     items: brandsList,
     set: setBrandsList,
     add: (b) => {
       setBrandsList((prev) => [...prev, b]);
-      proxyFetch("/brands", {
+      saveBrandToApi({
         action: "save",
         id: b.id.startsWith("b_") ? "" : b.id,
         name: b.name,
@@ -1148,51 +1170,74 @@ function useStoreValue() {
         is_active: b.active ? 1 : 0,
         sort_order: b.sort ?? brandsList.length,
       }).then((res) => {
-        if (!res?.success) toast(res?.error || "Brand save failed", "err");
-        else if (res.brand?.id) {
-          setBrandsList((prev) => prev.map((x) => (x.id === b.id ? { ...x, id: String(res.brand.id) } : x)));
+        if (!res?.success) {
+          // Roll back optimistic ghost brand so the UI never pretends an unsaved brand exists
+          setBrandsList((prev) => prev.filter((x) => x.id !== b.id));
+          toast(res?.error || "Brand save failed — ডাটাবেজে সেভ হয়নি!", "err");
+        } else if (res.brand?.id) {
+          setBrandsList((prev) => prev.map((x) => (x.id === b.id ? { ...x, id: String(res.brand.id), slug: String(res.brand.slug || x.slug) } : x)));
         }
-      }).catch((e) => toast(e.message, "err"));
-    },
-    update: (id, p) => {
-      setBrandsList((prev) => {
-        const next = prev.map((i) => (i.id === id ? { ...i, ...p } : i));
-        const cur = next.find((i) => i.id === id);
-        if (cur && !cur.isMain) {
-          proxyFetch("/brands", {
-            action: "save",
-            id: cur.id,
-            name: cur.name,
-            slug: cur.slug,
-            tagline: cur.tagline,
-            logo_url: cur.logoUrl || "",
-            favicon_url: cur.faviconUrl || "",
-            theme_colors: { primary: cur.color, accent: cur.accentColor || cur.color },
-            footer_text: cur.footerText || "",
-            whatsapp_number: cur.whatsapp || "",
-            facebook_url: cur.facebook || "",
-            instagram_url: cur.instagram || "",
-            youtube_url: cur.youtube || "",
-            seo_title: cur.seoTitle || "",
-            seo_description: cur.seoDesc || "",
-            seo_keywords: cur.seoKeywords || "",
-            seo_og_image: cur.seoOgImage || "",
-            is_active: cur.active ? 1 : 0,
-            sort_order: cur.sort ?? 0,
-          }).then((res) => {
-            if (!res?.success) toast(res?.error || "Brand update failed", "err");
-          }).catch((e) => toast(e.message, "err"));
-        }
-        return next;
+      }).catch((e) => {
+        setBrandsList((prev) => prev.filter((x) => x.id !== b.id));
+        toast(e?.message || "Brand save failed — ডাটাবেজে সেভ হয়নি!", "err");
       });
     },
-    remove: (id) => {
-      setBrandsList((prev) => prev.filter((i) => i.id !== id));
-      proxyFetch("/brands", { action: "delete", id }).then((res) => {
-        if (!res?.success) toast(res?.error || "Brand delete failed", "err");
-      }).catch((e) => toast(e.message, "err"));
+    update: (id, p) => {
+      const prevSnapshot = brandsList;
+      const curBase = prevSnapshot.find((i) => i.id === id);
+      const nextList = prevSnapshot.map((i) => (i.id === id ? { ...i, ...p } : i));
+      const cur = nextList.find((i) => i.id === id);
+      setBrandsList(nextList);
+      if (cur && !cur.isMain) {
+        saveBrandToApi({
+          action: "save",
+          id: cur.id,
+          name: cur.name,
+          slug: cur.slug,
+          tagline: cur.tagline,
+          logo_url: cur.logoUrl || "",
+          favicon_url: cur.faviconUrl || "",
+          theme_colors: { primary: cur.color, accent: cur.accentColor || cur.color },
+          footer_text: cur.footerText || "",
+          whatsapp_number: cur.whatsapp || "",
+          facebook_url: cur.facebook || "",
+          instagram_url: cur.instagram || "",
+          youtube_url: cur.youtube || "",
+          seo_title: cur.seoTitle || "",
+          seo_description: cur.seoDesc || "",
+          seo_keywords: cur.seoKeywords || "",
+          seo_og_image: cur.seoOgImage || "",
+          is_active: cur.active ? 1 : 0,
+          sort_order: cur.sort ?? 0,
+        }).then((res) => {
+          if (!res?.success) {
+            if (curBase) {
+              setBrandsList((curr) => curr.map((x) => (x.id === id ? curBase : x)));
+            }
+            toast(res?.error || "Brand update failed", "err");
+          }
+        }).catch((e) => {
+          if (curBase) {
+            setBrandsList((curr) => curr.map((x) => (x.id === id ? curBase : x)));
+          }
+          toast(e?.message || "Brand update failed", "err");
+        });
+      }
     },
-  }), [brandsList, toast]);
+    remove: (id) => {
+      const removed = brandsList.find((i) => i.id === id);
+      setBrandsList((prev) => prev.filter((i) => i.id !== id));
+      saveBrandToApi({ action: "delete", id }).then((res) => {
+        if (!res?.success) {
+          if (removed) setBrandsList((prev) => (prev.some((x) => x.id === id) ? prev : [...prev, removed]));
+          toast(res?.error || "Brand delete failed", "err");
+        }
+      }).catch((e) => {
+        if (removed) setBrandsList((prev) => (prev.some((x) => x.id === id) ? prev : [...prev, removed]));
+        toast(e?.message || "Brand delete failed", "err");
+      });
+    },
+  }), [brandsList, saveBrandToApi, toast]);
 
   const categories: Coll<Category> = useMemo(() => ({
     items: categoriesList,
