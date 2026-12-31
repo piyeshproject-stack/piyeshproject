@@ -56,7 +56,8 @@ export async function onRequestPost(context) {
             return jsonRes({ success: false, error: "Unauthorized: Valid Admin session token required." }, 401);
         }
 
-        await ensureBrandSchema(env);
+        // Force schema check on brand mutations so missing columns auto-create even on warm isolates
+        await ensureBrandSchema(env, true);
 
         const action = (body.action || 'save').toLowerCase();
 

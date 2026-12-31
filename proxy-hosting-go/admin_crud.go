@@ -144,6 +144,26 @@ func ensureBrandsTable(ctx context.Context, d1 *D1Client) {
 				created_at TEXT DEFAULT CURRENT_TIMESTAMP
 			)
 		`, nil)
+		// Self-heal older D1 `brands` tables that may be missing newer columns
+		for _, col := range []string{
+			"slug TEXT DEFAULT ''",
+			"name TEXT DEFAULT ''",
+			"tagline TEXT DEFAULT ''",
+			"logo_url TEXT DEFAULT ''",
+			"favicon_url TEXT DEFAULT ''",
+			"theme_colors TEXT DEFAULT '{}'",
+			"seo_title TEXT DEFAULT ''",
+			"seo_description TEXT DEFAULT ''",
+			"seo_keywords TEXT DEFAULT ''",
+			"seo_og_image TEXT DEFAULT ''",
+			"footer_text TEXT DEFAULT ''",
+			"settings_override TEXT DEFAULT '{}'",
+			"is_active INTEGER DEFAULT 1",
+			"sort_order INTEGER DEFAULT 0",
+			"created_at TEXT DEFAULT CURRENT_TIMESTAMP",
+		} {
+			_, _ = d1.Query(ctx, "ALTER TABLE brands ADD COLUMN "+col, nil)
+		}
 	})
 }
 

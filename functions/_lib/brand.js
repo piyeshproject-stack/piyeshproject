@@ -34,8 +34,8 @@ let _migrationDone = false;
  * Ensures multi-brand tables and columns exist in D1 automatically on first request.
  * Safe to run repeatedly; ignores "duplicate column" errors.
  */
-export async function ensureBrandSchema(env) {
-    if (_migrationDone || !env || !env.DB) return;
+export async function ensureBrandSchema(env, force = false) {
+    if ((!force && _migrationDone) || !env || !env.DB) return;
     _migrationDone = true;
     try {
         await env.DB.prepare(`
@@ -58,6 +58,36 @@ export async function ensureBrandSchema(env) {
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
             )
         `).run().catch(() => {});
+
+        // Self-heal older D1 `brands` tables that may be missing newer columns
+        try {
+            const info = await env.DB.prepare("PRAGMA table_info(brands)").all();
+            const existingCols = new Set((info.results || []).map(r => String(r.name || '').toLowerCase()));
+            const requiredBrandCols = [
+                ['slug', "TEXT DEFAULT ''"],
+                ['name', "TEXT DEFAULT ''"],
+                ['tagline', "TEXT DEFAULT ''"],
+                ['logo_url', "TEXT DEFAULT ''"],
+                ['favicon_url', "TEXT DEFAULT ''"],
+                ['theme_colors', "TEXT DEFAULT '{}'"],
+                ['seo_title', "TEXT DEFAULT ''"],
+                ['seo_description', "TEXT DEFAULT ''"],
+                ['seo_keywords', "TEXT DEFAULT ''"],
+                ['seo_og_image', "TEXT DEFAULT ''"],
+                ['footer_text', "TEXT DEFAULT ''"],
+                ['settings_override', "TEXT DEFAULT '{}'"],
+                ['is_active', "INTEGER DEFAULT 1"],
+                ['sort_order', "INTEGER DEFAULT 0"],
+                ['created_at', "TEXT DEFAULT CURRENT_TIMESTAMP"]
+            ];
+            for (const [colName, colDef] of requiredBrandCols) {
+                if (!existingCols.has(colName)) {
+                    await env.DB.prepare(`ALTER TABLE brands ADD COLUMN ${colName} ${colDef}`).run().catch(() => {});
+                }
+            }
+        } catch (e) {
+            // Non-fatal
+        }
 
         await env.DB.prepare(`
             CREATE TABLE IF NOT EXISTS brand_slug_history (
