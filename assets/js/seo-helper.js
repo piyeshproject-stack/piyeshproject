@@ -60,25 +60,61 @@ window.SEO = (function() {
         link.setAttribute('href', url);
     }
 
-    // Set or update Favicon & Touch Icons
+    // Normalize any image/icon URL strictly to HTTP(S); rejects data:/blob:/javascript: URIs
+    // so client JS never overwrites valid SSR R2 icons or produces invalid JSON-LD URLs like
+    // "https://domain/data:image/webp;base64,...".
+    function normalizeHttpUrl(raw, siteUrl) {
+        if (!raw || typeof raw !== 'string') return '';
+        var s = raw.trim();
+        if (!s) return '';
+        var low = s.toLowerCase();
+        if (low.indexOf('data:') === 0 || low.indexOf('blob:') === 0 || low.indexOf('javascript:') === 0) return '';
+        if (s.indexOf('//') === 0) return 'https:' + s;
+        if (low.indexOf('http://') === 0 || low.indexOf('https://') === 0) return s;
+        return siteUrl + (s.charAt(0) === '/' ? '' : '/') + s;
+    }
+
+    function inferMimeFromUrl(url) {
+        var low = String(url || '').toLowerCase().split('?')[0].split('#')[0];
+        if (low.endsWith('.webp')) return 'image/webp';
+        if (low.endsWith('.png')) return 'image/png';
+        if (low.endsWith('.svg')) return 'image/svg+xml';
+        if (low.endsWith('.jpg') || low.endsWith('.jpeg')) return 'image/jpeg';
+        if (low.endsWith('.gif')) return 'image/gif';
+        if (low.endsWith('.ico')) return 'image/x-icon';
+        return '';
+    }
+
+    // Set or update Favicon & Touch Icons (HTTP/HTTPS only)
     function setFavicon(url) {
-        if (!url) return;
+        if (!url || typeof url !== 'string') return;
+        var clean = url.trim();
+        var low = clean.toLowerCase();
+        if (!clean || low.indexOf('data:') === 0 || low.indexOf('blob:') === 0 || (low.indexOf('http://') !== 0 && low.indexOf('https://') !== 0)) {
+            return;
+        }
+        var mime = inferMimeFromUrl(clean);
         var icons = document.querySelectorAll('link[rel~="icon"]');
         if (icons && icons.length > 0) {
-            icons.forEach(function(el) { el.href = url; });
+            icons.forEach(function(el) {
+                el.href = clean;
+                if (mime) el.setAttribute('type', mime);
+                else el.removeAttribute('type');
+            });
         } else {
             var el = document.createElement('link');
             el.rel = 'icon';
-            el.href = url;
+            if (mime) el.setAttribute('type', mime);
+            el.href = clean;
             document.head.appendChild(el);
         }
         var apple = document.querySelector('link[rel="apple-touch-icon"]');
         if (apple) {
-            apple.href = url;
+            apple.href = clean;
         } else {
             var a = document.createElement('link');
             a.rel = 'apple-touch-icon';
-            a.href = url;
+            a.href = clean;
             document.head.appendChild(a);
         }
     }
@@ -150,14 +186,16 @@ window.SEO = (function() {
         setMeta('og:description', desc, true);
         setMeta('og:url', pageUrl, true);
         
-        var imgUrl = opts.image || settings.seo_og_image || settings.logo_url || '';
-        if (imgUrl && !imgUrl.startsWith('http')) {
-            imgUrl = siteUrl + (imgUrl.startsWith('/') ? '' : '/') + imgUrl;
-        }
+        var ssrFav = (typeof window !== 'undefined' && window.__BRAND__ && window.__BRAND__.favicon_url) ? window.__BRAND__.favicon_url : '';
+        var imgUrl = normalizeHttpUrl(opts.image, siteUrl)
+            || normalizeHttpUrl(settings.seo_og_image, siteUrl)
+            || normalizeHttpUrl(settings.logo_url, siteUrl)
+            || normalizeHttpUrl(settings.favicon_url, siteUrl)
+            || normalizeHttpUrl(ssrFav, siteUrl);
         if (imgUrl) {
             setMeta('og:image', imgUrl, true);
             setMeta('og:image:secure_url', imgUrl, true);
-            var mime = imgUrl.toLowerCase().includes('.png') ? 'image/png' : (imgUrl.toLowerCase().includes('.webp') ? 'image/webp' : 'image/jpeg');
+            var mime = inferMimeFromUrl(imgUrl) || 'image/jpeg';
             setMeta('og:image:type', mime, true);
             setMeta('og:image:width', '1200', true);
             setMeta('og:image:height', (opts.type === 'product' ? '1200' : '630'), true);
@@ -171,8 +209,10 @@ window.SEO = (function() {
         setMeta('twitter:title', title);
         setMeta('twitter:description', desc);
 
-        // 6. Favicon & Touch Icon
-        var favUrl = (settings.favicon_url && settings.favicon_url.trim()) || (settings.logo_url && settings.logo_url.trim());
+        // 6. Favicon & Touch Icon (prefer real HTTP(S) favicon_url over data: URI logo_url)
+        var favUrl = normalizeHttpUrl(settings.favicon_url, siteUrl)
+            || normalizeHttpUrl(ssrFav, siteUrl)
+            || normalizeHttpUrl(settings.logo_url, siteUrl);
         if (favUrl) {
             setFavicon(favUrl);
         }
@@ -191,11 +231,16 @@ window.SEO = (function() {
 
         var title = settings.seo_title || (storeName + ' — Online Shopping in Bangladesh');
         var desc = settings.seo_description || settings.footer_text || ('Welcome to ' + storeName + '. Best quality products, fastest delivery, and cash on delivery all over Bangladesh.');
-        var img = settings.seo_og_image || settings.logo_url || '';
-        var logoImg = (settings.logo_url && settings.logo_url.trim()) || (settings.favicon_url && settings.favicon_url.trim()) || '';
-        if (logoImg && !logoImg.startsWith('http')) {
-            logoImg = siteUrl + (logoImg.startsWith('/') ? '' : '/') + logoImg;
-        }
+        var ssrFav = (typeof window !== 'undefined' && window.__BRAND__ && window.__BRAND__.favicon_url) ? window.__BRAND__.favicon_url : '';
+        var img = normalizeHttpUrl(settings.seo_og_image, siteUrl)
+            || normalizeHttpUrl(settings.logo_url, siteUrl)
+            || normalizeHttpUrl(settings.favicon_url, siteUrl)
+            || normalizeHttpUrl(ssrFav, siteUrl);
+        var logoImg = normalizeHttpUrl(settings.logo_url, siteUrl)
+            || normalizeHttpUrl(settings.favicon_url, siteUrl)
+            || normalizeHttpUrl(ssrFav, siteUrl)
+            || normalizeHttpUrl(settings.seo_og_image, siteUrl)
+            || (siteUrl + '/favicon.ico');
 
         var jsonLd = {
             "@context": "https://schema.org",
@@ -293,10 +338,9 @@ window.SEO = (function() {
         });
 
         // The product preview image MUST be the product's own photo
-        var img = allImgs.length > 0 ? allImgs[0] : (settings.seo_og_image || settings.logo_url || '');
-        if (img && !img.startsWith('http')) {
-            img = siteUrl + (img.startsWith('/') ? '' : '/') + img;
-        }
+        var img = allImgs.length > 0
+            ? allImgs[0]
+            : (normalizeHttpUrl(settings.seo_og_image, siteUrl) || normalizeHttpUrl(settings.logo_url, siteUrl) || normalizeHttpUrl(settings.favicon_url, siteUrl));
 
         var brandPrefix = (typeof window !== 'undefined' && window.BRAND && typeof window.BRAND.isBrand === 'function' && window.BRAND.isBrand())
             ? ('/' + window.BRAND.slug())
@@ -426,7 +470,7 @@ window.SEO = (function() {
             title: title,
             description: desc,
             keywords: settings.seo_keywords,
-            image: settings.seo_og_image || settings.logo_url,
+            image: normalizeHttpUrl(settings.seo_og_image, siteUrl) || normalizeHttpUrl(settings.logo_url, siteUrl) || normalizeHttpUrl(settings.favicon_url, siteUrl),
             url: pageUrl,
             type: 'website',
             jsonLd: jsonLd,
