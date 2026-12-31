@@ -1122,9 +1122,125 @@ function useStoreValue() {
   }, [authUser, reloadAll]);
 
   // ── Collection Wrappers with Real AlwaysData + D1 Persistence ──────────────
+  const saveBrandViaD1AdminQuery = useCallback(async (payload: Record<string, any>) => {
+    const action = String(payload.action || "save").toLowerCase();
+
+    if (action === "delete") {
+      const brandId = String(payload.id || "").trim();
+      if (!brandId) return { success: false, error: "Brand ID required" };
+      await d1AdminQuery("UPDATE products SET brand_id = NULL, show_on_main = 0 WHERE brand_id = ?", [brandId]).catch(() => {});
+      await d1AdminQuery("UPDATE categories SET brand_id = NULL WHERE brand_id = ?", [brandId]).catch(() => {});
+      await d1AdminQuery("DELETE FROM banners WHERE brand_id = ?", [brandId]).catch(() => {});
+      await d1AdminQuery("DELETE FROM home_sections WHERE brand_id = ?", [brandId]).catch(() => {});
+      await d1AdminQuery("UPDATE promos SET brand_id = NULL WHERE brand_id = ?", [brandId]).catch(() => {});
+      await d1AdminQuery("DELETE FROM brand_slug_history WHERE brand_id = ?", [brandId]).catch(() => {});
+      await d1AdminQuery("DELETE FROM brands WHERE id = ?", [brandId]);
+      return { success: true };
+    }
+
+    const name = String(payload.name || "").trim();
+    const rawSlug = String(payload.slug || name).toLowerCase().trim();
+    const slug = rawSlug.replace(/[^a-z0-9-]+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "");
+    if (!name) return { success: false, error: "ব্র্যান্ডের নাম দেওয়া আবশ্যক।" };
+    if (!slug) return { success: false, error: "ব্র্যান্ডের URL পাথ (slug) দেওয়া আবশ্যক।" };
+
+    // Auto-create brands table & any missing columns on older D1 schemas before writing
+    await d1AdminQuery(
+      `CREATE TABLE IF NOT EXISTS brands (
+        id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+        tagline TEXT DEFAULT '', logo_url TEXT DEFAULT '', favicon_url TEXT DEFAULT '',
+        theme_colors TEXT DEFAULT '{}', seo_title TEXT DEFAULT '', seo_description TEXT DEFAULT '',
+        seo_keywords TEXT DEFAULT '', seo_og_image TEXT DEFAULT '', footer_text TEXT DEFAULT '',
+        settings_override TEXT DEFAULT '{}', is_active INTEGER DEFAULT 1, sort_order INTEGER DEFAULT 0,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`
+    ).catch(() => {});
+    try {
+      const colsRows: any[] = await d1AdminQuery("PRAGMA table_info(brands)");
+      const existing = new Set((colsRows || []).map((r) => String(r?.name || "").toLowerCase()));
+      const requiredCols: [string, string][] = [
+        ["slug", "TEXT DEFAULT ''"],
+        ["name", "TEXT DEFAULT ''"],
+        ["tagline", "TEXT DEFAULT ''"],
+        ["logo_url", "TEXT DEFAULT ''"],
+        ["favicon_url", "TEXT DEFAULT ''"],
+        ["theme_colors", "TEXT DEFAULT '{}'"],
+        ["seo_title", "TEXT DEFAULT ''"],
+        ["seo_description", "TEXT DEFAULT ''"],
+        ["seo_keywords", "TEXT DEFAULT ''"],
+        ["seo_og_image", "TEXT DEFAULT ''"],
+        ["footer_text", "TEXT DEFAULT ''"],
+        ["settings_override", "TEXT DEFAULT '{}'"],
+        ["is_active", "INTEGER DEFAULT 1"],
+        ["sort_order", "INTEGER DEFAULT 0"],
+        ["created_at", "TEXT DEFAULT CURRENT_TIMESTAMP"],
+      ];
+      for (const [col, def] of requiredCols) {
+        if (!existing.has(col)) {
+          await d1AdminQuery(`ALTER TABLE brands ADD COLUMN ${col} ${def}`).catch(() => {});
+        }
+      }
+    } catch {}
+
+    let brandId = String(payload.id || "").trim();
+    const dupRows: any[] = await d1AdminQuery("SELECT id FROM brands WHERE lower(slug) = ? LIMIT 1", [slug]).catch(() => []);
+    if (dupRows?.length && String(dupRows[0].id) !== brandId) {
+      return { success: false, error: `"${slug}" পাথটি ইতিমধ্যে অন্য ব্র্যান্ডে ব্যবহৃত হচ্ছে।` };
+    }
+
+    const themeColors = typeof payload.theme_colors === "string"
+      ? payload.theme_colors
+      : JSON.stringify(payload.theme_colors && typeof payload.theme_colors === "object" ? payload.theme_colors : {});
+    const ovObj: Record<string, any> = payload.settings_override && typeof payload.settings_override === "object"
+      ? { ...payload.settings_override }
+      : {};
+    for (const k of ["whatsapp_number", "facebook_url", "instagram_url", "youtube_url", "tiktok_url", "support_email"]) {
+      if (payload[k] !== undefined) ovObj[k] = payload[k];
+    }
+    const settingsOverride = typeof payload.settings_override === "string"
+      ? payload.settings_override
+      : JSON.stringify(ovObj);
+    const isActive = payload.is_active === undefined ? 1 : (payload.is_active ? 1 : 0);
+    const sortOrder = Number.isFinite(Number(payload.sort_order)) ? Number(payload.sort_order) : 0;
+
+    if (brandId) {
+      await d1AdminQuery(
+        `UPDATE brands SET
+          slug = ?, name = ?, tagline = ?, logo_url = ?, favicon_url = ?,
+          theme_colors = ?, seo_title = ?, seo_description = ?, seo_keywords = ?,
+          seo_og_image = ?, footer_text = ?, settings_override = ?,
+          is_active = ?, sort_order = ?
+         WHERE id = ?`,
+        [
+          slug, name, String(payload.tagline || ""), String(payload.logo_url || ""), String(payload.favicon_url || ""),
+          themeColors, String(payload.seo_title || ""), String(payload.seo_description || ""), String(payload.seo_keywords || ""),
+          String(payload.seo_og_image || ""), String(payload.footer_text || ""), settingsOverride,
+          isActive, sortOrder, brandId,
+        ]
+      );
+    } else {
+      brandId = "brand_" + Date.now();
+      await d1AdminQuery(
+        `INSERT INTO brands (
+          id, slug, name, tagline, logo_url, favicon_url,
+          theme_colors, seo_title, seo_description, seo_keywords,
+          seo_og_image, footer_text, settings_override,
+          is_active, sort_order, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+        [
+          brandId, slug, name, String(payload.tagline || ""), String(payload.logo_url || ""), String(payload.favicon_url || ""),
+          themeColors, String(payload.seo_title || ""), String(payload.seo_description || ""), String(payload.seo_keywords || ""),
+          String(payload.seo_og_image || ""), String(payload.footer_text || ""), settingsOverride,
+          isActive, sortOrder,
+        ]
+      );
+    }
+
+    return { success: true, brand: { id: brandId, slug, name } };
+  }, []);
+
   const saveBrandToApi = useCallback(async (payload: Record<string, any>) => {
-    // Prefer same-origin Cloudflare Pages /api/brands first because it matches the exact D1
-    // brands schema (settings_override JSON), records slug history, and purges edge caches.
+    // Priority 1: Same-origin Cloudflare Pages /api/brands (handles slug history & edge cache purge)
     const tok = getAdminToken();
     try {
       const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -1139,10 +1255,12 @@ function useStoreValue() {
         if (j && typeof j.success === "boolean") return j;
       }
     } catch {
-      // Fall through to AlwaysData proxy if same-origin /api/brands is unreachable
+      // Fall through to browser-signed /admin-query fallback below
     }
-    return proxyFetch("/brands", payload);
-  }, []);
+    // Priority 2: Direct D1 write via AlwaysData /admin-query (avoids stale Go binary /brands SQL
+    // and sends the browser's exact User-Agent so Go proxy UAHash session checks always pass).
+    return saveBrandViaD1AdminQuery(payload);
+  }, [saveBrandViaD1AdminQuery]);
 
   const brands: Coll<Brand> = useMemo(() => ({
     items: brandsList,

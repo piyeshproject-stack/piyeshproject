@@ -99,7 +99,10 @@ export async function verifyAdminRequest(request, env, body = null) {
 
     // Fallback: verify proxy-signed admin tokens (e.g. AlwaysData secret.key sessions)
     try {
-        const proxyBase = ((env && env.PROXY_API_URL) || 'https://ranonex1.alwaysdata.net').trim().replace(/\/+$/, '');
+        let proxyBase = ((env && (env.PROXY_API_URL || env.PROXY_URL || env.HF_API_BASE)) || 'https://ranonex1.alwaysdata.net').trim().replace(/\/+$/, '');
+        if (proxyBase && !proxyBase.startsWith('http://') && !proxyBase.startsWith('https://')) {
+            proxyBase = 'https://' + proxyBase;
+        }
         if (proxyBase) {
             let reqOrigin = '';
             try { reqOrigin = new URL(request.url).origin; } catch {}
